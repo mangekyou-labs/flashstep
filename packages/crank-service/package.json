@@ -8,9 +8,12 @@
     "start": "node src/main.ts",
     "test": "vitest run",
     "test:fork": "vitest run --config vitest.fork.config.ts",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "test:surfpool": "vitest run --config vitest.surfpool.config.ts",
+    "keeper:start": "node src/keeper-main.ts"
   },
   "dependencies": {
+    "@flashstep/predict-client": "workspace:*",
     "@solana/keychain": "2.0.0",
     "@solana/kit": "8.6.0"
   },

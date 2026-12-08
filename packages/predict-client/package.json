@@ -1,0 +1,23 @@
+{
+  "name": "@flashstep/predict-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Client for Predict (the pm-AMM at GV1FMG…): instruction builders from its IDL, trade preparation (simulate, min_output, jitodontfront) and the Up or down resolver rule",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@solana/kit": "8.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "~20.19.0",
+    "typescript": "~5.9.0",
+    "vitest": "~3.2.0"
+  }
+}

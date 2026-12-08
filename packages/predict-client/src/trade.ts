@@ -1,0 +1,110 @@
+/**
+ * Preparing a Stream trade. The ticket builds the exact unsigned transaction, simulates it,
+ * and refuses to ask for a signature if the simulation errors. `min_output` comes from the
+ * simulated output, never from the SDK's float estimate (which is display only).
+ */
+import {
+  appendTransactionMessageInstructions,
+  type Address,
+  compileTransaction,
+  createTransactionMessage,
+  getBase64EncodedWireTransaction,
+  type Instruction,
+  pipe,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
+  type TransactionSigner,
+} from "@solana/kit";
+import { createAtaIdempotentIx, noMintPda, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda } from "./instructions.ts";
+import { DEFAULT_TOLERANCE_BPS, minOutput } from "./rules.ts";
+
+/** How the ticket sees the chain: one read and one simulation. A real adapter is `rpcSimulationPort`. */
+export type SimulationPort = {
+  getAccountData(a: Address): Promise<Uint8Array | null>;
+  /** Simulate an unsigned wire transaction (`sigVerify: false`) and return the post-state of `watch`. */
+  simulate(
+    wireBase64: string,
+    watch: Address[],
+  ): Promise<{ err: unknown | null; logs: string[]; unitsConsumed: number; accounts: (Uint8Array | null)[] }>;
+};
+
+export class TradeRefused extends Error {
+  err: unknown;
+  logs: string[];
+  constructor(message: string, err: unknown, logs: string[]) {
+    super(message);
+    this.name = "TradeRefused";
+    this.err = err;
+    this.logs = logs;
+  }
+}
+
+export type PreparedTrade = {
+  /** The unsigned transaction, base64 wire format: what the wallet is asked to sign. */
+  unsignedWire: string;
+  /** Message bytes for wallets that sign messages rather than transactions. */
+  messageBytes: Uint8Array;
+  simulatedOutput: bigint;
+  minOutput: bigint;
+  unitsConsumed: number;
+  accountKeys: Address[];
+};
+
+const tokenAmount = (d: Uint8Array | null) => (d && d.length >= 72 ? new DataView(d.buffer, d.byteOffset).getBigUint64(64, true) : 0n);
+
+const reason = (err: unknown, logs: string[]) => {
+  const last = [...logs].reverse().find(l => /log:|failed|Error/i.test(l)) ?? "";
+  return `${typeof err === "string" ? err : JSON.stringify(err, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}${last ? ` (${last})` : ""}`;
+};
+
+export async function prepareTrade(
+  port: SimulationPort,
+  a: {
+    signer: Pick<TransactionSigner, "address">;
+    market: Address;
+    creator: Address;
+    collateralMint: Address;
+    direction: SwapDirection;
+    amountIn: bigint;
+    toleranceBps?: number;
+    blockhash: { blockhash: string; lastValidBlockHeight: bigint };
+  },
+): Promise<PreparedTrade> {
+  const me = a.signer.address;
+  const yes = await yesMintPda(a.market);
+  const no = await noMintPda(a.market);
+  const buying = a.direction === "UsdcToYes" || a.direction === "UsdcToNo";
+  const outMint = a.direction === "UsdcToYes" ? yes : a.direction === "UsdcToNo" ? no : a.collateralMint;
+  const outAta = await tokenAta(me, outMint);
+  const before = tokenAmount(await port.getAccountData(outAta));
+
+  const setup: Instruction[] = [setComputeUnitLimitIx(1_400_000), await createAtaIdempotentIx(me, me, yes), await createAtaIdempotentIx(me, me, no)];
+  if (buying) setup.push(await createAtaIdempotentIx(me, me, a.collateralMint));
+  const build = async (min: bigint) => {
+    const ixs = [...setup, await swapIx({ signer: me, market: a.market, direction: a.direction, amountIn: a.amountIn, minOutput: min, creator: a.creator, collateralMint: a.collateralMint })];
+    const tx = compileTransaction(
+      pipe(
+        createTransactionMessage({ version: 0 }),
+        m => setTransactionMessageFeePayer(me, m),
+        m => setTransactionMessageLifetimeUsingBlockhash(a.blockhash as never, m),
+        m => appendTransactionMessageInstructions(ixs, m),
+      ),
+    );
+    const keys = [...new Set(ixs.flatMap(i => [i.programAddress, ...(i.accounts ?? []).map(x => x.address)]))];
+    return { tx, wire: getBase64EncodedWireTransaction(tx), keys };
+  };
+
+  // 1. a probe with no bound, to learn what the chain would give right now
+  const probe = await build(0n);
+  const p = await port.simulate(probe.wire, [outAta]);
+  if (p.err) throw new TradeRefused(`Simulation failed: ${reason(p.err, p.logs)}`, p.err, p.logs);
+  const simulatedOutput = tokenAmount(p.accounts[0] ?? null) - before;
+  if (simulatedOutput <= 0n) throw new TradeRefused("This trade would give you nothing.", null, p.logs);
+
+  // 2. the exact transaction the wallet will be asked to sign, with the bound
+  const min = minOutput(simulatedOutput, a.toleranceBps ?? DEFAULT_TOLERANCE_BPS);
+  const final = await build(min);
+  const f = await port.simulate(final.wire, [outAta]);
+  if (f.err) throw new TradeRefused(`Simulation failed: ${reason(f.err, f.logs)}`, f.err, f.logs);
+  return { unsignedWire: final.wire, messageBytes: Uint8Array.from(final.tx.messageBytes), simulatedOutput, minOutput: min, unitsConsumed: f.unitsConsumed, accountKeys: final.keys };
+}

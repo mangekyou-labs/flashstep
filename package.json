@@ -67,7 +67,11 @@
     "crank:test": "yarn workspace @flashstep/crank-service test",
     "crank:test-fork": "yarn workspace @flashstep/crank-service test:fork",
     "crank:check-types": "yarn workspace @flashstep/crank-service check-types",
-    "crank:start": "yarn workspace @flashstep/crank-service start"
+    "crank:start": "yarn workspace @flashstep/crank-service start",
+    "predict:test": "yarn workspace @flashstep/predict-client test",
+    "predict:check-types": "yarn workspace @flashstep/predict-client check-types",
+    "crank:test-surfpool": "yarn workspace @flashstep/crank-service test:surfpool",
+    "crank:keeper": "yarn workspace @flashstep/crank-service keeper:start"
   },
   "resolutions": {
     "@coinbase/cdp-sdk": "1.52.0"

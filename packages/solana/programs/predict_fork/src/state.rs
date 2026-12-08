@@ -109,6 +109,11 @@ pub struct Market {
     /// Who `sweep_fees` pays once the market has settled. The vault ticket re-points this.
     pub fee_recipient: Pubkey,
     pub settled_at: i64,
+    /// Set when the LP vault seeds the market: the Streamer's tenth of the fees. The default
+    /// key means the fees are not split and `sweep_fees` pays `fee_recipient` all of them.
+    pub streamer: Pubkey,
+    /// The product's tenth, set with `streamer`.
+    pub product: Pubkey,
 }
 
 impl Market {
@@ -148,7 +153,9 @@ impl Market {
         + 8  // end_pinned_at
         + 32 // fee_vault
         + 32 // fee_recipient
-        + 8; // settled_at
+        + 8  // settled_at
+        + 32 // streamer
+        + 32; // product
 
     // --- Q64.64 helpers ---
 
@@ -468,7 +475,7 @@ mod tests {
     fn test_market_len_locks_the_layout() {
         // Anyone changing Market fields must update LEN: silent drift breaks the
         // dataSize filter the frontend uses.
-        assert_eq!(Market::LEN, 536);
+        assert_eq!(Market::LEN, 600);
     }
 
     #[test]

@@ -198,6 +198,8 @@ pub fn handler(
     market.fee_vault = ctx.accounts.fee_vault.key();
     market.fee_recipient = terms.fee_recipient;
     market.settled_at = 0;
+    market.streamer = Pubkey::default();
+    market.product = Pubkey::default();
 
     Ok(())
 }

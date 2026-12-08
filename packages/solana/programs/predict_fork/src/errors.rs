@@ -61,4 +61,38 @@ pub enum PmAmmError {
     NotExpired,
     #[msg("Nothing to pay: the claim rounds to zero")]
     NothingToClaim,
+    // ----- LP vault -----
+    #[msg("Only the vault authority can do this")]
+    NotAuthority,
+    #[msg("Only the vault's opener can seed a market")]
+    NotOpener,
+    #[msg("The depositor is not on the allowlist")]
+    NotAllowlisted,
+    #[msg("The deposit would take the vault past its TVL cap")]
+    TvlCapExceeded,
+    #[msg("The game day has ended: the vault queues no new actions and seeds no market")]
+    GameDayEnded,
+    #[msg("The game day has not ended yet")]
+    GameDayNotEnded,
+    #[msg("A market is still open: shares move only when none is")]
+    MarketsOpen,
+    #[msg("Not enough liquidity: V0 is below the floor")]
+    NotEnoughLiquidity,
+    #[msg("This market is not set up for the vault (fee recipient, split or state)")]
+    BadMarketForVault,
+    #[msg("Queue entries are still waiting and the grace period has not passed")]
+    QueueNotEmpty,
+    #[msg("Bad queue entry in the batch")]
+    BadQueueEntry,
+    #[msg("This market's fees are split: use sweep_fees_split")]
+    FeesAreSplit,
+    #[msg("Nothing to harvest")]
+    NothingToHarvest,
+    #[msg("The vault position is already closed")]
+    PositionClosed,
+    #[msg("Amount must be above zero")]
+    ZeroAmount,
 }
+
+/// The vault's errors live in the same enum (Anchor allows one error enum per program).
+pub use PmAmmError as VaultError;

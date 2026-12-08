@@ -32,9 +32,12 @@
 pub mod accrual;
 pub mod errors;
 pub mod instructions;
+pub mod lp_core;
 pub mod lut;
 pub mod pm_math;
 pub mod settlement;
+pub mod vault;
+pub mod vault_math;
 pub mod state;
 
 use anchor_lang::prelude::*;
@@ -125,5 +128,91 @@ pub mod predict_fork {
     /// Pay a settled market's fees to its `fee_recipient`. Permissionless.
     pub fn sweep_fees(ctx: Context<SweepFees>) -> Result<()> {
         instructions::sweep_fees::handler(ctx)
+    }
+
+    // ----- LP vault -----
+
+    /// Create the vault, its share mint and escrows. First caller wins: run it atomically
+    /// with the deploy. `authority` is the Squads 2-of-3.
+    pub fn initialize_vault(
+        ctx: Context<InitializeVault>,
+        authority: Pubkey,
+        opener: Pubkey,
+        product_recipient: Pubkey,
+        tvl_cap: u64,
+        first_epoch_end_ts: i64,
+    ) -> Result<()> {
+        instructions::vault_admin::initialize_vault(
+            ctx, authority, opener, product_recipient, tvl_cap, first_epoch_end_ts,
+        )
+    }
+
+    /// Authority only: TVL cap, allowlist switch, opener, product recipient.
+    pub fn set_vault_config(ctx: Context<VaultAdmin>, update: VaultConfigUpdate) -> Result<()> {
+        instructions::vault_admin::set_vault_config(ctx, update)
+    }
+
+    /// Authority only: add a key to the deposit allowlist.
+    pub fn allow_depositor(ctx: Context<AllowDepositor>, key: Pubkey) -> Result<()> {
+        instructions::vault_admin::allow_depositor(ctx, key)
+    }
+
+    /// Authority only: remove a key from the deposit allowlist.
+    pub fn disallow_depositor(ctx: Context<DisallowDepositor>, key: Pubkey) -> Result<()> {
+        instructions::vault_admin::disallow_depositor(ctx, key)
+    }
+
+    /// Queue a USDC deposit for the next roll. Only allowlisted keys while the list is on.
+    pub fn request_deposit(ctx: Context<RequestDeposit>, amount: u64) -> Result<()> {
+        instructions::vault_queue::request_deposit(ctx, amount)
+    }
+
+    pub fn cancel_deposit(ctx: Context<CancelDeposit>) -> Result<()> {
+        instructions::vault_queue::cancel_deposit(ctx)
+    }
+
+    /// Queue shares for withdrawal at the next roll.
+    pub fn request_withdrawal(ctx: Context<RequestWithdrawal>, shares: u64) -> Result<()> {
+        instructions::vault_queue::request_withdrawal(ctx, shares)
+    }
+
+    pub fn cancel_withdrawal(ctx: Context<CancelWithdrawal>) -> Result<()> {
+        instructions::vault_queue::cancel_withdrawal(ctx)
+    }
+
+    /// Permissionless. After the game day, with no market open: run a batch of the queue
+    /// at plain-USDC NAV (the only place shares move) and, with `finish`, start the next
+    /// game day.
+    pub fn roll_epoch<'info>(
+        ctx: Context<'info, RollEpoch<'info>>,
+        n_deposits: u8,
+        finish: bool,
+    ) -> Result<()> {
+        instructions::vault_epoch::roll_epoch(ctx, n_deposits, finish)
+    }
+
+    /// Opener only: seed a market with V0 = min(Liquidity cap, 2% of epoch NAV, headroom).
+    pub fn seed_market(
+        ctx: Context<SeedMarket>,
+        coin: Pubkey,
+        liquidity_cap: u64,
+        streamer: Pubkey,
+    ) -> Result<()> {
+        instructions::vault_market::seed_market(ctx, coin, liquidity_cap, streamer)
+    }
+
+    /// Permissionless: merge the vault's released YES+NO pairs back to idle USDC.
+    pub fn harvest(ctx: Context<VaultPosition>) -> Result<()> {
+        instructions::vault_market::harvest(ctx)
+    }
+
+    /// Permissionless, once the market has settled: redeem the vault's whole position.
+    pub fn settle_position(ctx: Context<VaultPosition>) -> Result<()> {
+        instructions::vault_market::settle_position(ctx)
+    }
+
+    /// Pay a vault-seeded market's fees 80% vault / 10% Streamer / 10% product.
+    pub fn sweep_fees_split(ctx: Context<SweepFeesSplit>) -> Result<()> {
+        instructions::vault_market::sweep_fees_split(ctx)
     }
 }

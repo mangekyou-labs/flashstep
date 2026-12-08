@@ -1,0 +1,414 @@
+{
+ "data": [
+  {
+   "eventId": "POLY-1505702",
+   "isActive": true,
+   "isLive": false,
+   "category": "sports",
+   "subcategory": "itsb",
+   "tags": [
+    "sports",
+    "games",
+    "soccer",
+    "serie-b",
+    "itsb"
+   ],
+   "metadata": {
+    "slug": "itsb-ben-pad-2026-12-08",
+    "title": "Benevento Calcio vs. Calcio Padova",
+    "isLive": false,
+    "league": "Serie B",
+    "series": "polymarket",
+    "eventId": "POLY-1505702",
+    "imageUrl": "https://polymarket-upload.s3.us-east-2.amazonaws.com/serie-b-6e8f96a633.png",
+    "subtitle": "",
+    "closeTime": "2026-12-08T11:30:00Z"
+   },
+   "volumeUsd": "14400000000",
+   "volume24hr": "14332000000",
+   "beginAt": "1796729400",
+   "closeCondition": "This market will close and expire after a winner is declared.",
+   "rulesPdf": "",
+   "markets": [
+    {
+     "provider": "polymarket",
+     "marketId": "POLY-7574327",
+     "status": "open",
+     "result": null,
+     "marketResultPubkey": null,
+     "title": "Benevento Calcio",
+     "openTime": 1796386891,
+     "closeTime": 1796729400,
+     "isTeamMarket": false,
+     "resolveAt": null,
+     "pricing": {
+      "buyYesPriceUsd": 640000,
+      "sellYesPriceUsd": 630000,
+      "sellNoPriceUsd": 360000,
+      "buyNoPriceUsd": 370000,
+      "volume": 811
+     },
+     "team": {
+      "name": "Benevento Calcio",
+      "imageUrl": "https://polymarket-upload.s3.us-east-2.amazonaws.com/team_logos/itsb/benevento-calcio-1124.png",
+      "color": "#e30433",
+      "abbreviation": "ben"
+     },
+     "outcomes": [
+      "Yes",
+      "No"
+     ],
+     "comboStatus": "enabled",
+     "marketOptions": [
+      {
+       "label": "Yes",
+       "buyYes": true
+      },
+      {
+       "label": "No",
+       "buyYes": false
+      }
+     ],
+     "sportsMarketType": "moneyline",
+     "sportsLine": null,
+     "periodType": null,
+     "periodNumber": null,
+     "gameNumber": null
+    },
+    {
+     "provider": "polymarket",
+     "marketId": "POLY-7574328",
+     "status": "open",
+     "result": null,
+     "marketResultPubkey": null,
+     "title": "Draw",
+     "openTime": 1796386891,
+     "closeTime": 1796729400,
+     "isTeamMarket": false,
+     "resolveAt": null,
+     "pricing": {
+      "buyYesPriceUsd": 230000,
+      "sellYesPriceUsd": 220000,
+      "sellNoPriceUsd": 770000,
+      "buyNoPriceUsd": 780000,
+      "volume": 5623
+     },
+     "team": null,
+     "outcomes": [
+      "Yes",
+      "No"
+     ],
+     "comboStatus": "enabled",
+     "marketOptions": [
+      {
+       "label": "Yes",
+       "buyYes": true
+      },
+      {
+       "label": "No",
+       "buyYes": false
+      }
+     ],
+     "sportsMarketType": "moneyline",
+     "sportsLine": null,
+     "periodType": null,
+     "periodNumber": null,
+     "gameNumber": null
+    },
+    {
+     "provider": "polymarket",
+     "marketId": "POLY-7574329",
+     "status": "open",
+     "result": null,
+     "marketResultPubkey": null,
+     "title": "Calcio Padova",
+     "openTime": 1796386891,
+     "closeTime": 1796729400,
+     "isTeamMarket": false,
+     "resolveAt": null,
+     "pricing": {
+      "buyYesPriceUsd": 150000,
+      "sellYesPriceUsd": 140000,
+      "sellNoPriceUsd": 850000,
+      "buyNoPriceUsd": 860000,
+      "volume": 7967
+     },
+     "team": {
+      "name": "Calcio Padova",
+      "imageUrl": "https://polymarket-upload.s3.us-east-2.amazonaws.com/team_logos/soccer/itsb/itsb_pad_90001432.png",
+      "color": "#e0292f",
+      "abbreviation": "pad"
+     },
+     "outcomes": [
+      "Yes",
+      "No"
+     ],
+     "comboStatus": "enabled",
+     "marketOptions": [
+      {
+       "label": "Yes",
+       "buyYes": true
+      },
+      {
+       "label": "No",
+       "buyYes": false
+      }
+     ],
+     "sportsMarketType": "moneyline",
+     "sportsLine": null,
+     "periodType": null,
+     "periodNumber": null,
+     "gameNumber": null
+    },
+    {
+     "provider": "polymarket",
+     "marketId": "POLY-7588585-1",
+     "status": "open",
+     "result": null,
+     "marketResultPubkey": null,
+     "title": "Benevento Calcio",
+     "openTime": 1796421707,
+     "closeTime": 1796729400,
+     "isTeamMarket": true,
+     "resolveAt": null,
+     "pricing": {
+      "buyYesPriceUsd": 993000,
+      "sellYesPriceUsd": 985000,
+      "sellNoPriceUsd": 0,
+      "buyNoPriceUsd": 0,
+      "volume": 0
+     },
+     "team": {
+      "name": "Benevento Calcio",
+      "imageUrl": "https://polymarket-upload.s3.us-east-2.amazonaws.com/team_logos/itsb/benevento-calcio-1124.png",
+      "color": "#e30433",
+      "abbreviation": "ben"
+     },
+     "outcomes": [
+      "Calcio Padova",
+      "Benevento Calcio"
+     ],
+     "comboStatus": "enabled",
+     "marketOptions": [
+      {
+       "label": "BEN +2.5",
+       "buyYes": true
+      }
+     ],
+     "sportsMarketType": "spreads",
+     "sportsLine": "-2.5",
+     "periodType": null,
+     "periodNumber": null,
+     "gameNumber": null
+    }
+   ]
+  },
+  {
+   "eventId": "POLY-1505957",
+   "isActive": true,
+   "isLive": false,
+   "category": "sports",
+   "subcategory": "idn1",
+   "tags": [
+    "sports",
+    "games",
+    "soccer",
+    "idn1"
+   ],
+   "metadata": {
+    "slug": "idn1-adb-pej-2026-12-08",
+    "title": "Isenmulang Kalteng FC vs. Persija Jakarta",
+    "isLive": false,
+    "league": "Indonesia Liga 1",
+    "series": "polymarket",
+    "eventId": "POLY-1505957",
+    "imageUrl": "https://polymarket-upload.s3.us-east-2.amazonaws.com/soccer ball-bba4025f77.png",
+    "subtitle": "",
+    "closeTime": "2026-12-08T12:00:00Z"
+   },
+   "volumeUsd": "1428000000",
+   "volume24hr": "1425000000",
+   "beginAt": "1796731200",
+   "closeCondition": "This market will close and expire after a winner is declared.",
+   "rulesPdf": "",
+   "markets": [
+    {
+     "provider": "polymarket",
+     "marketId": "POLY-7575485",
+     "status": "open",
+     "result": null,
+     "marketResultPubkey": null,
+     "title": "Isenmulang Kalteng FC",
+     "openTime": 1796390918,
+     "closeTime": 1796731200,
+     "isTeamMarket": false,
+     "resolveAt": null,
+     "pricing": {
+      "buyYesPriceUsd": 90000,
+      "sellYesPriceUsd": 80000,
+      "sellNoPriceUsd": 910000,
+      "buyNoPriceUsd": 920000,
+      "volume": 1238
+     },
+     "team": {
+      "name": "Isenmulang Kalteng FC",
+      "imageUrl": "https://polymarket-upload.s3.us-east-2.amazonaws.com/soccer%20ball-bba4025f77.png",
+      "color": null,
+      "abbreviation": "adb"
+     },
+     "outcomes": [
+      "Yes",
+      "No"
+     ],
+     "comboStatus": "enabled",
+     "marketOptions": [
+      {
+       "label": "Yes",
+       "buyYes": true
+      },
+      {
+       "label": "No",
+       "buyYes": false
+      }
+     ],
+     "sportsMarketType": "moneyline",
+     "sportsLine": null,
+     "periodType": null,
+     "periodNumber": null,
+     "gameNumber": null
+    },
+    {
+     "provider": "polymarket",
+     "marketId": "POLY-7575487",
+     "status": "open",
+     "result": null,
+     "marketResultPubkey": null,
+     "title": "Persija Jakarta",
+     "openTime": 1796390918,
+     "closeTime": 1796731200,
+     "isTeamMarket": false,
+     "resolveAt": null,
+     "pricing": {
+      "buyYesPriceUsd": 770000,
+      "sellYesPriceUsd": 760000,
+      "sellNoPriceUsd": 230000,
+      "buyNoPriceUsd": 240000,
+      "volume": 189
+     },
+     "team": {
+      "name": "Persija Jakarta",
+      "imageUrl": "https://polymarket-upload.s3.us-east-2.amazonaws.com/team_logos/idn1/persija-jakarta-64295.png",
+      "color": "#03478c",
+      "abbreviation": "pej"
+     },
+     "outcomes": [
+      "Yes",
+      "No"
+     ],
+     "comboStatus": "enabled",
+     "marketOptions": [
+      {
+       "label": "Yes",
+       "buyYes": true
+      },
+      {
+       "label": "No",
+       "buyYes": false
+      }
+     ],
+     "sportsMarketType": "moneyline",
+     "sportsLine": null,
+     "periodType": null,
+     "periodNumber": null,
+     "gameNumber": null
+    },
+    {
+     "provider": "polymarket",
+     "marketId": "POLY-7575486",
+     "status": "open",
+     "result": null,
+     "marketResultPubkey": null,
+     "title": "Draw",
+     "openTime": 1796390918,
+     "closeTime": 1796731200,
+     "isTeamMarket": false,
+     "resolveAt": null,
+     "pricing": {
+      "buyYesPriceUsd": 160000,
+      "sellYesPriceUsd": 150000,
+      "sellNoPriceUsd": 840000,
+      "buyNoPriceUsd": 850000,
+      "volume": 1
+     },
+     "team": null,
+     "outcomes": [
+      "Yes",
+      "No"
+     ],
+     "comboStatus": "enabled",
+     "marketOptions": [
+      {
+       "label": "Yes",
+       "buyYes": true
+      },
+      {
+       "label": "No",
+       "buyYes": false
+      }
+     ],
+     "sportsMarketType": "moneyline",
+     "sportsLine": null,
+     "periodType": null,
+     "periodNumber": null,
+     "gameNumber": null
+    },
+    {
+     "provider": "polymarket",
+     "marketId": "POLY-7575971-0",
+     "status": "open",
+     "result": null,
+     "marketResultPubkey": null,
+     "title": "Isenmulang Kalteng FC",
+     "openTime": 1796392721,
+     "closeTime": 1796731200,
+     "isTeamMarket": true,
+     "resolveAt": null,
+     "pricing": {
+      "buyYesPriceUsd": 25000,
+      "sellYesPriceUsd": 16000,
+      "sellNoPriceUsd": 0,
+      "buyNoPriceUsd": 0,
+      "volume": 30
+     },
+     "team": {
+      "name": "Isenmulang Kalteng FC",
+      "imageUrl": "https://polymarket-upload.s3.us-east-2.amazonaws.com/soccer%20ball-bba4025f77.png",
+      "color": null,
+      "abbreviation": "adb"
+     },
+     "outcomes": [
+      "Isenmulang Kalteng FC",
+      "Persija Jakarta"
+     ],
+     "comboStatus": "enabled",
+     "marketOptions": [
+      {
+       "label": "ADB -1.5",
+       "buyYes": true
+      }
+     ],
+     "sportsMarketType": "spreads",
+     "sportsLine": "-1.5",
+     "periodType": null,
+     "periodNumber": null,
+     "gameNumber": null
+    }
+   ]
+  }
+ ],
+ "pagination": {
+  "start": 0,
+  "end": 2,
+  "hasNext": true
+ }
+}

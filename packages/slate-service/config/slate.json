@@ -1,0 +1,19 @@
+{
+  "leagues": [
+    { "slug": "epl", "name": "Premier League" },
+    { "slug": "ucl", "name": "Champions League" },
+    { "slug": "uel", "name": "Europa League" },
+    { "slug": "lal", "name": "La Liga" },
+    { "slug": "sea", "name": "Serie A" },
+    { "slug": "bun", "name": "Bundesliga" },
+    { "slug": "fl1", "name": "Ligue 1" },
+    { "slug": "elc", "name": "Championship" }
+  ],
+  "volumeFloorUsd": 10000,
+  "gameDayStartUtcHour": 6,
+  "cadenceSecs": { "live": 5, "upcoming": 30, "list": 300 },
+  "requestTimeoutMs": 4000,
+  "listMaxPages": 40,
+  "heldTtlSecs": 120,
+  "sseKeepaliveSecs": 5
+}

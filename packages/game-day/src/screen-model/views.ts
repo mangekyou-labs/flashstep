@@ -71,6 +71,10 @@ export type GameCardView = {
   mid: string; // "v" or the score
   prices: { result: Result; label: string; price: string; won: boolean }[] | null;
   dimmed: boolean;
+  /** "as of 0:14" once the prices are past twice their refresh target. */
+  priceNote: string | null;
+  /** Under the score: where it comes from, and that it may be late. Null before kickoff. */
+  scoreNote: string | null;
   claim: string | null; // "Claim $x"
   followLabel: string;
   followed: boolean;

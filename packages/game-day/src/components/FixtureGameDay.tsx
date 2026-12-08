@@ -16,10 +16,14 @@ import {
   type TabId,
 } from "~/screen-model";
 import { GameDayScreen } from "./GameDayScreen";
+import { LiveGameDay } from "./LiveGameDay";
 
 export function FixtureGameDay() {
   const sp = useSearchParams();
   const raw = sp.get("scene");
+  // NEXT_PUBLIC_SLATE_URL points at the Slate service; ?scene= keeps the fixtures.
+  const slateUrl = process.env.NEXT_PUBLIC_SLATE_URL;
+  if (slateUrl && raw === null) return <LiveGameDay url={slateUrl} tab={(["games", "streams"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "games") as TabId} />;
   const scene = isScene(raw) ? raw : "live";
   const tab = (["games", "streams"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "positions") as TabId;
   return <Inner key={scene} scene={scene} tab={tab} />;

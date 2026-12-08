@@ -38,7 +38,14 @@ import type {
   TicketView,
 } from "./views";
 
+/** League chip order for the leagues we know; any other league on the Slate follows. */
 export const LEAGUES = ["Premier League", "Champions League", "La Liga", "Serie A", "Bundesliga"];
+
+const leagueChips = (games: GameState[]): string[] => {
+  const present = [...new Set(games.map(g => g.src.league))];
+  const rank = (l: string) => (LEAGUES.includes(l) ? LEAGUES.indexOf(l) : LEAGUES.length);
+  return present.sort((a, b) => rank(a) - rank(b));
+};
 
 const resultLabel = (g: GameState, r: Result): string => (r === "draw" ? "Draw" : r === "home" ? g.src.home : g.src.away);
 const gameName = (g: GameState): string =>
@@ -283,6 +290,8 @@ function buildPositions(snap: Snapshot, ui: UiState, games: GameState[], streams
 
 /* ---------- Games tab ---------- */
 
+export const SCORE_NOTE = "Score via Jupiter from Polymarket, may be delayed";
+
 function gameCard(snap: Snapshot, g: GameState): GameCardView {
   const settled = gameSettled(g) || g.status === "awaiting";
   const held = g.held.length > 0;
@@ -307,7 +316,9 @@ function gameCard(snap: Snapshot, g: GameState): GameCardView {
               won,
             };
           }),
-    dimmed: g.stale && g.status === "live",
+    dimmed: g.stale && g.status !== "claimable" && g.status !== "done",
+    priceNote: g.stale && g.status !== "claimable" && g.status !== "done" ? `as of ${clockLabel(g.priceAge)}` : null,
+    scoreNote: g.status === "upcoming" ? null : SCORE_NOTE,
     claim: g.status === "claimable" && held ? `Claim ${usd(g.held.reduce((a, p) => a + gamePosValue(g, p), 0))}` : null,
     followLabel: snap.follows.includes(name) ? `Following ${name}` : `Follow ${name}`,
     followed: snap.follows.includes(g.src.home) || snap.follows.includes(g.src.away),
@@ -323,7 +334,7 @@ function buildGames(snap: Snapshot, ui: UiState, games: GameState[]): GamesView 
     cards: list.filter(pick).map(g => gameCard(snap, g)),
   });
   return {
-    leagues: ["All", ...LEAGUES].map(label => ({ label, selected: label === ui.league })),
+    leagues: ["All", ...leagueChips(games)].map(label => ({ label, selected: label === ui.league })),
     sections: [
       section("Live now", g => g.status === "live" || g.status === "awaiting"),
       section("Later today", g => g.status === "upcoming"),
@@ -663,7 +674,9 @@ function buildHeader(snap: Snapshot, games: GameState[], streams: StreamState[])
 function buildBanners(snap: Snapshot, ui: UiState, games: GameState[], streams: StreamState[]): string[] {
   const banners: string[] = [];
   if (snap.region === "readonly") banners.push("Games are read-only in your region. Streams still trade.");
-  if (games.some(g => (g.status === "live" || g.held.length > 0) && g.stale)) banners.push("Game prices delayed.");
+  const watched = games.filter(g => g.status === "live" || g.held.length > 0);
+  if (watched.some(g => g.stale)) banners.push("Game prices delayed.");
+  if (watched.some(g => g.scoreStale)) banners.push("Scores delayed.");
   const late = streams.flatMap(s => s.markets).filter(m => m.late).length;
   if (late > 0) banners.push(`Crank delayed. ${late} market${late > 1 ? "s" : ""} waiting for a result.`);
   if (!snap.wallet.signedIn && snap.follows.length >= 3 && !ui.nudgeDismissed)

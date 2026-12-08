@@ -16,9 +16,11 @@ import type {
 
 export const GAME_MIN_USD = 5;
 export const STREAM_MIN_USD = 1;
-/** Game prices older than this show as delayed. */
-export const STALE_S = 10;
-/** Game prices older than this block buying and selling. */
+/** A price or score older than this many refresh targets shows as delayed. */
+export const STALE_TARGETS = 2;
+/** Default refresh target for a live or held Game, in seconds. */
+export const LIVE_TARGET_S = 5;
+/** Game prices older than this, and older than three targets, block buying and selling. */
 export const NO_BUY_STALE_S = 30;
 /** How long after full time Jupiter normally writes the result onchain. */
 export const SETTLE_WAIT_S = 45;
@@ -38,6 +40,9 @@ export type GameState = {
   priceAge: number;
   stale: boolean;
   noBuy: boolean;
+  /** Seconds since the last score poll, or null when the Game has no score feed. */
+  scoreAge: number | null;
+  scoreStale: boolean;
   /** The Trader's unclaimed positions in this Game. */
   held: GamePosition[];
 };
@@ -55,6 +60,8 @@ export function gameState(g: SlateGame, positions: GamePosition[], now: number):
             ? "claimable"
             : "done";
   const priceAge = Math.max(0, now - g.pricesAt);
+  const target = g.pricesTarget ?? LIVE_TARGET_S;
+  const scoreAge = g.scoresAt === undefined ? null : Math.max(0, now - g.scoresAt);
   return {
     src: g,
     id: g.id,
@@ -62,8 +69,10 @@ export function gameState(g: SlateGame, positions: GamePosition[], now: number):
     kickoffIn: g.kickoffAt - now,
     awaitingLeft: Math.max(0, (g.fulltimeAt ?? now) + SETTLE_WAIT_S - now),
     priceAge,
-    stale: priceAge > STALE_S,
-    noBuy: priceAge > NO_BUY_STALE_S,
+    stale: priceAge > STALE_TARGETS * target,
+    noBuy: priceAge > Math.max(NO_BUY_STALE_S, 3 * target),
+    scoreAge,
+    scoreStale: scoreAge !== null && scoreAge > STALE_TARGETS * LIVE_TARGET_S,
     held,
   };
 }

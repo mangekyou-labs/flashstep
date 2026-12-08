@@ -1,0 +1,266 @@
+/**
+ * The Slate service: one poller for everyone. Jupiter is called on a schedule set by the Games'
+ * states (and the Games Traders hold), never by how many browsers are connected.
+ * `tick()` runs whatever is due at the clock's time; the server calls it every second.
+ */
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { SlateConfig, TeamRegistry } from "./config.ts";
+import type { JupEvent, JupiterClient } from "./jupiter.ts";
+import { beginAt, gameDay, qualifies, toGame, type SlateGame, type Tracked } from "./slate.ts";
+
+export type SlatePayload = {
+  now: number; // server clock, unix s, so browsers can take an offset
+  day: { start: number; end: number };
+  games: SlateGame[];
+  /** Per source: stale when a Game that matters (live or held) is past twice its target. */
+  sources: { prices: { stale: boolean }; scores: { stale: boolean } };
+};
+
+export type SlateServiceOptions = {
+  jupiter: JupiterClient;
+  config: SlateConfig;
+  registry: TeamRegistry;
+  /** Clock in ms. Tests pass a fake one. */
+  clock?: () => number;
+  allowedOrigin?: string;
+};
+
+type Client = { res: ServerResponse; held: Set<string> };
+
+export class SlateService {
+  private readonly o: SlateServiceOptions;
+  private readonly tracked = new Map<string, Tracked>();
+  private readonly heldSeen = new Map<string, number>(); // id -> last asked (unix s), from polling clients
+  private readonly clients = new Set<Client>();
+  private lastList = -Infinity;
+  private lastFast = -Infinity;
+  private lastSlow = -Infinity;
+  private busy = false;
+  private lastSent = "";
+  private lastSentAt = -Infinity;
+  private server?: Server;
+
+  constructor(o: SlateServiceOptions) {
+    this.o = o;
+  }
+
+  private nowS = (): number => Math.floor((this.o.clock ?? Date.now)() / 1000);
+
+  /* ---------- polling ---------- */
+
+  private heldIds(now: number): Set<string> {
+    const ids = new Set<string>();
+    for (const c of this.clients) for (const id of c.held) ids.add(id);
+    for (const [id, at] of this.heldSeen) {
+      if (now - at > this.o.config.heldTtlSecs) this.heldSeen.delete(id);
+      else ids.add(id);
+    }
+    return ids;
+  }
+
+  async tick(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const now = this.nowS();
+      const c = this.o.config.cadenceSecs;
+      if (now - this.lastList >= c.list) {
+        this.lastList = now;
+        await this.refreshList(now);
+      }
+      if (now - this.lastFast >= c.live) {
+        this.lastFast = now;
+        await this.refreshFast(now);
+      }
+      if (now - this.lastSlow >= c.upcoming) {
+        this.lastSlow = now;
+        await this.refreshSlow(now);
+      }
+      this.broadcast(false);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private put(e: JupEvent, now: number) {
+    const prev = this.tracked.get(e.eventId);
+    this.tracked.set(e.eventId, { ...prev, event: e, pricesAt: now });
+  }
+
+  /** The Slate list: allowlisted leagues, moneyline volume floor, this game day, plus carry-over. */
+  private async refreshList(now: number) {
+    const found: JupEvent[] = [];
+    try {
+      for (const filter of ["live", "upcoming"] as const) {
+        for (let p = 0; p < this.o.config.listMaxPages; p++) {
+          const r = await this.o.jupiter.eventsPage(filter, p);
+          found.push(...r.events);
+          if (!r.hasNext) break;
+        }
+      }
+    } catch {
+      return; // keep the last Slate; staleness shows it
+    }
+    const day = gameDay(now, this.o.config.gameDayStartUtcHour);
+    const keep = new Set<string>();
+    for (const e of found) {
+      if (!qualifies(e, this.o.config)) continue;
+      const k = beginAt(e);
+      if (e.isLive || (k >= day.start && k < day.end)) {
+        this.put(e, now);
+        keep.add(e.eventId);
+      }
+    }
+    const held = this.heldIds(now);
+    for (const [id, t] of [...this.tracked]) {
+      if (keep.has(id) || held.has(id)) continue;
+      const g = toGame(t, now, this.o.config, this.o.registry);
+      const k = beginAt(t.event);
+      const inDay = k >= day.start && k < day.end;
+      // Live Games stay past the boundary until Full time; anything else outside the day goes.
+      if (!g || (!inDay && g.phase !== "inplay")) this.tracked.delete(id);
+    }
+  }
+
+  private isFast(t: Tracked, now: number, held: Set<string>): boolean {
+    const g = toGame(t, now, this.o.config, this.o.registry);
+    if (!g) return false;
+    if (held.has(g.id)) return true;
+    return g.phase === "inplay" || g.phase === "fulltime" || (g.phase === "scheduled" && g.kickoffAt <= now);
+  }
+
+  /** Live or held Games (and Games past kickoff, which may have just gone live): events and scores. */
+  private async refreshFast(now: number) {
+    const held = this.heldIds(now);
+    const ids = new Set<string>();
+    for (const [id, t] of this.tracked) if (this.isFast(t, now, held)) ids.add(id);
+    for (const id of held) ids.add(id);
+    if (ids.size === 0) return;
+    await this.fetchEvents([...ids], now);
+    const started = [...ids].filter(id => {
+      const t = this.tracked.get(id);
+      return t && toGame(t, now, this.o.config, this.o.registry)?.phase !== "resolved" && beginAt(t.event) <= now + 3600;
+    });
+    if (started.length === 0) return;
+    try {
+      const scores = await this.o.jupiter.scores(started);
+      const byId = new Map(scores.map(s => [s.eventId, s]));
+      for (const id of started) {
+        const t = this.tracked.get(id);
+        if (!t) continue;
+        const s = byId.get(id);
+        t.scoresAt = now; // the source answered, even if it has nothing for this Game yet
+        if (s) t.score = s;
+        const g = toGame(t, now, this.o.config, this.o.registry);
+        if (g?.phase === "fulltime" && t.fulltimeAt === undefined) t.fulltimeAt = now;
+      }
+    } catch {
+      /* scoresAt stays put, so the scores go stale */
+    }
+  }
+
+  private async refreshSlow(now: number) {
+    const held = this.heldIds(now);
+    const ids = [...this.tracked]
+      .filter(([id, t]) => !held.has(id) && !this.isFast(t, now, held) && toGame(t, now, this.o.config, this.o.registry)?.phase === "scheduled")
+      .map(([id]) => id);
+    await this.fetchEvents(ids, now);
+  }
+
+  private async fetchEvents(ids: string[], now: number) {
+    for (const id of ids) {
+      try {
+        this.put(await this.o.jupiter.event(id), now);
+      } catch {
+        /* keep the old copy; its pricesAt stops advancing */
+      }
+    }
+  }
+
+  /* ---------- the payload ---------- */
+
+  snapshot(): SlatePayload {
+    const now = this.nowS();
+    const day = gameDay(now, this.o.config.gameDayStartUtcHour);
+    const held = this.heldIds(now);
+    const games: SlateGame[] = [];
+    for (const t of this.tracked.values()) {
+      const g = toGame(t, now, this.o.config, this.o.registry);
+      if (g) games.push(g);
+    }
+    games.sort((a, b) => a.kickoffAt - b.kickoffAt || a.id.localeCompare(b.id));
+    const matters = games.filter(g => g.phase === "inplay" || g.phase === "fulltime" || held.has(g.id));
+    return {
+      now,
+      day,
+      games,
+      sources: {
+        prices: { stale: matters.some(g => g.pricesStale) },
+        scores: { stale: matters.some(g => g.scoresStale) },
+      },
+    };
+  }
+
+  /* ---------- HTTP ---------- */
+
+  private broadcast(force: boolean) {
+    if (this.clients.size === 0) return;
+    const p = this.snapshot();
+    const body = JSON.stringify({ ...p, now: 0 });
+    const due = p.now - this.lastSentAt >= this.o.config.sseKeepaliveSecs;
+    if (!force && body === this.lastSent && !due) return;
+    this.lastSent = body;
+    this.lastSentAt = p.now;
+    const msg = `event: slate\ndata: ${JSON.stringify(p)}\n\n`;
+    for (const c of this.clients) c.res.write(msg);
+  }
+
+  private heldFrom(url: URL): string[] {
+    return (url.searchParams.get("held") ?? "").split(",").map(s => s.trim()).filter(Boolean).slice(0, 50);
+  }
+
+  private handle = (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? "/", "http://x");
+    const cors = { "access-control-allow-origin": this.o.allowedOrigin ?? "*" };
+    const json = (code: number, body: unknown, extra: Record<string, string> = {}) => {
+      res.writeHead(code, { "content-type": "application/json", ...cors, ...extra });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, { ...cors, "access-control-allow-methods": "GET" });
+      return void res.end();
+    }
+    if (url.pathname === "/slate") {
+      const now = this.nowS();
+      for (const id of this.heldFrom(url)) this.heldSeen.set(id, now);
+      return json(200, this.snapshot(), { "cache-control": "public, max-age=5" });
+    }
+    if (url.pathname === "/stream") {
+      const client: Client = { res, held: new Set(this.heldFrom(url)) };
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", ...cors });
+      this.clients.add(client);
+      res.write(`event: slate\ndata: ${JSON.stringify(this.snapshot())}\n\n`);
+      req.on("close", () => this.clients.delete(client));
+      return;
+    }
+    if (url.pathname === "/teams") {
+      const q = (url.searchParams.get("q") ?? "").toLowerCase();
+      const teams = this.o.registry.teams.filter(t => !q || [t.name, ...t.aliases].some(n => n.toLowerCase().includes(q)));
+      return json(200, { teams });
+    }
+    if (url.pathname === "/health") return json(200, { ok: true });
+    json(404, { error: "not found" });
+  };
+
+  listen(port: number): Promise<number> {
+    this.server = createServer(this.handle);
+    return new Promise(resolve => this.server!.listen(port, () => resolve((this.server!.address() as { port: number }).port)));
+  }
+
+  close(): Promise<void> {
+    for (const c of this.clients) c.res.end();
+    this.clients.clear();
+    this.server?.closeAllConnections();
+    return new Promise(resolve => (this.server ? this.server.close(() => resolve()) : resolve()));
+  }
+}

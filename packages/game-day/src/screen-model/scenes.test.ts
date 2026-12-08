@@ -370,3 +370,58 @@ describe("ui reducer", () => {
     expect(reduceUi(ui, { type: "amount", text: "1x2.5y" }).amountText).toBe("12.5");
   });
 });
+
+describe("Slate staleness on the Games tab", () => {
+  const cards = (v: Screen) => v.games.sections.flatMap(s => s.cards);
+  const live = (pricesAt: number, extra: object = {}) => {
+    const snap = sceneSnapshot("live");
+    snap.positions = [];
+    snap.slate = snap.slate.map(g => (g.id === "ars-che" ? { ...g, pricesAt, ...extra } : g));
+    const v = buildScreen(snap, initialUi({ tab: "games" }));
+    if (v.kind !== "screen") throw new Error("blocked");
+    return v;
+  };
+
+  it("keeps a live price normal up to twice its 5 s target, then greys it with its age", () => {
+    const ok = cards(live(NOW - 10)).find(c => c.id === "ars-che")!;
+    expect(ok).toMatchObject({ dimmed: false, priceNote: null });
+    const late = cards(live(NOW - 14)).find(c => c.id === "ars-che")!;
+    expect(late).toMatchObject({ dimmed: true, priceNote: "as of 0:14" });
+  });
+
+  it("gives an upcoming Game's 30 s target twice the time before it greys", () => {
+    const snap = sceneSnapshot("new");
+    snap.slate = snap.slate.map(g => ({ ...g, pricesTarget: 30, pricesAt: NOW - 55 }));
+    const a = buildScreen(snap, initialUi({ tab: "games" }));
+    if (a.kind !== "screen") throw new Error("blocked");
+    expect(cards(a).every(c => !c.dimmed)).toBe(true);
+    snap.slate = snap.slate.map(g => ({ ...g, pricesAt: NOW - 61 }));
+    const b = buildScreen(snap, initialUi({ tab: "games" }));
+    if (b.kind !== "screen") throw new Error("blocked");
+    expect(cards(b).some(c => c.priceNote === "as of 1:01")).toBe(true);
+  });
+
+  it("says Scores delayed apart from Game prices delayed", () => {
+    const v = live(NOW - 1, { scoresAt: NOW - 11 });
+    expect(v.banners).toEqual(["Scores delayed."]);
+    expect(live(NOW - 14, { scoresAt: NOW - 1 }).banners).toEqual(["Game prices delayed."]);
+    expect(live(NOW - 14, { scoresAt: NOW - 14 }).banners).toEqual(["Game prices delayed.", "Scores delayed."]);
+  });
+
+  it("labels every score with where it comes from, and shows none before kickoff", () => {
+    const v = live(NOW - 1);
+    const all = cards(v);
+    expect(all.find(c => c.id === "ars-che")!.scoreNote).toBe("Score via Jupiter from Polymarket, may be delayed");
+    expect(all.filter(c => c.mid === "v").every(c => c.scoreNote === null)).toBe(true);
+  });
+
+  it("builds the league chips from the Slate, known leagues first", () => {
+    const snap = sceneSnapshot("live");
+    snap.slate = snap.slate.map((g, i) => (i === 0 ? { ...g, league: "Eredivisie" } : g));
+    const v = buildScreen(snap, initialUi({ tab: "games" }));
+    if (v.kind !== "screen") throw new Error("blocked");
+    const labels = v.games.leagues.map(l => l.label);
+    expect(labels[0]).toBe("All");
+    expect(labels.at(-1)).toBe("Eredivisie");
+  });
+});

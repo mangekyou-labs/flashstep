@@ -30,6 +30,8 @@ export type SlateGame = {
   score: [number, number];
   prices: Record<Result, number>; // cents, YES side
   pricesAt: number; // unix s of the last Jupiter price
+  pricesTarget?: number; // seconds between price refreshes for this Game (5 live or held, 30 upcoming); default 5
+  scoresAt?: number; // unix s of the last Jupiter score poll; absent when the Game has no score feed
   volume: number; // USD
   result?: Result; // present once resolved onchain (MarketResult)
   fulltimeAt?: number; // unix s, when the match ended

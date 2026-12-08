@@ -1,0 +1,1885 @@
+{
+  "teams": [
+    {
+      "slug": "1-fc-koln",
+      "name": "1. FC Köln",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "koe"
+        }
+      ]
+    },
+    {
+      "slug": "1-fc-union-berlin",
+      "name": "1. FC Union Berlin",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "uni"
+        }
+      ]
+    },
+    {
+      "slug": "1-fsv-mainz-05",
+      "name": "1. FSV Mainz 05",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "mai"
+        }
+      ]
+    },
+    {
+      "slug": "ac-milan",
+      "name": "AC Milan",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "mil1"
+        },
+        {
+          "league": "sea",
+          "abbr": "mil"
+        }
+      ]
+    },
+    {
+      "slug": "ac-monza",
+      "name": "AC Monza",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "mon"
+        }
+      ]
+    },
+    {
+      "slug": "ac-sparta-praha",
+      "name": "AC Sparta Praha",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "spp"
+        }
+      ]
+    },
+    {
+      "slug": "acf-fiorentina",
+      "name": "ACF Fiorentina",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "fio"
+        }
+      ]
+    },
+    {
+      "slug": "aek",
+      "name": "AEK",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "aek1"
+        }
+      ]
+    },
+    {
+      "slug": "afc-bournemouth",
+      "name": "AFC Bournemouth",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "bou"
+        },
+        {
+          "league": "uel",
+          "abbr": "bou"
+        }
+      ]
+    },
+    {
+      "slug": "aj-auxerre",
+      "name": "AJ Auxerre",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "aja"
+        }
+      ]
+    },
+    {
+      "slug": "angers-sco",
+      "name": "Angers SCO",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "ang"
+        }
+      ]
+    },
+    {
+      "slug": "ararat-armenia-fa",
+      "name": "Ararat-Armenia FA",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "aa"
+        }
+      ]
+    },
+    {
+      "slug": "arsenal-fc",
+      "name": "Arsenal FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "ars"
+        },
+        {
+          "league": "ucl",
+          "abbr": "ars"
+        }
+      ]
+    },
+    {
+      "slug": "as-monaco-fc",
+      "name": "AS Monaco FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "asm"
+        }
+      ]
+    },
+    {
+      "slug": "as-omonoia-leukosias",
+      "name": "AS Omónoia Leukosías",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "omo"
+        }
+      ]
+    },
+    {
+      "slug": "as-roma",
+      "name": "AS Roma",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "rom"
+        },
+        {
+          "league": "sea",
+          "abbr": "rom"
+        }
+      ]
+    },
+    {
+      "slug": "aston-villa-fc",
+      "name": "Aston Villa FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "ast"
+        },
+        {
+          "league": "ucl",
+          "abbr": "ast"
+        }
+      ]
+    },
+    {
+      "slug": "atalanta-bc",
+      "name": "Atalanta BC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "ata"
+        }
+      ]
+    },
+    {
+      "slug": "athletic-club",
+      "name": "Athletic Club",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "bil"
+        }
+      ]
+    },
+    {
+      "slug": "az",
+      "name": "AZ",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "az"
+        }
+      ]
+    },
+    {
+      "slug": "bayer-04-leverkusen",
+      "name": "Bayer 04 Leverkusen",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "lev"
+        },
+        {
+          "league": "bun",
+          "abbr": "b04"
+        }
+      ]
+    },
+    {
+      "slug": "besiktas-jk",
+      "name": "Beşiktaş JK",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "bes"
+        }
+      ]
+    },
+    {
+      "slug": "birmingham-city-fc",
+      "name": "Birmingham City FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "bir"
+        }
+      ]
+    },
+    {
+      "slug": "blackburn-rovers-fc",
+      "name": "Blackburn Rovers FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "bbr"
+        }
+      ]
+    },
+    {
+      "slug": "bologna-fc-1909",
+      "name": "Bologna FC 1909",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "bol"
+        }
+      ]
+    },
+    {
+      "slug": "bolton-wanderers-fc",
+      "name": "Bolton Wanderers FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "bol"
+        }
+      ]
+    },
+    {
+      "slug": "borussia-monchengladbach",
+      "name": "Borussia Mönchengladbach",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "moe"
+        }
+      ]
+    },
+    {
+      "slug": "brentford-fc",
+      "name": "Brentford FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "bre"
+        }
+      ]
+    },
+    {
+      "slug": "brighton-hove-albion-fc",
+      "name": "Brighton & Hove Albion FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "bri"
+        }
+      ]
+    },
+    {
+      "slug": "bristol-city-fc",
+      "name": "Bristol City FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "bri"
+        }
+      ]
+    },
+    {
+      "slug": "burnley-fc",
+      "name": "Burnley FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "bur"
+        }
+      ]
+    },
+    {
+      "slug": "bv-borussia-09-dortmund",
+      "name": "BV Borussia 09 Dortmund",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "bvb"
+        },
+        {
+          "league": "bun",
+          "abbr": "dor"
+        }
+      ]
+    },
+    {
+      "slug": "ca-osasuna",
+      "name": "CA Osasuna",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "osa"
+        }
+      ]
+    },
+    {
+      "slug": "cagliari-calcio",
+      "name": "Cagliari Calcio",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "cag"
+        }
+      ]
+    },
+    {
+      "slug": "cardiff-city-fc",
+      "name": "Cardiff City FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "car"
+        }
+      ]
+    },
+    {
+      "slug": "celtic-fc",
+      "name": "Celtic FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "cel"
+        }
+      ]
+    },
+    {
+      "slug": "charlton-athletic-fc",
+      "name": "Charlton Athletic FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "cha"
+        }
+      ]
+    },
+    {
+      "slug": "chelsea-fc",
+      "name": "Chelsea FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "che"
+        }
+      ]
+    },
+    {
+      "slug": "club-atletico-de-madrid",
+      "name": "Club Atlético de Madrid",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "atm"
+        },
+        {
+          "league": "lal",
+          "abbr": "mad"
+        }
+      ]
+    },
+    {
+      "slug": "club-brugge-kv",
+      "name": "Club Brugge KV",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "bru"
+        }
+      ]
+    },
+    {
+      "slug": "como-1907",
+      "name": "Como 1907",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "com"
+        },
+        {
+          "league": "sea",
+          "abbr": "com"
+        }
+      ]
+    },
+    {
+      "slug": "coventry-city-fc",
+      "name": "Coventry City FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "cov"
+        }
+      ]
+    },
+    {
+      "slug": "crystal-palace-fc",
+      "name": "Crystal Palace FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "cry"
+        },
+        {
+          "league": "uel",
+          "abbr": "cry"
+        }
+      ]
+    },
+    {
+      "slug": "deportivo-alaves",
+      "name": "Deportivo Alavés",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "ala"
+        }
+      ]
+    },
+    {
+      "slug": "derby-county-fc",
+      "name": "Derby County FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "der"
+        }
+      ]
+    },
+    {
+      "slug": "eintracht-frankfurt",
+      "name": "Eintracht Frankfurt",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "ein"
+        }
+      ]
+    },
+    {
+      "slug": "elche-cf",
+      "name": "Elche CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "elc"
+        }
+      ]
+    },
+    {
+      "slug": "es-troyes-ac",
+      "name": "ES Troyes AC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "tro"
+        }
+      ]
+    },
+    {
+      "slug": "everton-fc",
+      "name": "Everton FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "eve"
+        }
+      ]
+    },
+    {
+      "slug": "fc-augsburg",
+      "name": "FC Augsburg",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "aug"
+        }
+      ]
+    },
+    {
+      "slug": "fc-barcelona",
+      "name": "FC Barcelona",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "fcb"
+        },
+        {
+          "league": "lal",
+          "abbr": "bar"
+        }
+      ]
+    },
+    {
+      "slug": "fc-bayern-munchen",
+      "name": "FC Bayern München",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "bay"
+        },
+        {
+          "league": "bun",
+          "abbr": "bay"
+        }
+      ]
+    },
+    {
+      "slug": "fc-internazionale-milano",
+      "name": "FC Internazionale Milano",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "int"
+        },
+        {
+          "league": "sea",
+          "abbr": "int"
+        }
+      ]
+    },
+    {
+      "slug": "fc-lorient",
+      "name": "FC Lorient",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "lor"
+        }
+      ]
+    },
+    {
+      "slug": "fc-porto",
+      "name": "FC Porto",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "por"
+        }
+      ]
+    },
+    {
+      "slug": "fc-red-bull-salzburg",
+      "name": "FC Red Bull Salzburg",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "rbs"
+        }
+      ]
+    },
+    {
+      "slug": "fc-schalke-04",
+      "name": "FC Schalke 04",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "s04"
+        }
+      ]
+    },
+    {
+      "slug": "fc-viktoria-plzen",
+      "name": "FC Viktoria Plzeň",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "plz"
+        }
+      ]
+    },
+    {
+      "slug": "fenerbahce-sk",
+      "name": "Fenerbahçe SK",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "fen"
+        }
+      ]
+    },
+    {
+      "slug": "ferencvarosi-tc",
+      "name": "Ferencvárosi TC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "ftc"
+        }
+      ]
+    },
+    {
+      "slug": "feyenoord-rotterdam",
+      "name": "Feyenoord Rotterdam",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "fey"
+        }
+      ]
+    },
+    {
+      "slug": "fk-bod-glimt",
+      "name": "FK Bodø/Glimt",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "bog"
+        }
+      ]
+    },
+    {
+      "slug": "fk-shakhtar-donetsk",
+      "name": "FK Shakhtar Donetsk",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "shd"
+        }
+      ]
+    },
+    {
+      "slug": "frosinone-calcio",
+      "name": "Frosinone Calcio",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "fro"
+        }
+      ]
+    },
+    {
+      "slug": "fulham-fc",
+      "name": "Fulham FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "ful"
+        }
+      ]
+    },
+    {
+      "slug": "galatasaray-sk",
+      "name": "Galatasaray SK",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "gal"
+        }
+      ]
+    },
+    {
+      "slug": "genoa-cfc",
+      "name": "Genoa CFC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "gen"
+        }
+      ]
+    },
+    {
+      "slug": "getafe-cf",
+      "name": "Getafe CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "get"
+        }
+      ]
+    },
+    {
+      "slug": "gnk-dinamo-zagreb",
+      "name": "GNK Dinamo Zagreb",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "din"
+        }
+      ]
+    },
+    {
+      "slug": "hamburger-sv",
+      "name": "Hamburger SV",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "hsv"
+        }
+      ]
+    },
+    {
+      "slug": "hull-city-afc",
+      "name": "Hull City AFC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "hul"
+        }
+      ]
+    },
+    {
+      "slug": "ipswich-town-fc",
+      "name": "Ipswich Town FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "ips"
+        }
+      ]
+    },
+    {
+      "slug": "jagiellonia-bia-ystok",
+      "name": "Jagiellonia Białystok",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "jag"
+        }
+      ]
+    },
+    {
+      "slug": "juventus-fc",
+      "name": "Juventus FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "juv"
+        },
+        {
+          "league": "sea",
+          "abbr": "juv"
+        }
+      ]
+    },
+    {
+      "slug": "kks-lech-poznan",
+      "name": "KKS Lech Poznań",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "lep"
+        }
+      ]
+    },
+    {
+      "slug": "lask-linz",
+      "name": "LASK Linz",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "lin2"
+        }
+      ]
+    },
+    {
+      "slug": "le-havre-ac",
+      "name": "Le Havre AC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "hac"
+        }
+      ]
+    },
+    {
+      "slug": "le-mans-fc",
+      "name": "Le Mans FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "lmf"
+        }
+      ]
+    },
+    {
+      "slug": "leeds-united-fc",
+      "name": "Leeds United FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "lee"
+        }
+      ]
+    },
+    {
+      "slug": "levante-ud",
+      "name": "Levante UD",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "lev"
+        }
+      ]
+    },
+    {
+      "slug": "lille-osc",
+      "name": "Lille OSC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "lil"
+        },
+        {
+          "league": "fl1",
+          "abbr": "lil"
+        }
+      ]
+    },
+    {
+      "slug": "lillestr-m-sk",
+      "name": "Lillestrøm SK",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "lil1"
+        }
+      ]
+    },
+    {
+      "slug": "lincoln-city-fc",
+      "name": "Lincoln City FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "lin"
+        }
+      ]
+    },
+    {
+      "slug": "liverpool-fc",
+      "name": "Liverpool FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "liv"
+        },
+        {
+          "league": "ucl",
+          "abbr": "liv"
+        }
+      ]
+    },
+    {
+      "slug": "malaga-cf",
+      "name": "Málaga CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "mala"
+        }
+      ]
+    },
+    {
+      "slug": "manchester-city-fc",
+      "name": "Manchester City FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "mac"
+        },
+        {
+          "league": "ucl",
+          "abbr": "mnc"
+        }
+      ]
+    },
+    {
+      "slug": "manchester-united-fc",
+      "name": "Manchester United FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "mun"
+        },
+        {
+          "league": "ucl",
+          "abbr": "mnu"
+        }
+      ]
+    },
+    {
+      "slug": "mh-hapoel-be-er-sheva",
+      "name": "MH Hapoel Be'er Sheva",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "hbs"
+        }
+      ]
+    },
+    {
+      "slug": "middlesbrough-fc",
+      "name": "Middlesbrough FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "mid"
+        }
+      ]
+    },
+    {
+      "slug": "millwall-fc",
+      "name": "Millwall FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "mil"
+        }
+      ]
+    },
+    {
+      "slug": "nec",
+      "name": "NEC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "nec"
+        }
+      ]
+    },
+    {
+      "slug": "newcastle-united-fc",
+      "name": "Newcastle United FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "new"
+        }
+      ]
+    },
+    {
+      "slug": "nk-celje",
+      "name": "NK Celje",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "cel2"
+        }
+      ]
+    },
+    {
+      "slug": "norwich-city-fc",
+      "name": "Norwich City FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "nor"
+        }
+      ]
+    },
+    {
+      "slug": "nottingham-forest-fc",
+      "name": "Nottingham Forest FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "not"
+        }
+      ]
+    },
+    {
+      "slug": "ofi",
+      "name": "OFI",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "ofi"
+        }
+      ]
+    },
+    {
+      "slug": "ogc-nice",
+      "name": "OGC Nice",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "ogc"
+        }
+      ]
+    },
+    {
+      "slug": "olympiakos-sfp",
+      "name": "Olympiakós SFP",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "oly"
+        }
+      ]
+    },
+    {
+      "slug": "olympique-de-marseille",
+      "name": "Olympique de Marseille",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "olm"
+        },
+        {
+          "league": "fl1",
+          "abbr": "olm"
+        }
+      ]
+    },
+    {
+      "slug": "olympique-lyonnais",
+      "name": "Olympique Lyonnais",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "lyo"
+        },
+        {
+          "league": "fl1",
+          "abbr": "lyo"
+        }
+      ]
+    },
+    {
+      "slug": "paris-fc",
+      "name": "Paris FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "pfc"
+        }
+      ]
+    },
+    {
+      "slug": "paris-saint-germain-fc",
+      "name": "Paris Saint-Germain FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "psg"
+        },
+        {
+          "league": "fl1",
+          "abbr": "psg"
+        }
+      ]
+    },
+    {
+      "slug": "parma-calcio-1913",
+      "name": "Parma Calcio 1913",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "par"
+        }
+      ]
+    },
+    {
+      "slug": "pfk-levski-sofia",
+      "name": "PFK Levski Sofia",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "lev2"
+        }
+      ]
+    },
+    {
+      "slug": "portsmouth-fc",
+      "name": "Portsmouth FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "por"
+        }
+      ]
+    },
+    {
+      "slug": "preston-north-end-fc",
+      "name": "Preston North End FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "pne"
+        }
+      ]
+    },
+    {
+      "slug": "psv",
+      "name": "PSV",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "psv"
+        }
+      ]
+    },
+    {
+      "slug": "queens-park-rangers-fc",
+      "name": "Queens Park Rangers FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "qpr"
+        }
+      ]
+    },
+    {
+      "slug": "racing-club-de-lens",
+      "name": "Racing Club de Lens",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "rcl"
+        },
+        {
+          "league": "fl1",
+          "abbr": "rcl"
+        }
+      ]
+    },
+    {
+      "slug": "rayo-vallecano-de-madrid",
+      "name": "Rayo Vallecano de Madrid",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "ray"
+        }
+      ]
+    },
+    {
+      "slug": "rb-leipzig",
+      "name": "RB Leipzig",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "rbl"
+        },
+        {
+          "league": "bun",
+          "abbr": "lei"
+        }
+      ]
+    },
+    {
+      "slug": "rc-celta-de-vigo",
+      "name": "RC Celta de Vigo",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "cel1"
+        },
+        {
+          "league": "lal",
+          "abbr": "cel"
+        }
+      ]
+    },
+    {
+      "slug": "rc-deportivo-a-coruna",
+      "name": "RC Deportivo A Coruña",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "dep"
+        }
+      ]
+    },
+    {
+      "slug": "rc-strasbourg-alsace",
+      "name": "RC Strasbourg Alsace",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "str"
+        }
+      ]
+    },
+    {
+      "slug": "rcd-espanyol-de-barcelona",
+      "name": "RCD Espanyol de Barcelona",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "esp"
+        }
+      ]
+    },
+    {
+      "slug": "real-betis-balompie",
+      "name": "Real Betis Balompié",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "bet"
+        },
+        {
+          "league": "lal",
+          "abbr": "bet"
+        }
+      ]
+    },
+    {
+      "slug": "real-madrid-cf",
+      "name": "Real Madrid CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "rma"
+        },
+        {
+          "league": "lal",
+          "abbr": "rea"
+        }
+      ]
+    },
+    {
+      "slug": "real-racing-club",
+      "name": "Real Racing Club",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "rrc"
+        }
+      ]
+    },
+    {
+      "slug": "real-sociedad-de-futbol",
+      "name": "Real Sociedad de Fútbol",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "rso"
+        },
+        {
+          "league": "lal",
+          "abbr": "rso"
+        }
+      ]
+    },
+    {
+      "slug": "rsc-anderlecht",
+      "name": "RSC Anderlecht",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "and"
+        }
+      ]
+    },
+    {
+      "slug": "ru-saint-gilloise",
+      "name": "RU Saint-Gilloise",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "usg"
+        }
+      ]
+    },
+    {
+      "slug": "sabah-fk",
+      "name": "Sabah FK",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "sf"
+        }
+      ]
+    },
+    {
+      "slug": "sc-freiburg",
+      "name": "SC Freiburg",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "fre"
+        }
+      ]
+    },
+    {
+      "slug": "sc-paderborn-07",
+      "name": "SC Paderborn 07",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "scp"
+        }
+      ]
+    },
+    {
+      "slug": "sc-uniao-torreense",
+      "name": "SC União Torreense",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "ut"
+        }
+      ]
+    },
+    {
+      "slug": "sevilla-fc",
+      "name": "Sevilla FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "sev"
+        }
+      ]
+    },
+    {
+      "slug": "sheffield-united-fc",
+      "name": "Sheffield United FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "she"
+        }
+      ]
+    },
+    {
+      "slug": "sk-puntigamer-sturm-graz",
+      "name": "SK Puntigamer Sturm Graz",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "stu1"
+        }
+      ]
+    },
+    {
+      "slug": "sk-slavia-praha",
+      "name": "SK Slavia Praha",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "slp"
+        }
+      ]
+    },
+    {
+      "slug": "sk-slovan-bratislava",
+      "name": "ŠK Slovan Bratislava",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "sba"
+        }
+      ]
+    },
+    {
+      "slug": "southampton-fc",
+      "name": "Southampton FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "sot"
+        }
+      ]
+    },
+    {
+      "slug": "sport-lisboa-e-benfica",
+      "name": "Sport Lisboa e Benfica",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "ben"
+        }
+      ]
+    },
+    {
+      "slug": "sporting-cp",
+      "name": "Sporting CP",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "spo"
+        }
+      ]
+    },
+    {
+      "slug": "ss-lazio",
+      "name": "SS Lazio",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "laz"
+        }
+      ]
+    },
+    {
+      "slug": "ssc-napoli",
+      "name": "SSC Napoli",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "nap"
+        },
+        {
+          "league": "sea",
+          "abbr": "nap"
+        }
+      ]
+    },
+    {
+      "slug": "stade-brestois-29",
+      "name": "Stade Brestois 29",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "sbr"
+        }
+      ]
+    },
+    {
+      "slug": "stade-rennais-fc-1901",
+      "name": "Stade Rennais FC 1901",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "ren1"
+        },
+        {
+          "league": "fl1",
+          "abbr": "ren"
+        }
+      ]
+    },
+    {
+      "slug": "stoke-city-fc",
+      "name": "Stoke City FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "sto"
+        }
+      ]
+    },
+    {
+      "slug": "sunderland-afc",
+      "name": "Sunderland AFC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "sun"
+        },
+        {
+          "league": "uel",
+          "abbr": "sun"
+        }
+      ]
+    },
+    {
+      "slug": "sv-07-elversberg",
+      "name": "SV 07 Elversberg",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "elv"
+        }
+      ]
+    },
+    {
+      "slug": "sv-werder-bremen",
+      "name": "SV Werder Bremen",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "bun",
+          "abbr": "wer"
+        }
+      ]
+    },
+    {
+      "slug": "swansea-city-afc",
+      "name": "Swansea City AFC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "swa"
+        }
+      ]
+    },
+    {
+      "slug": "torino-fc",
+      "name": "Torino FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "tor"
+        }
+      ]
+    },
+    {
+      "slug": "tottenham-hotspur-fc",
+      "name": "Tottenham Hotspur FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "epl",
+          "abbr": "tot"
+        }
+      ]
+    },
+    {
+      "slug": "toulouse-fc",
+      "name": "Toulouse FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "fl1",
+          "abbr": "tou"
+        }
+      ]
+    },
+    {
+      "slug": "tsg-1899-hoffenheim",
+      "name": "TSG 1899 Hoffenheim",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "uel",
+          "abbr": "hof"
+        },
+        {
+          "league": "bun",
+          "abbr": "hof"
+        }
+      ]
+    },
+    {
+      "slug": "udinese-calcio",
+      "name": "Udinese Calcio",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "udi"
+        }
+      ]
+    },
+    {
+      "slug": "us-lecce",
+      "name": "US Lecce",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "lec"
+        }
+      ]
+    },
+    {
+      "slug": "us-sassuolo-calcio",
+      "name": "US Sassuolo Calcio",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "sas"
+        }
+      ]
+    },
+    {
+      "slug": "valencia-cf",
+      "name": "Valencia CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "lal",
+          "abbr": "val"
+        }
+      ]
+    },
+    {
+      "slug": "venezia-fc",
+      "name": "Venezia FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "sea",
+          "abbr": "ven"
+        }
+      ]
+    },
+    {
+      "slug": "vfb-stuttgart",
+      "name": "VfB Stuttgart",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "stu"
+        },
+        {
+          "league": "bun",
+          "abbr": "stu"
+        }
+      ]
+    },
+    {
+      "slug": "viking-fk",
+      "name": "Viking FK",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "vf"
+        }
+      ]
+    },
+    {
+      "slug": "villarreal-cf",
+      "name": "Villarreal CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "ucl",
+          "abbr": "vil"
+        },
+        {
+          "league": "lal",
+          "abbr": "vil"
+        }
+      ]
+    },
+    {
+      "slug": "watford-fc",
+      "name": "Watford FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "wat"
+        }
+      ]
+    },
+    {
+      "slug": "west-bromwich-albion-fc",
+      "name": "West Bromwich Albion FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "wba"
+        }
+      ]
+    },
+    {
+      "slug": "west-ham-united-fc",
+      "name": "West Ham United FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "whu"
+        }
+      ]
+    },
+    {
+      "slug": "wolverhampton-wanderers-fc",
+      "name": "Wolverhampton Wanderers FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "wol"
+        }
+      ]
+    },
+    {
+      "slug": "wrexham-afc",
+      "name": "Wrexham AFC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "elc",
+          "abbr": "wre"
+        }
+      ]
+    }
+  ]
+}

@@ -58,6 +58,11 @@
     "game-day:build": "yarn workspace @flashstep/game-day build",
     "game-day:test": "yarn workspace @flashstep/game-day test",
     "game-day:check-types": "yarn workspace @flashstep/game-day check-types",
+    "slate:dev": "yarn workspace @flashstep/slate-service start",
+    "slate:test": "yarn workspace @flashstep/slate-service test",
+    "slate:check-types": "yarn workspace @flashstep/slate-service check-types",
+    "slate:check-leagues": "yarn workspace @flashstep/slate-service check:leagues",
+    "slate:build-teams": "yarn workspace @flashstep/slate-service build:teams",
     "solana:test": "cd packages/solana && cargo test -p game-day-math && NO_DNA=1 anchor test"
   },
   "resolutions": {

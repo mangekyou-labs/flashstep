@@ -125,6 +125,8 @@ export type TicketView = {
   minOut: string | null; // "12.3 contracts", also in rows
   previewError: string | null;
   warning: string | null;
+  /** The one-time Predict disclosure, shown with the first-trade button on a Stream market. */
+  disclosure: { title: string; points: string[] } | null;
   button: {
     label: string;
     kind: "buy" | "sell" | "sign-in" | "faucet" | "deposit" | "first-trade" | "none";
@@ -159,6 +161,8 @@ export type DetailView =
       history: number[];
       note: string | null;
       settleLabel: string;
+      /** "Resolver key: 8Fq3…vN2k": who reports the result in phase 1. Null until the market names one. */
+      resolver: string | null;
       sides: { side: Side; label: string; selected: boolean }[] | null;
       ticket: TicketView | null;
       position: { text: string; claim: string | null } | null;

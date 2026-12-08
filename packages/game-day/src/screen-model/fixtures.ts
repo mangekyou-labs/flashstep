@@ -4,6 +4,8 @@
  */
 import type { GamePosition, SlateGame, Snapshot, StreamSource, WalletState } from "./types";
 
+/** The day's resolver key (phase 1: `market.authority` on Predict). */
+const RESOLVER = "8Fq3pTgZu4mWk1cXrLhJ9aYb7sDe5nQ2oVxCzPrvN2k";
 export const NOW = 1_800_000_000;
 
 export const SCENES = ["live", "new", "stale", "crank-late", "readonly", "blocked", "no-devnet"] as const;
@@ -140,6 +142,7 @@ const streams = (): StreamSource[] => [
         opensAt: NOW - 360,
         closesAt: NOW + 540,
         lookbackSecs: 30,
+        resolver: RESOLVER,
         chance: 41,
         history: history(41),
         position: { side: "YES", shares: 40, cost: 16.4 },
@@ -152,6 +155,7 @@ const streams = (): StreamSource[] => [
         opensAt: NOW + 74,
         closesAt: NOW + 74 + 300,
         lookbackSecs: 30,
+        resolver: RESOLVER,
         chance: 50,
         history: [],
       },
@@ -172,6 +176,7 @@ const streams = (): StreamSource[] => [
         opensAt: NOW - 805,
         closesAt: NOW + 95,
         lookbackSecs: 30,
+        resolver: RESOLVER,
         chance: 57,
         history: history(57),
         position: { side: "NO", shares: 25, cost: 10.75 },
@@ -194,6 +199,7 @@ const streams = (): StreamSource[] => [
         opensAt: NOW - 930,
         closesAt: NOW - 8, // closed 8 s ago, 22 s of the 30 s lookback left
         lookbackSecs: 30,
+        resolver: RESOLVER,
         chance: 63,
         history: history(63),
         position: { side: "YES", shares: 30, cost: 17 },
@@ -206,6 +212,7 @@ const streams = (): StreamSource[] => [
         opensAt: NOW - 940,
         closesAt: NOW - 40,
         lookbackSecs: 40,
+        resolver: RESOLVER,
         chance: 22,
         history: history(22),
         outcome: "split", // too few Samples

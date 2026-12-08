@@ -25,6 +25,16 @@ describe("GameDayScreen", () => {
     expect(html("live", initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" } }))).toContain("Buy YES · $5.00");
   });
 
+  it("renders the resolver key and the Predict disclosure on a Stream market", () => {
+    const out = html("new", initialUi({ detail: { kind: "market", id: "bonker-up", mode: "buy" } }));
+    expect(out).toContain("Resolver key: 8Fq3…vN2k");
+    const snap = sceneSnapshot("live");
+    snap.wallet.ackStream = false;
+    const first = renderToString(<GameDayScreen view={buildScreen(snap, initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" } }))} dispatch={() => {}} toast={null} />);
+    expect(first).toContain("Before your first Stream trade");
+    expect(first).toContain("Anyone can add liquidity before our crank seeds the market");
+  });
+
   it("renders only the notice when blocked", () => {
     expect(html("blocked")).toContain("Not available in your region");
   });

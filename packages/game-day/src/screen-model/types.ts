@@ -59,13 +59,16 @@ export type StreamMarketSource = {
   id: string;
   template: Template;
   title: string;
-  windowMin: number;
+  /** Up or down is offered at 5 or 15 minutes only. */
+  windowMin: 5 | 15;
   opensAt: number; // unix s: opening Reading fixed, trading starts
   closesAt: number; // unix s: the Cutoff
   lookbackSecs: number; // end Reading's lookback, starts at the Cutoff
   chance: number; // YES cents
   history: number[];
   outcome?: "yes" | "no" | "split"; // present once the result is reported
+  /** Phase 1: the key that reports the result, which is `market.authority` on Predict. */
+  resolver?: string;
   position?: { side: Side; shares: number; cost: number };
   liquidity?: { deposit: number; sharePct: number };
 };

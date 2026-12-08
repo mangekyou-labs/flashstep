@@ -59,6 +59,14 @@ function Ticket({ t, target, dispatch }: { t: TicketView; target: TicketTarget; 
           </dl>
         )}
       </div>
+      {t.disclosure && (
+        <div className="mt-3 rounded-[6px] border p-2 text-xs" role="region" aria-label={t.disclosure.title}>
+          <p className="mb-1 font-medium">{t.disclosure.title}</p>
+          <ul className="list-disc space-y-1 pl-4">
+            {t.disclosure.points.map(p => <li key={p}>{p}</li>)}
+          </ul>
+        </div>
+      )}
       {t.warning && <p className="mt-3 text-sm font-medium" style={{ color: NO_COLOR }}>{t.warning}</p>}
       <button type="button" disabled={b.disabled} onClick={click} className={`${inkButton} mt-2 w-full`}>{b.label}</button>
       {b.note && <p className="mt-1 text-[11px] opacity-70">{b.note}</p>}
@@ -121,7 +129,7 @@ export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) 
       </p>
       {d.history.length > 1 && <div className="mb-2"><Spark data={d.history} w={360} h={70} /></div>}
       {d.note && <p className="mb-2 rounded-[6px] border p-2 text-xs">{d.note}</p>}
-      <p className="mb-2 text-[11px] opacity-80">{d.settleLabel}</p>
+      <p className="mb-2 text-[11px] opacity-80">{d.settleLabel}{d.resolver && <> <span className={num}>{d.resolver}</span></>}</p>
       {d.sides && (
         <div className="mb-2 grid grid-cols-2 gap-1">
           {d.sides.map(s => (

@@ -28,3 +28,6 @@ export function untilLabel(s: number): string {
 
 export const clockLabel = (s: number): string =>
   `${Math.floor(Math.max(0, s) / 60)}:${String(Math.max(0, Math.floor(s)) % 60).padStart(2, "0")}`;
+
+/** An address as its first and last four characters. */
+export const shortKey = (k: string): string => (k.length <= 9 ? k : `${k.slice(0, 4)}…${k.slice(-4)}`);

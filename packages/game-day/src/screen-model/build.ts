@@ -20,7 +20,7 @@ import {
   streamStates,
   totals,
 } from "./derive";
-import { clockLabel, cents, signedMoney, untilLabel, usd } from "./format";
+import { clockLabel, cents, shortKey, signedMoney, untilLabel, usd } from "./format";
 import type { Result, Side, Snapshot } from "./types";
 import type { UiState } from "./ui";
 import type {
@@ -437,6 +437,18 @@ type TicketInput = {
   gameStale?: GameState;
 };
 
+/** Shown once before the first Stream trade. Phase 1 trades Predict, a third party's unaudited pm-AMM, on devnet. */
+export const PREDICT_DISCLOSURE = {
+  title: "Before your first Stream trade",
+  points: [
+    "Stream markets run on Predict, an open-source pm-AMM that we did not write and that is not audited. This is a demo on Solana devnet.",
+    "Demo USDC has no value and cannot be withdrawn. Nothing you win here is real money.",
+    "Our crank is the resolver. It creates each market, seeds it, and reports the result from two Readings of the coin's price. Predict has no way to check the result. Every Reading is public, so anyone can check ours.",
+    "Anyone can add liquidity before our crank seeds the market, so the opening chance can differ from 50¢. If that happens we leave it as it is.",
+    "A tie, or a Reading with too few Samples, ends in a Split: every share pays 50¢.",
+  ],
+};
+
 const GAME_AMOUNTS = [5, 10, 25, 100];
 const STREAM_AMOUNTS = [5, 10, 50, 250];
 
@@ -503,7 +515,8 @@ function buildTicket(i: TicketInput): TicketView {
   else if (!isGame && w.demo < amount) button = { label: "Get $100 demo USDC", kind: "faucet", disabled: false, note: null };
   else if (isGame && (w.usdc < amount || w.sol < 0.005))
     button = { label: "Add USDC to trade Games", kind: "deposit", disabled: false, note: null };
-  else if (isGame ? !w.ackGame : !w.ackStream) button = { label: "Continue", kind: "first-trade", disabled: false, note: null };
+  else if (isGame ? !w.ackGame : !w.ackStream)
+    button = { label: isGame ? "Continue" : "I understand, continue", kind: "first-trade", disabled: false, note: null };
   else if (amount < min) button = none(`Minimum ${usd(min)}`);
   else if (stale) button = none(staleMsg);
   else button = { label: `Buy ${side} · ${usd(amount)}`, kind: "buy", disabled: tooBig, note: null };
@@ -519,6 +532,7 @@ function buildTicket(i: TicketInput): TicketView {
     minOut: mode === "buy" && !previewError ? `${pv.minOut.toFixed(1)} ${unit}` : null,
     previewError,
     warning: isGame && mode === "buy" ? "Real USDC. You can lose all of it." : null,
+    disclosure: !isGame && button.kind === "first-trade" ? PREDICT_DISCLOSURE : null,
     button,
   };
 }
@@ -624,6 +638,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     history: settled ? [] : m.src.history,
     note,
     settleLabel: "Demo. Settled by our crank from Readings.",
+    resolver: m.src.resolver ? `Resolver key: ${shortKey(m.src.resolver)}` : null,
     sides: trading
       ? (["YES", "NO"] as Side[]).map(x => ({
           side: x,

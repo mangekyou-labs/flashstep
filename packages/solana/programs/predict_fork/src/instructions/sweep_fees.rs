@@ -3,7 +3,7 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Token, TokenAccount, Transfer};
 
-use crate::errors::PmAmmError;
+use crate::errors::{PmAmmError, VaultError};
 use crate::state::Market;
 
 #[derive(Accounts)]
@@ -29,6 +29,7 @@ pub struct SweepFees<'info> {
 pub fn handler(ctx: Context<SweepFees>) -> Result<()> {
     let market = &ctx.accounts.market;
     require!(market.resolved, PmAmmError::MarketNotResolved);
+    require_keys_eq!(market.streamer, Pubkey::default(), VaultError::FeesAreSplit);
     let amount = ctx.accounts.fee_vault.amount;
     require!(amount > 0, PmAmmError::NothingToClaim);
     let id = market.market_id.to_le_bytes();

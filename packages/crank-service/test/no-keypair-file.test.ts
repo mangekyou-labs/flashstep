@@ -8,9 +8,10 @@ describe("no keypair file sits on the host", () => {
     for (const f of readdirSync(dir)) {
       const src = readFileSync(path.join(dir, f), "utf8");
       expect(src, f).not.toMatch(/createMemorySignerFromKeypairFile|signerFromFile|createKeyPairSignerFromBytes|id\.json/);
-      // the only file it reads is the lookback schedule
+      // the only files it reads are the lookback and market schedules
       const reads = [...src.matchAll(/readFileSync\(([^)]*)\)/g)].map(m => m[1]);
       if (f === "main.ts") expect(reads).toEqual(['need("CRANK_SCHEDULE"']);
+      else if (f === "keeper-main.ts") expect(reads).toEqual(['need("KEEPER_SCHEDULE"']);
       else expect(reads, f).toEqual([]);
     }
   });

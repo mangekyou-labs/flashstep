@@ -18,6 +18,8 @@ function GameCard({ c, dispatch }: { c: GameCardView; dispatch: Dispatch }) {
         <span className={`${num} text-xl font-semibold`}>{c.mid}</span>
         <span className="text-right text-base font-semibold">{c.away}</span>
       </button>
+      {c.scoreNote && <p className="mb-2 text-center text-xs">{c.scoreNote}</p>}
+      {c.priceNote && <p className="mb-1 text-center text-xs">{c.priceNote}</p>}
       {c.prices && (
         <div className={`grid grid-cols-3 gap-2 ${c.dimmed ? "opacity-50" : ""}`}>
           {c.prices.map(t => (

@@ -1,0 +1,43 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { connectSlate, type SlatePayload } from "./client";
+
+const payload = (now: number): SlatePayload => ({ now, games: [], sources: { prices: { stale: false }, scores: { stale: false } } });
+
+class FakeES {
+  static last: FakeES;
+  listeners: Record<string, (e: { data: string }) => void> = {};
+  onerror: (() => void) | null = null;
+  constructor(public url: string) {
+    FakeES.last = this;
+  }
+  addEventListener(n: string, f: (e: { data: string }) => void) {
+    this.listeners[n] = f;
+  }
+  close() {}
+}
+
+afterEach(() => vi.useRealTimers());
+
+describe("Slate client", () => {
+  it("takes pushes from the stream and asks for held Games", () => {
+    const got: number[] = [];
+    connectSlate({ url: "http://s", held: ["a", "b"], onPayload: p => got.push(p.now), onDown: () => {}, EventSourceCtor: FakeES as never });
+    expect(FakeES.last.url).toBe("http://s/stream?held=a%2Cb");
+    FakeES.last.listeners.slate({ data: JSON.stringify(payload(7)) });
+    expect(got).toEqual([7]);
+  });
+
+  it("falls back to polling the cached JSON every 5 s when the stream fails, and says it is down on error", async () => {
+    vi.useFakeTimers();
+    const got: number[] = [];
+    let down = 0;
+    let n = 0;
+    const fetchFn = vi.fn(async (_u: string) => new Response(JSON.stringify(payload(++n))));
+    connectSlate({ url: "http://s", onPayload: p => got.push(p.now), onDown: () => down++, EventSourceCtor: FakeES as never, fetchFn: fetchFn as never });
+    FakeES.last.onerror!();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(down).toBe(1);
+    expect(got).toEqual([1, 2, 3]); // immediately, then at 5 s and 10 s
+    expect(fetchFn.mock.calls[0][0]).toBe("http://s/slate");
+  });
+});

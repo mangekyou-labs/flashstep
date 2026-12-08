@@ -1,0 +1,20 @@
+{
+  "name": "@flashstep/slate-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Slate service: polls Jupiter's Prediction API once for everyone and pushes the Slate over SSE",
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "vitest run",
+    "check-types": "tsc --noEmit",
+    "check:leagues": "node scripts/check-leagues.ts",
+    "build:teams": "node scripts/build-teams.ts",
+    "build": "node scripts/check-leagues.ts && tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "~20.19.0",
+    "typescript": "~5.9.0",
+    "vitest": "~3.2.0"
+  }
+}

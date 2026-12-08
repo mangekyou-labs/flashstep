@@ -93,6 +93,8 @@ export type MarketCardView = {
   chance: string | null; // YES price in cents
   history: number[];
   note: string | null;
+  /** Live Sample progress of the closing Reading, e.g. "Samples 41 / ≥20 · slices 5/6". */
+  sampleLine: string | null;
   buttons: { side: Side; label: string }[] | null;
   position: { text: string; pl: Money; action: { label: "Claim" | "Sell"; intent: Action } | null } | null;
 };

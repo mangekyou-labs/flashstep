@@ -81,7 +81,13 @@ export type StreamSource = {
 };
 
 /** Sample progress for a market's end Reading, from the Readings program. */
-export type ReadingProgress = { samples: number; needed: number };
+export type ReadingProgress = {
+  samples: number;
+  /** Fewest Samples a Reading can have and not be thin (20). */
+  needed: number;
+  /** 5 s slices of the lookback with a Sample, out of the total (6). Unknown until the log is read. */
+  slices?: { filled: number; total: number };
+};
 
 export type WalletState = {
   signedIn: boolean;

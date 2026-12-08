@@ -346,6 +346,13 @@ function buildGames(snap: Snapshot, ui: UiState, games: GameState[]): GamesView 
 
 /* ---------- Streams tab ---------- */
 
+/** Sample progress while the closing Reading's lookback runs. */
+function sampleLine(m: MarketState): string | null {
+  if (m.status !== "closed" || m.lookbackLeft <= 0 || !m.reading) return null;
+  const { samples, needed, slices } = m.reading;
+  return `Samples ${samples} / ≥${needed}${slices ? ` · slices ${slices.filled}/${slices.total}` : ""}`;
+}
+
 function marketCard(m: MarketState): MarketCardView {
   const settled = marketSettled(m);
   const trade = m.status === "trading";
@@ -364,6 +371,7 @@ function marketCard(m: MarketState): MarketCardView {
     chance: !settled && m.status !== "opens" ? cents(c) : null,
     history: settled ? [] : m.src.history,
     note,
+    sampleLine: sampleLine(m),
     buttons: trade
       ? [
           { side: "YES", label: `Yes ${cents(c)}` },

@@ -63,7 +63,11 @@
     "slate:check-types": "yarn workspace @flashstep/slate-service check-types",
     "slate:check-leagues": "yarn workspace @flashstep/slate-service check:leagues",
     "slate:build-teams": "yarn workspace @flashstep/slate-service build:teams",
-    "solana:test": "cd packages/solana && cargo test -p game-day-math && NO_DNA=1 anchor test"
+    "solana:test": "cd packages/solana && cargo test -p game-day-math && NO_DNA=1 anchor test",
+    "crank:test": "yarn workspace @flashstep/crank-service test",
+    "crank:test-fork": "yarn workspace @flashstep/crank-service test:fork",
+    "crank:check-types": "yarn workspace @flashstep/crank-service check-types",
+    "crank:start": "yarn workspace @flashstep/crank-service start"
   },
   "resolutions": {
     "@coinbase/cdp-sdk": "1.52.0"

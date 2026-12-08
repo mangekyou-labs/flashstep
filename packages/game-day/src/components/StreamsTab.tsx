@@ -23,6 +23,7 @@ function MarketCard({ m, dispatch }: { m: MarketCardView; dispatch: Dispatch }) 
       </div>
       {m.history.length > 1 && <div className="mt-2"><Spark data={m.history} w={300} h={44} /></div>}
       {m.note && <p className="mt-2 text-sm">{m.note}</p>}
+      {m.sampleLine && <p className={`${num} mt-1 text-sm`}>{m.sampleLine}</p>}
       {m.buttons && (
         <div className="mt-3 grid grid-cols-2 gap-2">
           {m.buttons.map(b => (

@@ -1,0 +1,693 @@
+/**
+ * The screen model: `buildScreen(snapshot, ui)` is a pure function from a snapshot of sources and
+ * the UI state to the view. No I/O, no clock reads (the clock is `snapshot.now`), no React.
+ */
+import {
+  GAME_MIN_USD,
+  STREAM_MIN_USD,
+  type GameState,
+  type MarketState,
+  type StreamState,
+  exposure,
+  gamePosValue,
+  gameSettled,
+  gameStates,
+  marketSettled,
+  previewGame,
+  previewStream,
+  sideCents,
+  streamPosValue,
+  streamStates,
+  totals,
+} from "./derive";
+import { clockLabel, cents, signedMoney, untilLabel, usd } from "./format";
+import type { Result, Side, Snapshot } from "./types";
+import type { UiState } from "./ui";
+import type {
+  Chip,
+  DetailView,
+  ExposureLineView,
+  GameCardView,
+  GamesView,
+  HeaderView,
+  MarketCardView,
+  PositionRowView,
+  PositionsView,
+  ScreenView,
+  StreamsView,
+  TicketView,
+} from "./views";
+
+export const LEAGUES = ["Premier League", "Champions League", "La Liga", "Serie A", "Bundesliga"];
+
+const resultLabel = (g: GameState, r: Result): string => (r === "draw" ? "Draw" : r === "home" ? g.src.home : g.src.away);
+const gameName = (g: GameState): string =>
+  `${g.src.home} ${g.status === "upcoming" ? "v" : `${g.src.score[0]}–${g.src.score[1]}`} ${g.src.away}`;
+const isFollowed = (follows: string[], g: GameState): boolean =>
+  follows.includes(g.src.home) || follows.includes(g.src.away) || follows.includes(g.src.league);
+
+/* ---------- chips and labels ---------- */
+
+function gameChip(g: GameState): Chip {
+  switch (g.status) {
+    case "live": {
+      const m = g.src.minute;
+      return { label: `Live ${m > 90 ? `90+${m - 90}` : m}'`, tone: "live" };
+    }
+    case "awaiting":
+      return { label: "Full time · awaiting Polymarket", tone: "warn" };
+    case "claimable":
+      return { label: "Claimable", tone: "win" };
+    case "done":
+      return { label: "Full time", tone: "ink" };
+    default:
+      return { label: `Kickoff in ${untilLabel(g.kickoffIn)}`, tone: "ink" };
+  }
+}
+
+function marketChip(m: MarketState): Chip {
+  if (m.status === "opens") return { label: `Opens in ${untilLabel(m.opensIn)}`, tone: "ink" };
+  if (m.status === "trading")
+    return { label: `Closes in ${untilLabel(m.closesIn)}`, tone: m.closesIn < 60 ? "warn" : "live" };
+  if (m.status === "closed") {
+    if (m.late) return { label: `Late by ${clockLabel(m.lateFor)}`, tone: "warn" };
+    if (m.lookbackLeft > 0 && m.reading)
+      return { label: `Closed, reading ${m.reading.samples} of ${m.reading.needed} Samples`, tone: "ink" };
+    return { label: m.lookbackLeft > 0 ? "Closed, reading" : "Resolving", tone: m.lookbackLeft > 0 ? "ink" : "warn" };
+  }
+  if (m.status === "split") return { label: "Split, 50¢ a share", tone: "ink" };
+  return { label: m.status === "yes" ? "Settled YES" : "Settled NO", tone: m.status === "yes" ? "win" : "lose" };
+}
+
+/* ---------- Positions tab ---------- */
+
+type Row = PositionRowView & { at: number };
+
+function gameWhen(g: GameState): { at: number; text: string } {
+  if (g.status === "live") {
+    const m = g.src.minute;
+    return { at: Math.max(0, 90 - m) * 60, text: m >= 90 ? "Live, stoppage time" : `Live ${m}'` };
+  }
+  if (g.status === "awaiting") return { at: g.awaitingLeft, text: "Full time, waiting for Polymarket" };
+  if (g.status === "claimable") return { at: -1, text: "Settled" };
+  return { at: g.kickoffIn, text: `Kicks off in ${untilLabel(g.kickoffIn)}` };
+}
+
+function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): Row[] {
+  const rows: Row[] = [];
+  for (const g of games) {
+    if (g.held.length === 0) continue;
+    const w = gameWhen(g);
+    if (gameSettled(g)) {
+      const v = g.held.reduce((a, p) => a + gamePosValue(g, p), 0);
+      const cost = g.held.reduce((a, p) => a + p.cost, 0);
+      rows.push({
+        key: g.id,
+        at: -1,
+        dot: v > 0 ? "claim" : "idle",
+        demo: false,
+        title: gameName(g),
+        sub: `${g.held.length} position${g.held.length > 1 ? "s" : ""} · ${v > 0 ? "Won" : "Lost"}`,
+        value: usd(v),
+        pl: signedMoney(v - cost),
+        action: {
+          label: v > 0 ? "Claim" : "Clear",
+          kind: v > 0 ? "claim" : "sell",
+          disabled: false,
+          intent: { type: "claim-game", gameId: g.id },
+        },
+        open: { kind: "game", id: g.id },
+      });
+      continue;
+    }
+    for (const p of g.held) {
+      const canSell = g.status !== "awaiting" && snap.region !== "blocked";
+      const v = gamePosValue(g, p);
+      const prices = g.src.prices;
+      rows.push({
+        key: p.id,
+        at: w.at,
+        dot: w.at < 120 ? "soon" : "idle",
+        demo: false,
+        title: p.label,
+        side: p.side,
+        sub: `${gameName(g)} · ${w.text}${g.status === "live" ? ` · ${prices.home}/${prices.draw}/${prices.away}¢` : ""}${g.stale ? ` · price as of ${clockLabel(g.priceAge)}` : ""}`,
+        value: usd(v),
+        pl: signedMoney(v - p.cost),
+        action: canSell
+          ? {
+              label: "Sell",
+              kind: "sell",
+              disabled: g.noBuy,
+              disabledReason: g.noBuy ? "Price too old to sell" : undefined,
+              intent: { type: "sell-game-position", gameId: g.id, positionId: p.id },
+            }
+          : undefined,
+        open: { kind: "game", id: g.id },
+      });
+    }
+  }
+  for (const s of streams)
+    for (const m of s.markets) {
+      const pos = m.src.position;
+      if (!pos) continue;
+      const settled = marketSettled(m);
+      const v = streamPosValue(m);
+      const at =
+        m.status === "trading" ? m.closesIn : m.status === "opens" ? m.opensIn : m.status === "closed" ? m.lookbackLeft : -1;
+      rows.push({
+        key: m.id,
+        at,
+        dot: settled ? (v > 0 ? "claim" : "idle") : at < 120 ? "soon" : "idle",
+        demo: true,
+        title: `${s.src.coin} ${m.src.title}`,
+        side: pos.side,
+        sub: marketChip(m).label,
+        value: usd(v),
+        pl: signedMoney(v - pos.cost),
+        action: settled
+          ? { label: v > 0 ? "Claim" : "Clear", kind: v > 0 ? "claim" : "sell", disabled: false, intent: { type: "claim-market", marketId: m.id } }
+          : m.status === "trading"
+            ? { label: "Sell", kind: "sell", disabled: false, intent: { type: "open-market", id: m.id, mode: "sell" } }
+            : undefined,
+        open: { kind: "market", id: m.id },
+      });
+    }
+  return rows.sort((a, b) => a.at - b.at);
+}
+
+/** Discovery rail for Games: followed Games first, then the Slate by volume. Held and settled Games are left out. */
+function gameRail(snap: Snapshot, games: GameState[]): GameState[] {
+  const out: GameState[] = [];
+  const add = (g: GameState) => {
+    if (out.length >= 5 || out.includes(g) || g.held.length > 0) return;
+    out.push(g);
+  };
+  const open = (g: GameState) => g.status !== "done" && g.status !== "claimable";
+  for (const g of games) if (isFollowed(snap.follows, g) && g.kickoffIn < 86_400 && open(g)) add(g);
+  for (const g of [...games].sort((a, b) => b.src.volume - a.src.volume)) if (open(g)) add(g);
+  return out;
+}
+
+function railWhy(snap: Snapshot, g: GameState): string {
+  const { home, away, league } = g.src;
+  if (!isFollowed(snap.follows, g)) return "Top of the Slate by volume";
+  const direct = snap.follows.includes(home) || snap.follows.includes(away);
+  return !direct ? `Today in ${league}, which you follow` : `Today, ${snap.follows.includes(home) ? home : away} (followed)`;
+}
+
+function exposureLine(title: string, demo: boolean, l: { value: number; maxWin: number; maxLoss: number }): ExposureLineView {
+  return { title, demo, ifSoldNow: usd(l.value), mostWin: usd(l.maxWin, true), mostLose: usd(-l.maxLoss) };
+}
+
+function buildPositions(snap: Snapshot, ui: UiState, games: GameState[], streams: StreamState[]): PositionsView {
+  const rows = buildRows(snap, games, streams);
+  const claim = rows.filter(r => r.dot === "claim");
+  const next = rows.filter(r => r.dot !== "claim");
+  const strip = ({ at: _at, ...r }: Row): PositionRowView => r;
+
+  const base = exposure(games, streams);
+  const ex = exposure(games, streams, ui.whatIf);
+  const whatIfActive = Object.values(ui.whatIf).some(Boolean);
+  const delta = ex.real.value - base.real.value;
+
+  const heldMarketIds = new Set(streams.flatMap(s => s.markets.filter(m => m.src.position).map(m => m.id)));
+  const find: PositionsView["find"] = [
+    ...gameRail(snap, games).map(g => ({
+      key: g.id,
+      title: `${g.src.home} v ${g.src.away}`,
+      sub: railWhy(snap, g),
+      open: { kind: "game", id: g.id } as const,
+    })),
+    ...streams.flatMap(s =>
+      s.markets
+        .filter(m => (m.status === "trading" || m.status === "opens") && !heldMarketIds.has(m.id))
+        .map(m => ({
+          key: m.id,
+          title: `${s.src.coin} ${m.src.title}`,
+          sub:
+            m.status === "trading"
+              ? `${cents(m.src.chance)} · ${untilLabel(m.closesIn)} left · Demo`
+              : `${marketChip(m).label} · Demo`,
+          open: { kind: "market", id: m.id } as const,
+        })),
+    ),
+  ];
+
+  const whatIfGames = games
+    .filter(g => g.held.length > 0 && !gameSettled(g) && g.status !== "awaiting" && g.held.some(p => p.kind === "result"))
+    .map(g => ({
+      gameId: g.id,
+      title: `${g.src.home} v ${g.src.away}`,
+      options: (["home", "draw", "away"] as Result[]).map(r => ({
+        result: r,
+        label: resultLabel(g, r),
+        selected: ui.whatIf[g.id] === r,
+      })),
+    }));
+
+  const liquidity = streams.flatMap(s =>
+    s.markets
+      .filter(m => m.src.liquidity)
+      .map(m => ({
+        key: m.id,
+        title: `${s.src.coin} ${m.src.title}`,
+        sub: `${m.src.liquidity!.sharePct}% of the pool, you seeded ${usd(m.src.liquidity!.deposit)}`,
+        state: marketSettled(m) ? ("Withdraw" as const) : ("locked" as const),
+        open: { kind: "market", id: m.id } as const,
+      })),
+  );
+
+  return {
+    claim: claim.map(strip),
+    next: next.map(strip),
+    emptyText: next.length === 0 ? (claim.length ? "Nothing else open." : "Nothing held yet. Pick a market below.") : null,
+    find,
+    panel: ui.panel,
+    whatIfLabel: whatIfActive ? "What if (on)" : "What if…",
+    whatIfNote:
+      whatIfActive && ui.panel !== "details"
+        ? `What if is on: your Games would be worth ${usd(ex.real.value)} (${usd(delta, true)}).`
+        : null,
+    whatIfGames,
+    exposure: {
+      real: exposureLine("USDC · Games", false, ex.real),
+      demo: exposureLine("Demo USDC · Streams", true, ex.demo),
+      whatIfText: whatIfActive
+        ? `If those results happen, your Games are worth ${usd(ex.real.value)} (${usd(delta, true)} vs now). Streams don't change.`
+        : null,
+    },
+    liquidity,
+  };
+}
+
+/* ---------- Games tab ---------- */
+
+function gameCard(snap: Snapshot, g: GameState): GameCardView {
+  const settled = gameSettled(g) || g.status === "awaiting";
+  const held = g.held.length > 0;
+  const name = g.src.home;
+  return {
+    id: g.id,
+    league: g.src.league,
+    chip: gameChip(g),
+    held,
+    home: g.src.home,
+    away: g.src.away,
+    mid: g.status === "upcoming" ? "v" : `${g.src.score[0]}–${g.src.score[1]}`,
+    prices:
+      g.status === "done"
+        ? null
+        : (["home", "draw", "away"] as Result[]).map(r => {
+            const won = settled && g.src.result === r;
+            return {
+              result: r,
+              label: r === "home" ? "Home" : r === "away" ? "Away" : "Draw",
+              price: settled && !won ? "0¢" : cents(g.src.prices[r]),
+              won,
+            };
+          }),
+    dimmed: g.stale && g.status === "live",
+    claim: g.status === "claimable" && held ? `Claim ${usd(g.held.reduce((a, p) => a + gamePosValue(g, p), 0))}` : null,
+    followLabel: snap.follows.includes(name) ? `Following ${name}` : `Follow ${name}`,
+    followed: snap.follows.includes(g.src.home) || snap.follows.includes(g.src.away),
+  };
+}
+
+function buildGames(snap: Snapshot, ui: UiState, games: GameState[]): GamesView {
+  const list = games
+    .filter(g => ui.league === "All" || g.src.league === ui.league)
+    .sort((a, b) => Number(b.status === "live") - Number(a.status === "live") || a.kickoffIn - b.kickoffIn);
+  const section = (heading: string, pick: (g: GameState) => boolean) => ({
+    heading,
+    cards: list.filter(pick).map(g => gameCard(snap, g)),
+  });
+  return {
+    leagues: ["All", ...LEAGUES].map(label => ({ label, selected: label === ui.league })),
+    sections: [
+      section("Live now", g => g.status === "live" || g.status === "awaiting"),
+      section("Later today", g => g.status === "upcoming"),
+      section("Finished", g => g.status === "claimable" || g.status === "done"),
+    ].filter(s => s.cards.length > 0),
+    footnote: "Polymarket markets via Jupiter (beta), settled by Polymarket.",
+  };
+}
+
+/* ---------- Streams tab ---------- */
+
+function marketCard(m: MarketState): MarketCardView {
+  const settled = marketSettled(m);
+  const trade = m.status === "trading";
+  const pos = m.src.position;
+  const v = pos ? streamPosValue(m) : 0;
+  const c = m.src.chance;
+  let note: string | null = null;
+  if (m.status === "opens") note = "Trading starts when the opening Reading closes. Opens at 50¢.";
+  else if (m.status === "closed") note = "Closed. Our crank is recording the closing Reading.";
+  else if (m.status === "split") note = "Thin data, so every share pays 50¢.";
+  else if (settled) note = `Resolved ${m.status.toUpperCase()} from the closing Reading.`;
+  return {
+    id: m.id,
+    title: m.src.title,
+    state: marketChip(m),
+    chance: !settled && m.status !== "opens" ? cents(c) : null,
+    history: settled ? [] : m.src.history,
+    note,
+    buttons: trade
+      ? [
+          { side: "YES", label: `Yes ${cents(c)}` },
+          { side: "NO", label: `No ${cents(100 - c)}` },
+        ]
+      : null,
+    position: pos
+      ? {
+          text: `You hold ${pos.side} · ${usd(v)}`,
+          pl: signedMoney(v - pos.cost),
+          action: settled
+            ? { label: "Claim", intent: { type: "claim-market", marketId: m.id } }
+            : trade
+              ? { label: "Sell", intent: { type: "open-market", id: m.id, mode: "sell" } }
+              : null,
+        }
+      : null,
+  };
+}
+
+function buildStreams(ui: UiState, streams: StreamState[]): StreamsView {
+  const sel = streams.find(s => s.src.id === ui.streamId) ?? streams[0];
+  const nextClose = sel?.markets.filter(m => m.status === "trading").sort((a, b) => a.closesIn - b.closesIn)[0];
+  return {
+    tabs: streams.map(s => ({
+      id: s.src.id,
+      coin: s.src.coin,
+      held: s.markets.some(m => m.src.position),
+      selected: s === sel,
+    })),
+    stream: sel
+      ? {
+          id: sel.src.id,
+          coin: sel.src.coin,
+          byline: `${sel.src.coin} · ${sel.src.streamer} on ${sel.src.platform}`,
+          nextClose: nextClose ? `next market closes in ${untilLabel(nextClose.closesIn)}` : null,
+          holdNote:
+            sel.src.holdPct !== undefined
+              ? `Streamer holds ${sel.src.holdPct}% of supply. Above-cap markets open as a pair, never one side.`
+              : null,
+          platform: sel.src.platform,
+          viewers: `${sel.src.viewers.toLocaleString("en-US")} watching`,
+          markets: sel.markets.map(marketCard),
+        }
+      : null,
+  };
+}
+
+/* ---------- detail panel and ticket ---------- */
+
+type TicketInput = {
+  snap: Snapshot;
+  ui: UiState;
+  isGame: boolean;
+  mode: "buy" | "sell";
+  side: Side;
+  priceCents: number;
+  outcome: string;
+  tradable: boolean;
+  heldValue: number;
+  heldUnits: number;
+  heldCost: number;
+  gameStale?: GameState;
+};
+
+const GAME_AMOUNTS = [5, 10, 25, 100];
+const STREAM_AMOUNTS = [5, 10, 50, 250];
+
+function buildTicket(i: TicketInput): TicketView {
+  const { snap, ui, isGame, mode, side } = i;
+  const w = snap.wallet;
+  const amountText = ui.amountText ?? (isGame ? "10" : "5");
+  const amount = Number(amountText) || 0;
+  const slip = ui.slippagePct;
+  const unit = isGame ? "contracts" : "shares";
+  const min = isGame ? GAME_MIN_USD : STREAM_MIN_USD;
+  const stale = i.gameStale?.noBuy ?? false;
+  const staleMsg = i.gameStale ? `Price is ${i.gameStale.priceAge}s old, waiting for Jupiter` : "";
+  // Streams can't move the chance past 10-90c; a large buy fails the simulation.
+  const tooBig = !isGame && amount > 200;
+  const sellValue = i.heldValue * (isGame ? 1 : 0.98);
+
+  const pv = isGame ? previewGame(i.priceCents, amount, slip / 100) : previewStream(side === "YES" ? i.priceCents : 100 - i.priceCents, side, amount, slip / 100);
+  const rows: TicketView["rows"] = [];
+  let previewError: string | null = null;
+  if (tooBig && mode === "buy") {
+    previewError =
+      "This would push the chance past the 10¢–90¢ limit. We won't ask your wallet to sign. Try a smaller amount.";
+  } else if (mode === "sell") {
+    rows.push(
+      { label: "You hold", value: `${i.heldUnits.toFixed(1)} ${unit}, paid ${usd(i.heldCost)}` },
+      { label: "You receive about", value: usd(sellValue) },
+      { label: "Profit or loss", value: usd(sellValue - i.heldCost, true) },
+    );
+    if (!isGame) rows.push({ label: "Fee 2%", value: usd(i.heldValue * 0.02) });
+  } else {
+    rows.push(
+      { label: "You get about", value: `${pv.out.toFixed(1)} ${unit}` },
+      { label: "Average price", value: `${cents(pv.avg)} (${(pv.avg - i.priceCents).toFixed(1)}¢ above the quote)` },
+    );
+    if (!isGame) rows.push({ label: "Fee 2%", value: usd(pv.fee) });
+    rows.push(
+      { label: "Least you'll accept", value: `${pv.minOut.toFixed(1)} ${unit}` },
+      {
+        label: isGame ? `If ${i.outcome} ${side === "YES" ? "wins" : "doesn't win"}` : `If ${side} wins`,
+        value: `${usd(pv.payout)} (${usd(pv.payout - amount, true)})`,
+      },
+      { label: "If it loses", value: usd(-amount) },
+      { label: "Network fee", value: isGame ? "about 0.00001 SOL, you pay" : "Free in the demo" },
+    );
+  }
+
+  type Button = TicketView["button"];
+  const none = (label: string, note: string | null = null): Button => ({ label, kind: "none", disabled: true, note });
+  let button: Button;
+  if (mode === "sell") {
+    button = stale
+      ? none(staleMsg)
+      : { label: `Sell for about ${usd(sellValue)}`, kind: "sell", disabled: i.heldValue <= 0, note: null };
+  } else if (!i.tradable) button = none("Trading is closed");
+  else if (isGame && snap.region !== "full")
+    button = none(
+      "Games aren't available in your region",
+      snap.region === "readonly" ? "You can still see prices, the score and any position you hold." : null,
+    );
+  else if (!isGame && w.noDevnet && w.signedIn)
+    button = none("Your wallet doesn't support the demo network", "Sign in with email to use the embedded wallet.");
+  else if (!w.signedIn) button = { label: "Sign in to trade", kind: "sign-in", disabled: false, note: null };
+  else if (!isGame && w.demo < amount) button = { label: "Get $100 demo USDC", kind: "faucet", disabled: false, note: null };
+  else if (isGame && (w.usdc < amount || w.sol < 0.005))
+    button = { label: "Add USDC to trade Games", kind: "deposit", disabled: false, note: null };
+  else if (isGame ? !w.ackGame : !w.ackStream) button = { label: "Continue", kind: "first-trade", disabled: false, note: null };
+  else if (amount < min) button = none(`Minimum ${usd(min)}`);
+  else if (stale) button = none(staleMsg);
+  else button = { label: `Buy ${side} · ${usd(amount)}`, kind: "buy", disabled: tooBig, note: null };
+
+  return {
+    title: `${mode === "sell" ? "Sell" : "Buy"} ${isGame ? `${i.outcome} ` : ""}${side} at ${cents(i.priceCents)}`,
+    currency: isGame ? "USDC" : "Demo USDC",
+    mode,
+    amountText,
+    quickAmounts: isGame ? GAME_AMOUNTS : STREAM_AMOUNTS,
+    slippage: [1, 2, 5].map(pct => ({ pct, selected: pct === slip })),
+    rows,
+    minOut: mode === "buy" && !previewError ? `${pv.minOut.toFixed(1)} ${unit}` : null,
+    previewError,
+    warning: isGame && mode === "buy" ? "Real USDC. You can lose all of it." : null,
+    button,
+  };
+}
+
+function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): DetailView | null {
+  const d = ui.detail;
+  if (d?.kind !== "game") return null;
+  const g = games.find(x => x.id === d.id);
+  if (!g) return null;
+  const heldResult = g.held.find(p => p.kind === "result");
+  const result: Result = d.result ?? heldResult?.result ?? "home";
+  const side: Side = d.side ?? (d.result ? "YES" : (heldResult?.side ?? "YES"));
+  const settled = gameSettled(g);
+  const price = side === "YES" ? g.src.prices[result] : 100 - g.src.prices[result];
+  const matching = g.held.filter(p => p.kind === "result" && p.result === result && p.side === side);
+  const tradable = g.status === "live" || g.status === "upcoming";
+  const showTicket = !settled && g.status !== "awaiting";
+  const total = g.held.reduce((a, p) => a + gamePosValue(g, p), 0);
+  return {
+    kind: "game",
+    id: g.id,
+    title: `${g.src.home} v ${g.src.away}`,
+    league: g.src.league,
+    chip: gameChip(g),
+    score: { home: g.src.home, mid: g.status === "upcoming" ? "vs" : `${g.src.score[0]}–${g.src.score[1]}`, away: g.src.away },
+    settleLabel: "Settled by Polymarket (via Jupiter, beta).",
+    regionNote:
+      snap.region !== "full"
+        ? "Games are read-only in your region. You can see prices, the score and positions you hold."
+        : null,
+    results:
+      showTicket && d.mode === "buy"
+        ? (["home", "draw", "away"] as Result[]).map(r => ({
+            result: r,
+            label: resultLabel(g, r),
+            price: cents(g.src.prices[r]),
+            selected: r === result,
+          }))
+        : null,
+    sides:
+      showTicket && d.mode === "buy"
+        ? (["YES", "NO"] as Side[]).map(s => ({ side: s, selected: s === side }))
+        : null,
+    ticket: showTicket
+      ? buildTicket({
+          snap,
+          ui,
+          isGame: true,
+          mode: d.mode,
+          side,
+          priceCents: price,
+          outcome: resultLabel(g, result),
+          tradable,
+          heldValue: matching.reduce((a, p) => a + gamePosValue(g, p), 0),
+          heldUnits: matching.reduce((a, p) => a + p.contracts, 0),
+          heldCost: matching.reduce((a, p) => a + p.cost, 0),
+          gameStale: g,
+        })
+      : null,
+    settled: settled
+      ? {
+          text: g.src.result ? `Result: ${resultLabel(g, g.src.result)}.` : "Result pending.",
+          claim: g.held.length > 0 ? `Claim ${usd(total)}` : null,
+        }
+      : null,
+    follows: [g.src.home, g.src.away].map(name => ({
+      name,
+      label: snap.follows.includes(name) ? `Following ${name}` : `Follow ${name}`,
+      followed: snap.follows.includes(name),
+    })),
+  };
+}
+
+function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]): DetailView | null {
+  const d = ui.detail;
+  if (d?.kind !== "market") return null;
+  const s = streams.find(x => x.markets.some(m => m.id === d.id));
+  const m = s?.markets.find(x => x.id === d.id);
+  if (!s || !m) return null;
+  const pos = m.src.position;
+  const settled = marketSettled(m);
+  const side: Side = d.side ?? pos?.side ?? "YES";
+  const trading = m.status === "trading";
+  const matching = pos?.side === side ? streamPosValue(m) : 0;
+  const v = pos ? streamPosValue(m) : 0;
+  let note: string | null = null;
+  if (m.status === "opens") note = "Trading starts after the start Reading's lookback. Up or down opens at 50¢.";
+  else if (m.status === "closed") {
+    const prog = m.reading ? ` ${m.reading.samples} of ${m.reading.needed} Samples.` : "";
+    note = `Closed. Our crank is recording the closing Reading:${prog}`.replace(/:$/, ".");
+    if (m.late)
+      note += ` Late: past the lookback by ${clockLabel(m.lateFor)}. Anyone can still see the Samples; the result isn't reported yet.`;
+  } else if (m.status === "split")
+    note = "Thin data, so every share pays 50¢. YES holders topped up by our crank.";
+  else if (settled) note = `Resolved ${m.status.toUpperCase()} from the end Reading.`;
+  return {
+    kind: "market",
+    id: m.id,
+    title: `${s.src.coin} · ${m.src.title}`,
+    badges: ["Demo", `${m.src.windowMin} min window`, ...(trading ? [`Closes in ${untilLabel(m.closesIn)}`] : [])],
+    chance: m.status === "opens" ? "50¢" : settled ? (m.status === "split" ? "Split" : m.status.toUpperCase()) : cents(m.src.chance),
+    chanceLabel: settled ? "" : "chance YES",
+    history: settled ? [] : m.src.history,
+    note,
+    settleLabel: "Demo. Settled by our crank from Readings.",
+    sides: trading
+      ? (["YES", "NO"] as Side[]).map(x => ({
+          side: x,
+          label: `${x} ${cents(sideCents(m.src.chance, x))}`,
+          selected: x === side,
+        }))
+      : null,
+    ticket: trading
+      ? buildTicket({
+          snap,
+          ui,
+          isGame: false,
+          mode: d.mode,
+          side,
+          priceCents: sideCents(m.src.chance, side),
+          outcome: "",
+          tradable: true,
+          heldValue: matching,
+          heldUnits: pos?.side === side ? pos.shares : 0,
+          heldCost: pos?.side === side ? pos.cost : 0,
+        })
+      : null,
+    position: pos
+      ? {
+          text: `Your position: ${pos.side} ${pos.shares.toFixed(0)} shares, worth ${usd(v)}.`,
+          claim: settled ? `Claim ${usd(v)} Demo USDC` : null,
+        }
+      : null,
+    liquidity: m.src.liquidity
+      ? `Your liquidity: ${usd(m.src.liquidity.deposit)} seeded, ${m.src.liquidity.sharePct}% of this market's pool. Returned when the market settles. Not part of Exposure.`
+      : null,
+    stream: {
+      byline: `${s.src.streamer} · ${s.src.platform} · ${s.src.viewers.toLocaleString("en-US")} watching`,
+      holdNote:
+        s.src.holdPct !== undefined
+          ? `Streamer holds ${s.src.holdPct}% of supply. Above-cap markets open as a mirrored pair.`
+          : null,
+      platform: s.src.platform,
+    },
+  };
+}
+
+/* ---------- the screen ---------- */
+
+function buildHeader(snap: Snapshot, games: GameState[], streams: StreamState[]): HeaderView {
+  if (!snap.wallet.signedIn) return { signedIn: false, title: "Game day" };
+  const t = totals(games, streams);
+  return {
+    signedIn: true,
+    games: { label: "in Games", value: usd(t.real.value), pl: signedMoney(t.real.pl + snap.realized.real) },
+    streams: { label: "in Streams", value: usd(t.demo.value), pl: signedMoney(t.demo.pl + snap.realized.demo), tag: "Demo" },
+    balances: { usdc: usd(snap.wallet.usdc), demo: usd(snap.wallet.demo) },
+  };
+}
+
+function buildBanners(snap: Snapshot, ui: UiState, games: GameState[], streams: StreamState[]): string[] {
+  const banners: string[] = [];
+  if (snap.region === "readonly") banners.push("Games are read-only in your region. Streams still trade.");
+  if (games.some(g => (g.status === "live" || g.held.length > 0) && g.stale)) banners.push("Game prices delayed.");
+  const late = streams.flatMap(s => s.markets).filter(m => m.late).length;
+  if (late > 0) banners.push(`Crank delayed. ${late} market${late > 1 ? "s" : ""} waiting for a result.`);
+  if (!snap.wallet.signedIn && snap.follows.length >= 3 && !ui.nudgeDismissed)
+    banners.push("Sign in to keep your Follows on every device.");
+  return banners;
+}
+
+export function buildScreen(snap: Snapshot, ui: UiState): ScreenView {
+  if (snap.region === "blocked")
+    return {
+      kind: "blocked",
+      title: "Not available in your region",
+      body: "We can't offer this service where you are. This follows sanctions rules and isn't a judgement about you.",
+    };
+  const games = gameStates(snap);
+  const streams = streamStates(snap);
+  return {
+    kind: "screen",
+    header: buildHeader(snap, games, streams),
+    banners: buildBanners(snap, ui, games, streams),
+    tab: ui.tab,
+    positions: buildPositions(snap, ui, games, streams),
+    games: buildGames(snap, ui, games),
+    streams: buildStreams(ui, streams),
+    detail: buildGameDetail(snap, ui, games) ?? buildMarketDetail(snap, ui, streams),
+  };
+}

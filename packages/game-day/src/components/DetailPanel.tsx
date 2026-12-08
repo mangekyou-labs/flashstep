@@ -1,0 +1,146 @@
+import type { Action, DetailView, TicketView } from "~/screen-model";
+import { Badge, ChipBadge, NO_COLOR, Sheet, Spark, YES_COLOR, card, fieldClass, ghostButton, hair, inkButton, num, selectedFill, sideColor } from "./kit";
+
+type Dispatch = (a: Action) => void;
+type Detail = DetailView;
+type TicketTarget = { kind: "game" | "market"; id: string };
+
+function Ticket({ t, target, dispatch }: { t: TicketView; target: TicketTarget; dispatch: Dispatch }) {
+  const b = t.button;
+  const click = () => {
+    const amount = Number(t.amountText) || 0;
+    const byKind: Record<typeof b.kind, Action | null> = {
+      buy: { type: "buy", target, amount },
+      sell: { type: "sell", target, amount },
+      "sign-in": { type: "sign-in" },
+      faucet: { type: "faucet" },
+      deposit: { type: "deposit" },
+      "first-trade": { type: "first-trade" },
+      none: null,
+    };
+    const a = byKind[b.kind];
+    if (a) dispatch(a);
+  };
+  return (
+    <div className={`${card} p-3`}>
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-sm font-semibold">{t.title}</p>
+        {t.currency === "Demo USDC" && <Badge tone="demo">Demo USDC</Badge>}
+      </div>
+      {t.mode === "buy" && (
+        <>
+          <label className="block text-xs opacity-70" htmlFor="amt">Amount ({t.currency})</label>
+          <input id="amt" inputMode="decimal" className={fieldClass} value={t.amountText} onChange={e => dispatch({ type: "amount", text: e.target.value })} />
+          <div className="mt-1 flex gap-1">
+            {t.quickAmounts.map(v => (
+              <button key={v} type="button" onClick={() => dispatch({ type: "amount", text: String(v) })} className={`${ghostButton} !min-h-8 flex-1 !px-1 text-xs`}>${v}</button>
+            ))}
+          </div>
+          <div className="mt-2 flex items-center gap-2 text-xs">
+            <span className="opacity-70">Slippage</span>
+            {t.slippage.map(s => (
+              <button key={s.pct} type="button" aria-pressed={s.selected} onClick={() => dispatch({ type: "slippage", pct: s.pct })} className={`min-h-8 rounded-[6px] border px-2 ${hair} ${s.selected ? selectedFill : ""}`}>{s.pct}%</button>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="mt-3 rounded-[6px] bg-black/[.04] p-2 text-xs dark:bg-white/[.06]" aria-live="polite">
+        <p className="mb-1 font-medium">Preview</p>
+        {t.previewError ? (
+          <p>{t.previewError}</p>
+        ) : (
+          <dl className="grid grid-cols-2 gap-y-0.5">
+            {t.rows.map(r => (
+              <div key={r.label} className="contents">
+                <dt className="opacity-70">{r.label}</dt>
+                <dd className={`${num} text-right`}>{r.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+      {t.warning && <p className="mt-3 text-sm font-medium" style={{ color: NO_COLOR }}>{t.warning}</p>}
+      <button type="button" disabled={b.disabled} onClick={click} className={`${inkButton} mt-2 w-full`}>{b.label}</button>
+      {b.note && <p className="mt-1 text-[11px] opacity-70">{b.note}</p>}
+    </div>
+  );
+}
+
+export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) {
+  const close = () => dispatch({ type: "close-detail" });
+  if (d.kind === "game") {
+    return (
+      <Sheet title={d.title} onClose={close}>
+        <div className="flex items-center justify-between text-xs">
+          <span className="opacity-70">{d.league}</span>
+          <ChipBadge chip={d.chip} />
+        </div>
+        <p className="my-2 text-center text-3xl font-semibold">
+          <span className="text-base">{d.score.home}</span> <span className={num}>{d.score.mid}</span> <span className="text-base">{d.score.away}</span>
+        </p>
+        <p className="mb-2 text-xs">{d.settleLabel}</p>
+        {d.regionNote && <p className="mb-2 rounded-[6px] border border-[#c0392b] p-2 text-xs">{d.regionNote}</p>}
+        {d.results && (
+          <div className="mb-2 flex gap-1" role="group" aria-label="Result">
+            {d.results.map(r => (
+              <button key={r.result} type="button" aria-pressed={r.selected} onClick={() => dispatch({ type: "pick-result", result: r.result })} className={`gl-press flex-1 rounded-[6px] border p-2 text-xs ${hair} ${r.selected ? "ring-2 ring-[#1c1c1a] dark:ring-[#f3f4f2]" : ""}`}>
+                {r.label}<br /><span className={`${num} font-semibold`}>{r.price}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {d.sides && (
+          <div className="mb-2 grid grid-cols-2 gap-1">
+            {d.sides.map(s => (
+              <button key={s.side} type="button" aria-pressed={s.selected} onClick={() => dispatch({ type: "pick-side", side: s.side })} className={`gl-press min-h-10 rounded-[6px] border text-sm font-medium ${hair} ${s.selected ? "bg-black/[.07] dark:bg-white/10" : ""}`} style={{ color: sideColor(s.side) }}>{s.side}</button>
+            ))}
+          </div>
+        )}
+        {d.ticket && <Ticket t={d.ticket} target={{ kind: "game", id: d.id }} dispatch={dispatch} />}
+        {d.settled && (
+          <div className="my-2 rounded-[6px] border p-2 text-sm">
+            <p>{d.settled.text}</p>
+            {d.settled.claim && <button type="button" className={`${inkButton} mt-2 w-full`} onClick={() => dispatch({ type: "claim-game", gameId: d.id })}>{d.settled.claim}</button>}
+          </div>
+        )}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {d.follows.map(f => (
+            <button key={f.name} type="button" className={ghostButton} onClick={() => dispatch({ type: "toggle-follow", name: f.name })}>{f.label}</button>
+          ))}
+        </div>
+      </Sheet>
+    );
+  }
+  return (
+    <Sheet title={d.title} onClose={close}>
+      <div className="flex flex-wrap items-center gap-2">
+        {d.badges.map((b, i) => <Badge key={b} tone={i === 0 ? "demo" : "ink"}>{b}</Badge>)}
+      </div>
+      <p className={`${num} my-2 text-4xl font-semibold`}>
+        {d.chance} <span className="text-sm font-normal opacity-60">{d.chanceLabel}</span>
+      </p>
+      {d.history.length > 1 && <div className="mb-2"><Spark data={d.history} w={360} h={70} /></div>}
+      {d.note && <p className="mb-2 rounded-[6px] border p-2 text-xs">{d.note}</p>}
+      <p className="mb-2 text-[11px] opacity-80">{d.settleLabel}</p>
+      {d.sides && (
+        <div className="mb-2 grid grid-cols-2 gap-1">
+          {d.sides.map(s => (
+            <button key={s.side} type="button" aria-pressed={s.selected} onClick={() => dispatch({ type: "pick-side", side: s.side })} className={`gl-press min-h-10 rounded-[6px] border text-sm font-medium ${hair} ${s.selected ? "bg-black/[.07] dark:bg-white/10" : ""}`} style={{ color: s.side === "YES" ? YES_COLOR : NO_COLOR }}>{s.label}</button>
+          ))}
+        </div>
+      )}
+      {d.ticket && <Ticket t={d.ticket} target={{ kind: "market", id: d.id }} dispatch={dispatch} />}
+      {d.position && (
+        <div className="mt-2 text-xs">
+          <p>{d.position.text}</p>
+          {d.position.claim && <button type="button" onClick={() => dispatch({ type: "claim-market", marketId: d.id })} className={`${inkButton} mt-2 w-full`}>{d.position.claim}</button>}
+        </div>
+      )}
+      {d.liquidity && <p className="mt-2 rounded-[6px] border p-2 text-xs">{d.liquidity}</p>}
+      <div className={`${card} mt-3 p-3 text-xs`}>
+        <p className="font-medium">{d.stream.byline}</p>
+        {d.stream.holdNote && <p className="mt-1 opacity-70">{d.stream.holdNote}</p>}
+      </div>
+    </Sheet>
+  );
+}

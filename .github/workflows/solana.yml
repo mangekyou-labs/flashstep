@@ -1,0 +1,50 @@
+name: Solana game day
+
+on:
+  push:
+    branches:
+      - main
+      - integration/solana-game-day
+  pull_request:
+    branches:
+      - main
+      - integration/solana-game-day
+
+jobs:
+  rust:
+    name: Math crate, Readings program (cargo test, Anchor, LiteSVM)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/solana
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust (pinned by rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.89.0"
+      - name: Install Solana CLI
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install Anchor 1.2.2
+        run: |
+          cargo install --git https://github.com/solana-foundation/anchor --tag v1.2.2 anchor-cli --locked
+      - name: Math crate tests
+        run: cargo test -p game-day-math
+      - name: Build the program and run Anchor tests (LiteSVM)
+        run: NO_DNA=1 anchor test
+
+  game-day:
+    name: Game-day frontend (types, screen model tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: yarn
+      - run: yarn install --immutable
+      - run: yarn game-day:check-types
+      - run: yarn game-day:test
+      - run: yarn game-day:build

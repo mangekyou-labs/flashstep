@@ -1,0 +1,31 @@
+/** Smoke test: every scene and tab renders from its view without throwing. Logic is tested on the screen model, not here. */
+import { renderToString } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { SCENES, buildScreen, initialUi, sceneSnapshot } from "~/screen-model";
+import { GameDayScreen } from "./GameDayScreen";
+
+const html = (scene: (typeof SCENES)[number], ui = initialUi()) =>
+  renderToString(<GameDayScreen view={buildScreen(sceneSnapshot(scene), ui)} dispatch={() => {}} toast={null} />);
+
+describe("GameDayScreen", () => {
+  it.each(SCENES)("renders the %s scene on every tab", scene => {
+    for (const tab of ["positions", "games", "streams"] as const) expect(html(scene, initialUi({ tab }))).toBeTruthy();
+  });
+
+  it("renders the header, both currencies apart, and prices in cents", () => {
+    const out = html("live");
+    expect(out).toContain("$136.70");
+    expect(out).toContain("$56.05");
+    expect(out).toContain("Demo");
+    expect(html("live", initialUi({ tab: "games" }))).toContain("71¢");
+  });
+
+  it("renders the detail panels", () => {
+    expect(html("live", initialUi({ detail: { kind: "game", id: "ars-che", mode: "buy" } }))).toContain("Buy YES · $10.00");
+    expect(html("live", initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" } }))).toContain("Buy YES · $5.00");
+  });
+
+  it("renders only the notice when blocked", () => {
+    expect(html("blocked")).toContain("Not available in your region");
+  });
+});

@@ -1,0 +1,8 @@
+[package]
+name = "game-day-math"
+version = "0.1.0"
+description = "Plain Rust maths shared by the Readings program, the Crank and (via wasm later) the browser Check"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]

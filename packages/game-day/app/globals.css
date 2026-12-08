@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+@source "../src";
+
+html,
+body {
+  background: #f7f7f5;
+  color: #1c1c1a;
+}
+
+@media (prefers-color-scheme: dark) {
+  html,
+  body {
+    background: #171a18;
+    color: #f3f4f2;
+  }
+}
+
+.gl-press {
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.gl-press:active {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gl-press {
+    transition: none;
+  }
+  .gl-press:active {
+    transform: none;
+  }
+}

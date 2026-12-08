@@ -53,7 +53,12 @@
     "vercel": "yarn workspace @se-2/nextjs vercel",
     "vercel:login": "yarn workspace @se-2/nextjs vercel:login",
     "vercel:yolo": "yarn workspace @se-2/nextjs vercel:yolo",
-    "verify": "yarn foundry:verify"
+    "verify": "yarn foundry:verify",
+    "game-day:dev": "yarn workspace @flashstep/game-day dev",
+    "game-day:build": "yarn workspace @flashstep/game-day build",
+    "game-day:test": "yarn workspace @flashstep/game-day test",
+    "game-day:check-types": "yarn workspace @flashstep/game-day check-types",
+    "solana:test": "cd packages/solana && cargo test -p game-day-math && NO_DNA=1 anchor test"
   },
   "resolutions": {
     "@coinbase/cdp-sdk": "1.52.0"

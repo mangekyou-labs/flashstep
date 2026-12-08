@@ -1,0 +1,33 @@
+{
+  "name": "@flashstep/game-day",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Solana game day frontend: the Game-day screen over a pure screen model",
+  "scripts": {
+    "dev": "next dev --port 3100",
+    "build": "next build",
+    "start": "next start --port 3100",
+    "check-types": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@solana/kit": "8.6.0",
+    "@solana/kit-plugin-rpc": "0.23.0",
+    "@solana/kit-plugin-wallet": "0.23.0",
+    "@solana/react": "8.6.0",
+    "next": "~16.2.4",
+    "react": "~19.3.1",
+    "react-dom": "~19.3.1",
+    "swr": "^2.5.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.2.4",
+    "@types/node": "~20.19.0",
+    "@types/react": "~19.2.14",
+    "@types/react-dom": "~19.2.3",
+    "tailwindcss": "4.2.4",
+    "typescript": "~5.9.0",
+    "vitest": "~3.2.0"
+  }
+}

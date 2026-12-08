@@ -1,0 +1,106 @@
+/**
+ * Source types: the snapshot the screen model reads. Everything here is a raw fact from one
+ * source (Slate cache, Jupiter positions, Predict markets, Readings, Follows, region tier, clock).
+ * Nothing is derived: statuses, countdowns and totals are the screen model's job.
+ * Money is in dollars (USDC or Demo USDC), prices in cents.
+ */
+
+export type Result = "home" | "draw" | "away";
+export type Side = "YES" | "NO";
+
+/** Region tiers: Full trades everything, read-only keeps Games view-only, blocked sees nothing. */
+export type Region = "full" | "readonly" | "blocked";
+
+export type GameStatus = "upcoming" | "live" | "awaiting" | "claimable" | "done";
+export type MarketStatus = "opens" | "trading" | "closed" | "yes" | "no" | "split";
+
+export type Line = { value: number; maxWin: number; maxLoss: number; claimable: number };
+/** Real USDC and Demo USDC are two lines and are never summed. */
+export type Exposure = { real: Line; demo: Line };
+
+/** A Game on the Slate cache. `phase` is the market's own state; the clock decides the rest. */
+export type SlateGame = {
+  id: string;
+  league: string;
+  home: string;
+  away: string;
+  kickoffAt: number; // unix s
+  phase: "scheduled" | "inplay" | "fulltime" | "resolved";
+  minute: number;
+  score: [number, number];
+  prices: Record<Result, number>; // cents, YES side
+  pricesAt: number; // unix s of the last Jupiter price
+  volume: number; // USD
+  result?: Result; // present once resolved onchain (MarketResult)
+  fulltimeAt?: number; // unix s, when the match ended
+};
+
+/** A Jupiter position (from `/positions` and Position accounts). */
+export type GamePosition = {
+  id: string;
+  gameId: string;
+  label: string;
+  kind: "result" | "other";
+  result?: Result; // for kind result: which result the YES side backs
+  overGoals?: number; // for kind other: "Over N.5 goals" resolves YES if total > N
+  otherPrice?: number; // cents, YES side, for kind other
+  side: Side;
+  contracts: number;
+  cost: number;
+  claimed?: boolean;
+};
+
+export type Template = "updown" | "mcap";
+
+/** A Predict (Stream) market with the Trader's position and liquidity in it. */
+export type StreamMarketSource = {
+  id: string;
+  template: Template;
+  title: string;
+  windowMin: number;
+  opensAt: number; // unix s: opening Reading fixed, trading starts
+  closesAt: number; // unix s: the Cutoff
+  lookbackSecs: number; // end Reading's lookback, starts at the Cutoff
+  chance: number; // YES cents
+  history: number[];
+  outcome?: "yes" | "no" | "split"; // present once the result is reported
+  position?: { side: Side; shares: number; cost: number };
+  liquidity?: { deposit: number; sharePct: number };
+};
+
+export type StreamSource = {
+  id: string;
+  coin: string;
+  streamer: string;
+  platform: "Pump.fun" | "Twitch" | "YouTube";
+  viewers: number;
+  holdPct?: number; // Streamer holds, disclosed
+  markets: StreamMarketSource[];
+};
+
+/** Sample progress for a market's end Reading, from the Readings program. */
+export type ReadingProgress = { samples: number; needed: number };
+
+export type WalletState = {
+  signedIn: boolean;
+  via: "email" | "wallet" | null;
+  usdc: number;
+  demo: number;
+  sol: number;
+  ackStream: boolean; // first-trade self-declaration seen
+  ackGame: boolean;
+  noDevnet: boolean; // the connected wallet can't use devnet
+};
+
+export type Snapshot = {
+  now: number; // unix s, the clock
+  region: Region;
+  wallet: WalletState;
+  follows: string[]; // Teams and leagues
+  slate: SlateGame[];
+  positions: GamePosition[];
+  streams: StreamSource[];
+  readings: Record<string, ReadingProgress>; // by market id
+  /** P/L already locked in this session by selling or claiming, so selling never lowers the headline. */
+  realized: { real: number; demo: number };
+};

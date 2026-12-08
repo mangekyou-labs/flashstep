@@ -1,0 +1,185 @@
+/**
+ * The view: what the screen shows, already decided and already formatted. Components render
+ * these and send back actions; they hold no logic of their own.
+ */
+import type { Money, Tone } from "./format";
+import type { GameStatus, MarketStatus, Result, Side } from "./types";
+import type { Action } from "./ui";
+
+export type TabId = "positions" | "games" | "streams";
+export type Target = { kind: "game"; id: string } | { kind: "market"; id: string };
+
+export type Chip = { label: string; tone: "ink" | "live" | "warn" | "win" | "lose" };
+
+export type RowAction = {
+  label: string;
+  kind: "claim" | "sell";
+  disabled: boolean;
+  disabledReason?: string;
+  /** What the button does: the component just dispatches it. */
+  intent: Action;
+};
+
+export type PositionRowView = {
+  key: string;
+  dot: "claim" | "soon" | "idle";
+  demo: boolean; // a Stream position: tagged Demo
+  title: string;
+  side?: Side;
+  sub: string;
+  value: string;
+  pl: Money;
+  action?: RowAction;
+  open: Target;
+};
+
+export type ExposureLineView = {
+  title: string;
+  demo: boolean;
+  ifSoldNow: string;
+  mostWin: string;
+  mostLose: string;
+};
+
+export type WhatIfGameView = {
+  gameId: string;
+  title: string;
+  options: { result: Result; label: string; selected: boolean }[];
+};
+
+export type PositionsView = {
+  claim: PositionRowView[];
+  next: PositionRowView[];
+  emptyText: string | null;
+  find: { key: string; title: string; sub: string; open: Target }[];
+  panel: null | "whatif" | "details" | "liquidity";
+  whatIfLabel: string;
+  whatIfNote: string | null; // shown while What if is on and the details panel is closed
+  whatIfGames: WhatIfGameView[];
+  /** Real and Demo lines side by side, never summed. */
+  exposure: { real: ExposureLineView; demo: ExposureLineView; whatIfText: string | null };
+  liquidity: { key: string; title: string; sub: string; state: "Withdraw" | "locked"; open: Target }[];
+};
+
+export type GameCardView = {
+  id: string;
+  league: string;
+  chip: Chip;
+  held: boolean;
+  home: string;
+  away: string;
+  mid: string; // "v" or the score
+  prices: { result: Result; label: string; price: string; won: boolean }[] | null;
+  dimmed: boolean;
+  claim: string | null; // "Claim $x"
+  followLabel: string;
+  followed: boolean;
+};
+
+export type GamesView = {
+  leagues: { label: string; selected: boolean }[];
+  sections: { heading: string; cards: GameCardView[] }[];
+  footnote: string;
+};
+
+export type MarketCardView = {
+  id: string;
+  title: string;
+  state: Chip;
+  chance: string | null; // YES price in cents
+  history: number[];
+  note: string | null;
+  buttons: { side: Side; label: string }[] | null;
+  position: { text: string; pl: Money; action: { label: "Claim" | "Sell"; intent: Action } | null } | null;
+};
+
+export type StreamsView = {
+  tabs: { id: string; coin: string; held: boolean; selected: boolean }[];
+  stream: null | {
+    id: string;
+    coin: string;
+    byline: string;
+    nextClose: string | null;
+    holdNote: string | null;
+    platform: string;
+    viewers: string;
+    markets: MarketCardView[];
+  };
+};
+
+export type TicketView = {
+  title: string;
+  currency: "USDC" | "Demo USDC";
+  mode: "buy" | "sell";
+  amountText: string;
+  quickAmounts: number[];
+  slippage: { pct: number; selected: boolean }[];
+  /** Rows of "label: value", ready to print. */
+  rows: { label: string; value: string }[];
+  minOut: string | null; // "12.3 contracts", also in rows
+  previewError: string | null;
+  warning: string | null;
+  button: {
+    label: string;
+    kind: "buy" | "sell" | "sign-in" | "faucet" | "deposit" | "first-trade" | "none";
+    disabled: boolean;
+    note: string | null;
+  };
+};
+
+export type DetailView =
+  | {
+      kind: "game";
+      id: string;
+      title: string;
+      league: string;
+      chip: Chip;
+      score: { home: string; mid: string; away: string };
+      settleLabel: string;
+      regionNote: string | null;
+      results: { result: Result; label: string; price: string; selected: boolean }[] | null;
+      sides: { side: Side; selected: boolean }[] | null;
+      ticket: TicketView | null;
+      settled: { text: string; claim: string | null } | null;
+      follows: { name: string; label: string; followed: boolean }[];
+    }
+  | {
+      kind: "market";
+      id: string;
+      title: string;
+      badges: string[];
+      chance: string;
+      chanceLabel: string;
+      history: number[];
+      note: string | null;
+      settleLabel: string;
+      sides: { side: Side; label: string; selected: boolean }[] | null;
+      ticket: TicketView | null;
+      position: { text: string; claim: string | null } | null;
+      liquidity: string | null;
+      stream: { byline: string; holdNote: string | null; platform: string };
+    };
+
+export type HeaderView =
+  | { signedIn: false; title: string }
+  | {
+      signedIn: true;
+      games: { label: string; value: string; pl: Money };
+      streams: { label: string; value: string; pl: Money; tag: "Demo" };
+      balances: { usdc: string; demo: string };
+    };
+
+export type ScreenView =
+  | { kind: "blocked"; title: string; body: string }
+  | {
+      kind: "screen";
+      header: HeaderView;
+      banners: string[];
+      tab: TabId;
+      positions: PositionsView;
+      games: GamesView;
+      streams: StreamsView;
+      detail: DetailView | null;
+    };
+
+export type { GameStatus, MarketStatus, Tone };

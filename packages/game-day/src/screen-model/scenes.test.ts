@@ -1,0 +1,372 @@
+/**
+ * The prototype's scenes as screen-model fixture tests. They assert the view (what the Trader
+ * sees), never component internals. Expected figures are worked by hand from the fixtures in
+ * fixtures.ts, not recomputed with the model's own helpers.
+ */
+import { describe, expect, it } from "vitest";
+import { buildScreen, type ScreenView, initialUi, reduceUi, type UiState } from "./index";
+import { NOW, sceneSnapshot, type Scene } from "./fixtures";
+
+type Screen = Extract<ScreenView, { kind: "screen" }>;
+
+function screen(scene: Scene, ui: Partial<UiState> = {}): Screen {
+  const v = buildScreen(sceneSnapshot(scene), initialUi(ui));
+  if (v.kind !== "screen") throw new Error(`scene ${scene} is blocked`);
+  return v;
+}
+
+describe("scene: live", () => {
+  it("shows Games and Streams value separately in the header, never summed", () => {
+    const v = screen("live");
+    expect(v.header).toEqual({
+      signedIn: true,
+      games: { label: "in Games", value: "$136.70", pl: { text: "+$54.70", tone: "good" } },
+      streams: { label: "in Streams", value: "$56.05", pl: { text: "+$7.50", tone: "good" }, tag: "Demo" },
+      balances: { usdc: "$240.00", demo: "$100.00" },
+    });
+    // 136.70 + 56.05 would be a USDC + Demo USDC sum: it must appear nowhere.
+    expect(JSON.stringify(v)).not.toContain("192.75");
+  });
+
+  it("puts settled positions under claim and the rest in settle order", () => {
+    const p = screen("live").positions;
+    expect(p.claim.map(r => r.key)).toEqual(["liv-new", "pnut2-thin"]);
+    expect(p.claim[0]).toMatchObject({
+      title: "Liverpool 2–1 Newcastle",
+      sub: "1 position · Won",
+      value: "$40.00",
+      action: { label: "Claim", kind: "claim" },
+    });
+    // The Split market pays 50 cents a share: 20 shares, $10.00, from a $4.40 cost.
+    expect(p.claim[1]).toMatchObject({ demo: true, value: "$10.00", pl: { text: "+$5.60", tone: "good" } });
+    expect(p.next.map(r => r.key)).toEqual(["pnut2-cap", "p4", "wifhat-up", "bonker-cap", "p1", "p2", "p5"]);
+    expect(p.next.map(r => r.dot)).toEqual(["soon", "soon", "soon", "idle", "idle", "idle", "idle"]);
+  });
+
+  it("shows prices in cents and amounts in dollars", () => {
+    const p = screen("live").positions;
+    const arsenal = p.next.find(r => r.key === "p1")!;
+    expect(arsenal).toMatchObject({ title: "Arsenal to win", side: "YES", value: "$42.60", pl: { text: "+$15.60" } });
+    expect(arsenal.sub).toBe("Arsenal 1–0 Chelsea · Live 61' · 71/18/11¢");
+    const tile = screen("live", { tab: "games" }).games.sections.flatMap(s => s.cards).find(c => c.id === "ars-che")!;
+    expect(tile.prices!.map(t => t.price)).toEqual(["71¢", "18¢", "11¢"]);
+  });
+
+  it("keeps Exposure in two lines and leaves Liquidity out", () => {
+    const e = screen("live").positions.exposure;
+    expect(e.real).toMatchObject({ ifSoldNow: "$136.70", mostWin: "+$54.00", mostLose: "-$51.00" });
+    expect(e.demo).toMatchObject({ demo: true, ifSoldNow: "$56.05", mostWin: "+$50.85", mostLose: "-$44.15" });
+  });
+
+  it("orders the find-a-market rail: followed Games first, held excluded, then live Streams", () => {
+    const find = screen("live").positions.find;
+    // Followed: Arsenal (held, excluded), Premier League (Liverpool and Villa are settled), Inter (held).
+    // Madrid is held too, so the rest come from the top of the Slate by volume: PSG, Bayern, Barcelona.
+    expect(find.map(f => f.key)).toEqual(["psg-bvb", "bay-dor", "bar-atm", "bonker-up"]);
+    expect(find[0]).toMatchObject({ title: "PSG v Dortmund", sub: "Top of the Slate by volume" });
+    expect(find[3]).toMatchObject({ title: "$BONKER Up in 5 min", sub: "Opens in 74s · Demo" });
+  });
+
+  it("lays the Games tab out as Live now, Later today and Finished", () => {
+    const g = screen("live", { tab: "games" }).games;
+    expect(g.sections.map(s => [s.heading, s.cards.map(c => c.id)])).toEqual([
+      ["Live now", ["ars-che", "bay-dor", "rma-sev"]],
+      ["Later today", ["int-mil", "bar-atm", "psg-bvb"]],
+      ["Finished", ["avl-whu", "liv-new"]],
+    ]);
+    const liv = g.sections[2].cards[1];
+    expect(liv).toMatchObject({ chip: { label: "Claimable", tone: "win" }, claim: "Claim $40.00", held: true });
+    // A settled Game shows the winning result and 0¢ on the others.
+    expect(liv.prices!.map(t => [t.price, t.won])).toEqual([
+      ["99¢", true],
+      ["0¢", false],
+      ["0¢", false],
+    ]);
+    expect(g.sections[0].cards[2].chip).toEqual({ label: "Full time · awaiting Polymarket", tone: "warn" });
+    expect(g.sections[2].cards[0].prices).toBeNull(); // done Games show no prices
+  });
+
+  it("filters Games by league", () => {
+    const g = screen("live", { tab: "games", league: "La Liga" }).games;
+    expect(g.leagues.find(l => l.selected)!.label).toBe("La Liga");
+    expect(g.sections.flatMap(s => s.cards.map(c => c.id))).toEqual(["rma-sev", "bar-atm"]);
+  });
+
+  it("lists Streams and their markets with state chips", () => {
+    const s = screen("live", { tab: "streams", streamId: "pnut2" }).streams;
+    expect(s.tabs.map(t => [t.coin, t.held, t.selected])).toEqual([
+      ["$BONKER", true, false],
+      ["$WIFHAT", true, false],
+      ["$PNUT2", true, true],
+    ]);
+    const [cap, thin] = s.stream!.markets;
+    expect(cap.state).toEqual({ label: "Closed, reading 4 of 6 Samples", tone: "ink" });
+    expect(cap.chance).toBe("63¢");
+    expect(thin.state).toEqual({ label: "Split, 50¢ a share", tone: "ink" });
+    expect(thin.note).toBe("Thin data, so every share pays 50¢.");
+    expect(thin.position!.action).toEqual({ label: "Claim", intent: { type: "claim-market", marketId: "pnut2-thin" } });
+    const bonker = screen("live", { tab: "streams" }).streams.stream!;
+    expect(bonker.holdNote).toBe("Streamer holds 4.2% of supply. Above-cap markets open as a pair, never one side.");
+    expect(bonker.markets[0].buttons!.map(b => b.label)).toEqual(["Yes 41¢", "No 59¢"]);
+    expect(bonker.markets[1].state).toEqual({ label: "Opens in 74s", tone: "ink" });
+    expect(bonker.markets[1].buttons).toBeNull();
+  });
+
+  it("shows a What if without touching Streams", () => {
+    const ui = reduceUi(reduceUi(initialUi(), { type: "what-if", gameId: "ars-che", result: "away" }), {
+      type: "panel",
+      panel: "details",
+    });
+    const p = screen("live", ui).positions;
+    // Arsenal YES (60 contracts, was $42.60) loses; the Over 2.5 position is not a result market.
+    expect(p.exposure.whatIfText).toBe(
+      "If those results happen, your Games are worth $94.10 (-$42.60 vs now). Streams don't change.",
+    );
+    expect(p.exposure.real).toMatchObject({ ifSoldNow: "$94.10", mostWin: "+$21.00", mostLose: "-$24.00" });
+    expect(p.exposure.demo.ifSoldNow).toBe("$56.05");
+    expect(p.whatIfGames.map(g => g.gameId)).toEqual(["ars-che", "int-mil"]);
+    expect(p.whatIfGames[0].options.map(o => [o.label, o.selected])).toEqual([
+      ["Arsenal", false],
+      ["Draw", false],
+      ["Chelsea", true],
+    ]);
+  });
+});
+
+describe("scene: new", () => {
+  it("is signed out with nothing held and a rail to start from", () => {
+    const v = screen("new");
+    expect(v.header).toEqual({ signedIn: false, title: "Game day" });
+    expect(v.positions.claim).toEqual([]);
+    expect(v.positions.next).toEqual([]);
+    expect(v.positions.emptyText).toBe("Nothing held yet. Pick a market below.");
+    expect(v.positions.find.map(f => f.key)).toEqual([
+      "ars-che",
+      "psg-bvb",
+      "bay-dor",
+      "bar-atm",
+      "int-mil",
+      "bonker-cap",
+      "bonker-up",
+      "wifhat-up",
+    ]);
+    expect(v.positions.exposure.real.ifSoldNow).toBe("$0.00");
+  });
+
+  it("offers a Follow nudge only once the Trader has three Follows and is signed out", () => {
+    const snap = { ...sceneSnapshot("new"), follows: ["Arsenal", "Inter", "La Liga"] };
+    const v = buildScreen(snap, initialUi());
+    expect(v.kind === "screen" && v.banners).toEqual(["Sign in to keep your Follows on every device."]);
+    const dismissed = buildScreen(snap, initialUi({ nudgeDismissed: true }));
+    expect(dismissed.kind === "screen" && dismissed.banners).toEqual([]);
+    expect(screen("new").banners).toEqual([]);
+  });
+
+  it("asks a signed-out Trader to sign in before trading", () => {
+    const d = screen("new", { detail: { kind: "game", id: "ars-che", mode: "buy" } }).detail!;
+    expect(d.kind === "game" && d.ticket!.button).toMatchObject({ label: "Sign in to trade", kind: "sign-in" });
+  });
+});
+
+describe("scene: stale", () => {
+  it("warns that Game prices are delayed and greys the stale Game", () => {
+    const v = screen("stale", { tab: "games" });
+    expect(v.banners).toEqual(["Game prices delayed."]);
+    const ars = v.games.sections.flatMap(s => s.cards).find(c => c.id === "ars-che")!;
+    expect(ars.dimmed).toBe(true);
+    const row = screen("stale").positions.next.find(r => r.key === "p1")!;
+    expect(row.sub).toBe("Arsenal 1–0 Chelsea · Live 61' · 71/18/11¢ · price as of 0:12");
+    expect(row.action).toMatchObject({ label: "Sell", disabled: false });
+  });
+
+  it("blocks buying and selling a Game once its price is over 30 s old", () => {
+    const snap = sceneSnapshot("stale");
+    snap.slate = snap.slate.map(g => ({ ...g, pricesAt: NOW - 31 }));
+    const v = buildScreen(snap, initialUi({ detail: { kind: "game", id: "ars-che", mode: "buy" } }));
+    if (v.kind !== "screen") throw new Error("blocked");
+    expect(v.positions.next.find(r => r.key === "p1")!.action).toMatchObject({
+      disabled: true,
+      disabledReason: "Price too old to sell",
+    });
+    const d = v.detail!;
+    expect(d.kind === "game" && d.ticket!.button).toMatchObject({
+      label: "Price is 31s old, waiting for Jupiter",
+      disabled: true,
+    });
+  });
+});
+
+describe("scene: crank-late", () => {
+  it("flags markets past their lookback with no result and names the delay", () => {
+    const v = screen("crank-late", { tab: "streams", streamId: "pnut2" });
+    expect(v.banners).toEqual(["Crank delayed. 2 markets waiting for a result."]);
+    const [cap, thin] = v.streams.stream!.markets;
+    expect(cap.state).toEqual({ label: "Late by 11:18", tone: "warn" });
+    expect(thin.state).toEqual({ label: "Late by 11:40", tone: "warn" });
+  });
+
+  it("is not Late before 10 minutes past the lookback", () => {
+    const snap = sceneSnapshot("crank-late");
+    snap.now = NOW + 500;
+    const v = buildScreen(snap, initialUi({ tab: "streams", streamId: "pnut2" }));
+    if (v.kind !== "screen") throw new Error("blocked");
+    expect(v.banners).toEqual([]);
+    expect(v.streams.stream!.markets[0].state.label).toBe("Resolving");
+  });
+});
+
+describe("scene: readonly", () => {
+  it("keeps Games view-only and Streams tradable", () => {
+    const g = screen("readonly", { detail: { kind: "game", id: "ars-che", mode: "buy" } });
+    expect(g.banners).toEqual(["Games are read-only in your region. Streams still trade."]);
+    const gd = g.detail!;
+    expect(gd.kind === "game" && gd.ticket!.button).toMatchObject({
+      label: "Games aren't available in your region",
+      disabled: true,
+      note: "You can still see prices, the score and any position you hold.",
+    });
+    expect(gd.kind === "game" && gd.regionNote).toBe(
+      "Games are read-only in your region. You can see prices, the score and positions you hold.",
+    );
+    const m = screen("readonly", { detail: { kind: "market", id: "bonker-cap", mode: "buy" } }).detail!;
+    expect(m.kind === "market" && m.ticket!.button).toMatchObject({ label: "Buy YES · $5.00", disabled: false });
+  });
+});
+
+describe("scene: blocked", () => {
+  it("shows only the region notice", () => {
+    const v = buildScreen(sceneSnapshot("blocked"), initialUi());
+    expect(v).toEqual({
+      kind: "blocked",
+      title: "Not available in your region",
+      body: "We can't offer this service where you are. This follows sanctions rules and isn't a judgement about you.",
+    });
+  });
+});
+
+describe("scene: no-devnet", () => {
+  it("stops a wallet that can't use devnet from trading Demo markets, but not Games", () => {
+    const m = screen("no-devnet", { detail: { kind: "market", id: "bonker-cap", mode: "buy" } }).detail!;
+    expect(m.kind === "market" && m.ticket!.button).toMatchObject({
+      label: "Your wallet doesn't support the demo network",
+      disabled: true,
+      note: "Sign in with email to use the embedded wallet.",
+    });
+    const g = screen("no-devnet", { detail: { kind: "game", id: "ars-che", mode: "buy" } }).detail!;
+    expect(g.kind === "game" && g.ticket!.button).toMatchObject({ label: "Buy YES · $10.00", kind: "buy" });
+  });
+});
+
+describe("detail panel and trade preview", () => {
+  it("previews a Game buy in cents and dollars, with the least the Trader will accept", () => {
+    const d = screen("live", { detail: { kind: "game", id: "ars-che", mode: "buy" } }).detail!;
+    if (d.kind !== "game") throw new Error("expected game");
+    expect(d.title).toBe("Arsenal v Chelsea");
+    expect(d.settleLabel).toBe("Settled by Polymarket (via Jupiter, beta).");
+    expect(d.results!.map(r => [r.label, r.price, r.selected])).toEqual([
+      ["Arsenal", "71¢", true],
+      ["Draw", "18¢", false],
+      ["Chelsea", "11¢", false],
+    ]);
+    expect(d.ticket).toMatchObject({
+      title: "Buy Arsenal YES at 71¢",
+      currency: "USDC",
+      amountText: "10",
+      warning: "Real USDC. You can lose all of it.",
+      button: { label: "Buy YES · $10.00", kind: "buy", disabled: false },
+    });
+    expect(d.ticket!.rows).toEqual([
+      { label: "You get about", value: "14.1 contracts" },
+      { label: "Average price", value: "71¢ (0.1¢ above the quote)" },
+      { label: "Least you'll accept", value: "13.8 contracts" },
+      { label: "If Arsenal wins", value: "$14.07 (+$4.07)" },
+      { label: "If it loses", value: "-$10.00" },
+      { label: "Network fee", value: "about 0.00001 SOL, you pay" },
+    ]);
+  });
+
+  it("previews a Stream buy with the 2% fee, in Demo USDC", () => {
+    const d = screen("live", { detail: { kind: "market", id: "bonker-cap", mode: "buy" } }).detail!;
+    if (d.kind !== "market") throw new Error("expected market");
+    expect(d.ticket).toMatchObject({
+      title: "Buy YES at 41¢",
+      currency: "Demo USDC",
+      amountText: "5",
+      warning: null,
+      button: { label: "Buy YES · $5.00", kind: "buy" },
+    });
+    expect(d.ticket!.rows).toContainEqual({ label: "Fee 2%", value: "$0.10" });
+    expect(d.ticket!.rows).toContainEqual({ label: "You get about", value: "11.6 shares" });
+    expect(d.ticket!.rows).toContainEqual({ label: "Least you'll accept", value: "11.4 shares" });
+  });
+
+  it("walks the buy-button states: faucet, deposit, first trade, minimum", () => {
+    const base = (mut: (s: ReturnType<typeof sceneSnapshot>) => void, detail: UiState["detail"], amountText?: string) => {
+      const snap = sceneSnapshot("live");
+      mut(snap);
+      const v = buildScreen(snap, initialUi({ detail, amountText: amountText ?? null }));
+      if (v.kind !== "screen" || !v.detail?.ticket) throw new Error("no ticket");
+      return v.detail.ticket.button;
+    };
+    const market = { kind: "market", id: "bonker-cap", mode: "buy" } as const;
+    const game = { kind: "game", id: "ars-che", mode: "buy" } as const;
+    expect(base(s => (s.wallet.demo = 2), market)).toMatchObject({ label: "Get $100 demo USDC", kind: "faucet" });
+    expect(base(s => (s.wallet.usdc = 3), game)).toMatchObject({ label: "Add USDC to trade Games", kind: "deposit" });
+    expect(base(s => (s.wallet.sol = 0.001), game)).toMatchObject({ kind: "deposit" });
+    expect(base(s => (s.wallet.ackGame = false), game)).toMatchObject({ label: "Continue", kind: "first-trade" });
+    expect(base(() => {}, game, "4")).toMatchObject({ label: "Minimum $5.00", disabled: true });
+    expect(base(s => (s.wallet.demo = 1000), market, "250")).toMatchObject({ disabled: true }); // 10-90c limit
+  });
+
+  it("closes trading on a closed market and a Game awaiting its result", () => {
+    const m = screen("live", { detail: { kind: "market", id: "pnut2-cap", mode: "buy" } }).detail!;
+    expect(m.kind === "market" && m.ticket).toBeNull();
+    expect(m.kind === "market" && m.note).toBe("Closed. Our crank is recording the closing Reading: 4 of 6 Samples.");
+    const g = screen("live", { detail: { kind: "game", id: "rma-sev", mode: "buy" } }).detail!;
+    expect(g.kind === "game" && g.ticket).toBeNull();
+  });
+
+  it("offers a sell at the position's mark value", () => {
+    const d = screen("live", {
+      detail: { kind: "game", id: "ars-che", result: "home", side: "YES", mode: "sell" },
+    }).detail!;
+    expect(d.kind === "game" && d.ticket!.button).toMatchObject({ label: "Sell for about $42.60", kind: "sell" });
+  });
+
+  it("claims a settled Game from its detail", () => {
+    const d = screen("live", { detail: { kind: "game", id: "liv-new", mode: "buy" } }).detail!;
+    expect(d.kind === "game" && d.settled).toEqual({ text: "Result: Liverpool.", claim: "Claim $40.00" });
+  });
+
+  it("shows Liquidity on the market and in its own panel, outside Exposure", () => {
+    const d = screen("live", { detail: { kind: "market", id: "wifhat-up", mode: "buy" } }).detail!;
+    expect(d.kind === "market" && d.liquidity).toBe(
+      "Your liquidity: $50.00 seeded, 62% of this market's pool. Returned when the market settles. Not part of Exposure.",
+    );
+    const p = screen("live", { panel: "liquidity" }).positions;
+    expect(p.liquidity).toEqual([
+      {
+        key: "wifhat-up",
+        title: "$WIFHAT Up in 15 min",
+        sub: "62% of the pool, you seeded $50.00",
+        state: "locked",
+        open: { kind: "market", id: "wifhat-up" },
+      },
+    ]);
+  });
+});
+
+describe("ui reducer", () => {
+  it("switches tabs, toggles What if picks and closes the detail", () => {
+    let ui = initialUi();
+    ui = reduceUi(ui, { type: "tab", tab: "games" });
+    expect(ui.tab).toBe("games");
+    ui = reduceUi(ui, { type: "what-if", gameId: "g", result: "home" });
+    ui = reduceUi(ui, { type: "what-if", gameId: "g", result: "home" });
+    expect(ui.whatIf.g).toBeUndefined();
+    ui = reduceUi(ui, { type: "open-game", id: "ars-che" });
+    expect(ui.detail).toMatchObject({ kind: "game", id: "ars-che", mode: "buy" });
+    expect(reduceUi(ui, { type: "close-detail" }).detail).toBeNull();
+    expect(reduceUi(ui, { type: "amount", text: "1x2.5y" }).amountText).toBe("12.5");
+  });
+});

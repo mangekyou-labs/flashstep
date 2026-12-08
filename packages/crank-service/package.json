@@ -1,0 +1,22 @@
+{
+  "name": "@flashstep/crank-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Crank service: the Sampler role writes Samples every slot during lookbacks and finalizes Readings",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "vitest run",
+    "test:fork": "vitest run --config vitest.fork.config.ts",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@solana/keychain": "2.0.0",
+    "@solana/kit": "8.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "~20.19.0",
+    "typescript": "~5.9.0",
+    "vitest": "~3.2.0"
+  }
+}

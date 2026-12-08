@@ -1,0 +1,99 @@
+import { type Address, address, generateKeyPairSigner } from "@solana/kit";
+import { describe, expect, it } from "vitest";
+import { type SamplerEvent, Sampler } from "../src/sampler.ts";
+import { curveAddress, readingAddresses } from "../src/programs.ts";
+import { deadEndpoint, encodeReading, fakeChain, MARKET, MINT, okEndpoint } from "./helpers.ts";
+
+const programId = address("6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN");
+const PINNED = 2_000_000_000;
+
+/** 75 slots of 400 ms covering the 30 s lookback, with a clock that follows them. */
+async function run(endpoints: ReturnType<typeof okEndpoint>[], chainOver = {}, slotsN = 75) {
+  const signer = await generateKeyPairSigner();
+  const addr = await readingAddresses(programId, { market: MARKET, pinnedAt: PINNED });
+  let slotIdx = 0;
+  const events: SamplerEvent[] = [];
+  const chain = fakeChain({
+    getAccountData: async a => (a === addr.reading ? encodeReading({ market: MARKET, mint: MINT, pinnedAt: PINNED, opener: signer.address }) : new Uint8Array(100)),
+    ...chainOver,
+  });
+  const sampler = new Sampler({
+    programId,
+    signer,
+    chain,
+    endpoints,
+    pyth: { priceAccountAt: async () => MARKET },
+    slots: async function* () {
+      for (; slotIdx < slotsN; slotIdx++) yield 1000 + slotIdx;
+      slotIdx = 1_000;
+    },
+    now: () => PINNED - 30 + Math.floor(slotIdx * 0.4),
+    sleep: async () => {},
+    log: e => events.push(e),
+  });
+  const result = await sampler.runLookback({ market: MARKET, mint: MINT, pinnedAt: PINNED });
+  return { result, events };
+}
+
+describe("Sampler.runLookback", () => {
+  it("sends one v0 Sample transaction per slot to every endpoint", async () => {
+    const a: string[] = [];
+    const b: string[] = [];
+    const { result } = await run([okEndpoint("a", a), okEndpoint("b", b)]);
+    expect(result.slotsSent).toBe(75);
+    // 75 Samples, then the close_samples transaction
+    expect(a).toHaveLength(76);
+    // both RPCs got the same bytes for a slot, and no two slots' transactions are identical
+    expect(a).toEqual(b);
+    expect(new Set(a).size).toBe(76);
+    // v0: the first byte of the message after the signatures is 0x80
+    const raw = Buffer.from(a[0], "base64");
+    expect(raw[0]).toBe(1);
+    expect(raw[1 + 64]).toBe(0x80);
+  });
+
+  it("still produces a Reading when one RPC dies mid-lookback", async () => {
+    const live: string[] = [];
+    let n = 0;
+    const flaky = { name: "flaky", send: async () => (++n > 30 ? Promise.reject(new Error("down")) : "sig") };
+    const { result, events } = await run([flaky, okEndpoint("steady", live)]);
+    expect(live).toHaveLength(76);
+    expect(result.slotsLost).toBe(0);
+    expect(result.reading.finalized).toBe(true);
+    const failures = events.filter(e => e.type === "sent" && e.failed.length > 0);
+    expect(failures.length).toBe(45);
+  });
+
+  it("counts a slot as lost only when every endpoint refuses it", async () => {
+    const { result } = await run([deadEndpoint("a"), deadEndpoint("b")], {}, 10);
+    expect(result.slotsLost).toBe(10);
+    expect(result.slotsSent).toBe(0);
+  });
+
+  it("pays at most the per-Reading fee cap even when recent fees are huge", async () => {
+    const { result, events } = await run([okEndpoint("a"), okEndpoint("b")], { getRecentFees: async () => [5_000_000_000] });
+    expect(result.feesSpentLamports).toBeLessThanOrEqual(2_000_000);
+    const sent = events.filter((e): e is Extract<SamplerEvent, { type: "sent" }> => e.type === "sent");
+    expect(Math.max(...sent.map(e => e.microLamportsPerCu))).toBeGreaterThan(0);
+  });
+
+  it("skips the gap between the curve completing and the pool existing", async () => {
+    const curveComplete = new Uint8Array(100);
+    curveComplete[48] = 1;
+    const sent: string[] = [];
+    const signer = await generateKeyPairSigner();
+    const addr = await readingAddresses(programId, { market: MARKET, pinnedAt: PINNED });
+    const curve = await curveAddress(MINT);
+    const { events } = await run(
+      [okEndpoint("a", sent)],
+      {
+        getAccountData: async (a: Address) =>
+          a === addr.reading ? encodeReading({ market: MARKET, mint: MINT, pinnedAt: PINNED, opener: signer.address }) : a === curve ? curveComplete : null,
+      },
+      5,
+    );
+    // only the close_samples transaction went out; no Sample could be taken with no pool
+    expect(sent).toHaveLength(1);
+    expect(events.some(e => e.type === "skipped")).toBe(true);
+  });
+});

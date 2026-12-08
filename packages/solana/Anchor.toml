@@ -8,6 +8,7 @@ skip-lint = false
 
 [programs.localnet]
 readings = "6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN"
+predict_fork = "NAPdmzere4epmLakZ3YvRtxwpPdGdfvnxxEEJxpbaBs"
 
 [provider]
 cluster = "localnet"

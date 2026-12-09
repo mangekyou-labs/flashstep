@@ -68,8 +68,10 @@ export type KeeperConfig = {
 export type Holder = { owner: Address; amount: bigint };
 export type TopUpConfig = {
   /** Every YES token account's owner and balance as of now (a slot no earlier than the resolve). */
-  yesHolders(yesMint: Address): Promise<Holder[]>;
+  yesHolders(yesMint: Address, minSlot: number): Promise<{ slot: number; holders: Holder[] }>;
   getSlot(): Promise<number>;
+  /** Stages and submits durable, replayable batches. */
+  payout?(market: Address, batch: number, ixs: Instruction[]): Promise<string>;
   store: TopUpStore;
   /** Holders paid per transaction (each also gets a token account made): default 6. */
   batchSize?: number;
@@ -82,7 +84,8 @@ export type TopUpSnapshot = {
   why: "tie" | "thin";
   slot: number | null;
   yesMint: Address | null;
-  holders: { owner: Address; shares: bigint; paid: bigint; done: boolean }[];
+  holders: { owner: Address; shares: bigint; paid: bigint; done: boolean; signature?: string }[];
+  batchSize?: number;
 };
 export type TopUpStore = { load(market: Address): Promise<TopUpSnapshot | null>; save(s: TopUpSnapshot): Promise<void> };
 export function memoryTopUpStore(): TopUpStore {
@@ -170,6 +173,15 @@ export class MarketKeeper {
     this.#c.log({ event: "resolved", market, outcome });
   }
 
+  async #settle(market: Address, outcome: Outcome) {
+    const topUp = this.#c.topUp;
+    if (outcome.outcome === "split" && topUp && !(await topUp.store.load(market))) {
+      await topUp.store.save({ market, why: outcome.why, slot: null, yesMint: null, holders: [] });
+    }
+    await this.#report(market, outcome);
+    if (outcome.outcome === "split") await this.#topUp(market, outcome.why);
+  }
+
   /**
    * A Split resolves No on Predict, so YES holders are made whole here: snapshot them at a slot no
    * earlier than the resolve (the pool's own YES left out), then send 0.5 Demo USDC a share in batches,
@@ -185,27 +197,34 @@ export class MarketKeeper {
       const data = await this.#c.chain.getAccountData(market);
       if (!data) throw new Error("market account not found");
       const yesMint = decodeMarket(data).yesMint;
-      const slot = await t.getSlot(); // the resolve has landed, so this is no earlier than it
+      const { slot, holders: accounts } = await t.yesHolders(yesMint, await t.getSlot());
       const skip = new Set<string>([market, ...(t.excludeOwners ?? [])]);
       const total = new Map<string, bigint>();
-      for (const h of await t.yesHolders(yesMint)) if (!skip.has(h.owner) && h.amount > 0n) total.set(h.owner, (total.get(h.owner) ?? 0n) + h.amount);
-      const holders = [...total].map(([owner, shares]) => ({ owner: owner as Address, shares, paid: topUpUnits(shares), done: false }));
-      snap = { market, why: snap.why, slot, yesMint, holders };
+      for (const h of accounts) if (!skip.has(h.owner) && h.amount > 0n) total.set(h.owner, (total.get(h.owner) ?? 0n) + h.amount);
+      const holders = [...total].sort(([a], [b]) => a.localeCompare(b)).map(([owner, shares]) => ({ owner: owner as Address, shares, paid: topUpUnits(shares), done: false }));
+      snap = { market, why: snap.why, slot, yesMint, holders, batchSize: t.batchSize ?? 6 };
       await t.store.save(snap);
       this.#c.log({ event: "topup-snapshot", market, slot, holders: holders.length });
     }
-    const todo = snap.holders.filter(h => !h.done && h.paid > 0n);
+    const payouts = snap.holders.filter(h => h.paid > 0n);
+    if (t.payout && snap.batchSize === undefined && payouts.some(h => !h.done)) {
+      throw new Error("An existing Split has an unjournaled payout. Reconcile it on-chain before resuming.");
+    }
     const source = await tokenAta(this.#c.resolver.address, this.#mint);
-    const size = t.batchSize ?? 6;
-    for (let i = 0; i < todo.length; i += size) {
-      const batch = todo.slice(i, i + size);
+    const size = snap.batchSize ?? t.batchSize ?? 6;
+    for (let i = 0; i < payouts.length; i += size) {
+      const batch = payouts.slice(i, i + size);
+      if (batch.every(h => h.done)) continue;
       const ixs: Instruction[] = [];
       for (const h of batch) {
         ixs.push(await createAtaIdempotentIx(this.#c.resolver.address, h.owner, this.#mint));
         ixs.push(tokenTransferIx({ source, destination: await tokenAta(h.owner, this.#mint), owner: this.#c.resolver.address, amount: h.paid }));
       }
-      await this.#c.send(ixs);
-      for (const h of batch) h.done = true;
+      const signature = t.payout ? await t.payout(market, i / size, ixs) : await this.#c.send(ixs);
+      for (const h of batch) {
+        h.done = true;
+        if (signature) h.signature = signature;
+      }
       await t.store.save(snap);
     }
     this.#c.log({ event: "topup-done", market, holders: snap.holders.length });
@@ -237,10 +256,7 @@ export class MarketKeeper {
   async resolve(a: { market: Address; startPinnedAt: number; endPinnedAt: number }): Promise<Outcome> {
     await this.#resolvable(a.market);
     const outcome = decideUpOrDown(await this.#readReading(a.market, a.startPinnedAt), await this.#readReading(a.market, a.endPinnedAt));
-    if (outcome.outcome === "split" && this.#c.topUp && !(await this.#c.topUp.store.load(a.market)))
-      await this.#c.topUp.store.save({ market: a.market, why: outcome.why, slot: null, yesMint: null, holders: [] });
-    await this.#report(a.market, outcome);
-    if (outcome.outcome === "split") await this.#topUp(a.market, outcome.why);
+    await this.#settle(a.market, outcome);
     return outcome;
   }
 
@@ -307,7 +323,7 @@ export class MarketKeeper {
   async resolveAboveCap(a: { market: Address; readingKey: Address; thresholdLamports: bigint; endPinnedAt: number }): Promise<Outcome> {
     await this.#resolvable(a.market);
     const outcome = decideAboveCap(a.thresholdLamports, await this.#readReading(a.readingKey, a.endPinnedAt));
-    await this.#report(a.market, outcome);
+    await this.#settle(a.market, outcome);
     return outcome;
   }
 }

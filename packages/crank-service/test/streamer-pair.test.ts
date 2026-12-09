@@ -21,6 +21,7 @@ function setup(over: Partial<PairKeeper> = {}) {
       return { outcome: "yes" } as never;
     },
     marketState: async m => (resolved.has(m) ? "resolved" : "open"),
+    resumeTopUp: async m => void calls.push(`resume:${m}`),
     ...over,
   };
   const refused: string[] = [];
@@ -90,7 +91,7 @@ describe("advancing a mirrored pair", () => {
     const t = setup();
     t.clock.now = T0 + 200;
     const pass = () =>
-      advancePair({ openAbovePair: async () => { throw new Error("must not be called"); }, resolveAboveCap: async () => ({}) as never, marketState: async () => "open" }, "leader", job, {
+      advancePair({ openAbovePair: async () => { throw new Error("must not be called"); }, resolveAboveCap: async () => ({}) as never, marketState: async () => "open", resumeTopUp: async () => {} }, "leader", job, {
         now: () => t.clock.now,
         store: t.store,
         inputs: async () => { throw new Error("no feed"); },
@@ -111,7 +112,7 @@ describe("advancing a mirrored pair", () => {
     t.clock.now = END;
     await t.pass();
     await t.pass();
-    expect(t.calls.filter(c => c.startsWith("resolve"))).toEqual(["resolve:L:100", "resolve:H:200"]);
+    expect(t.calls.slice(-4)).toEqual(["resolve:L:100", "resolve:H:200", "resume:L", "resume:H"]);
   });
 
   it("a takeover host finishes a pair the other opened, from the shared store", async () => {

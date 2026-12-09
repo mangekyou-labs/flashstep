@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { address } from "@solana/kit";
 import { rpcChain } from "./chain.ts";
 import { MarketKeeper } from "./keeper.ts";
-import { fileTopUpStore, rpcYesHolders } from "./topup.ts";
+import { fileTopUpStore, rpcSplitPayout, rpcYesHolders } from "./topup.ts";
 import { rpcSender } from "./keeper-send.ts";
 import { loadSigner } from "./signer.ts";
 
@@ -34,7 +34,7 @@ const keeper = new MarketKeeper({
   readingsChain: rpcChain(need("KEEPER_READINGS_RPC")),
   send: rpcSender(need("KEEPER_PREDICT_RPC"), resolver as never),
   log: e => console.log(JSON.stringify(e)),
-  topUp: { yesHolders: rpcYesHolders(need("KEEPER_PREDICT_RPC")), getSlot: predict.getSlot, store: fileTopUpStore(process.env.TOPUP_DIR ?? "./topups") },
+  topUp: { yesHolders: rpcYesHolders(need("KEEPER_PREDICT_RPC")), getSlot: predict.getSlot, payout: rpcSplitPayout(need("KEEPER_PREDICT_RPC"), resolver as never, process.env.TOPUP_DIR ?? "./topups"), store: fileTopUpStore(process.env.TOPUP_DIR ?? "./topups") },
 });
 
 let opened: Awaited<ReturnType<typeof keeper.openAbovePair>> | undefined;
@@ -83,7 +83,10 @@ await Promise.all(
     }
     const m = await keeper.createUpOrDown({ marketId: BigInt(s.marketId), coin: s.coin, startPinnedAt: s.startPinnedAt, windowMin: s.windowMin });
     await untilClock(s.startPinnedAt);
-    await keeper.seed({ market: m.market, startPinnedAt: s.startPinnedAt });
+    await retryUntilFinalized(async () => {
+      const seed = await keeper.seed({ market: m.market, startPinnedAt: s.startPinnedAt });
+      if (!seed.seeded && seed.reason === "reading-pending") throw new Error("Opening Reading not finalized");
+    });
     await untilClock(m.endPinnedAt);
     await retryUntilFinalized(() => keeper.resolve({ market: m.market, startPinnedAt: s.startPinnedAt, endPinnedAt: m.endPinnedAt }));
   }),

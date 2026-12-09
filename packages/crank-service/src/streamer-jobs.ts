@@ -78,7 +78,7 @@ export async function planJob(a: { now: number; choice: OpenChoice; stream: Stre
 
 /* ---------- advancing a pair (the keeper pass for a mirrored pair) ---------- */
 
-export type PairKeeper = Pick<MarketKeeper, "openAbovePair" | "resolveAboveCap" | "marketState">;
+export type PairKeeper = Pick<MarketKeeper, "openAbovePair" | "resolveAboveCap" | "marketState" | "resumeTopUp">;
 
 /** What the pair needs to resolve: the thresholds exist nowhere on Predict, so they are kept. */
 export type SavedPair =
@@ -155,7 +155,10 @@ export async function advancePair(
   }
   if (!saved.offered || deps.now() < saved.endPinnedAt) return;
   for (const s of saved.sides) {
-    if ((await keeper.marketState(s.market as Address)) === "resolved") continue;
+    if ((await keeper.marketState(s.market as Address)) === "resolved") {
+      await keeper.resumeTopUp(s.market as Address);
+      continue;
+    }
     try {
       await keeper.resolveAboveCap({ market: s.market as Address, readingKey: saved.readingKey as Address, thresholdLamports: BigInt(s.thresholdLamports), endPinnedAt: saved.endPinnedAt });
     } catch (e) {

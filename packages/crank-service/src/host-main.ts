@@ -20,7 +20,7 @@ import { advanceMarket, endPinnedAt, type MarketJob } from "./keeper-jobs.ts";
 import { advancePair, filePairStore, keeperJob, type PairJob } from "./streamer-jobs.ts";
 import { rpcSender } from "./keeper-send.ts";
 import { MarketKeeper } from "./keeper.ts";
-import { fileTopUpStore, rpcYesHolders } from "./topup.ts";
+import { fileTopUpStore, rpcSplitPayout, rpcYesHolders } from "./topup.ts";
 import { sponsoredFeedSource } from "./pyth.ts";
 import { Sampler } from "./sampler.ts";
 import { loadSigner } from "./signer.ts";
@@ -72,7 +72,7 @@ const keeper = new MarketKeeper({
   canOpenMarkets: () => coordinator.canOpenMarkets(),
   log,
   recordSplit: splits.record,
-  topUp: { yesHolders: rpcYesHolders(need("KEEPER_PREDICT_RPC")), getSlot: predict.getSlot, store: fileTopUpStore(topUpDir) },
+  topUp: { yesHolders: rpcYesHolders(need("KEEPER_PREDICT_RPC")), getSlot: predict.getSlot, payout: rpcSplitPayout(need("KEEPER_PREDICT_RPC"), signer as never, topUpDir), store: fileTopUpStore(topUpDir) },
 });
 const jobs = (JSON.parse(readFileSync(need("KEEPER_SCHEDULE"), "utf8")) as { marketId: string; coin: string; startPinnedAt: number; windowMin: number }[])
   .map((s): MarketJob => ({ ...s, marketId: BigInt(s.marketId) }));

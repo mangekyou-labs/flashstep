@@ -55,16 +55,16 @@ async function world(o: { start: bigint; end: bigint; endThin?: boolean; batchSi
       topUp: {
         batchSize: o.batchSize ?? 6,
         getSlot: async () => slot,
-        yesHolders: async mint => {
+        yesHolders: async (mint, minSlot) => {
           holderReads++;
           expect(mint).toBe(YES_MINT);
-          return [
+          return { slot: minSlot, holders: [
             { owner: alice, amount: 10_000_000n },
             { owner: alice, amount: 2_000_000n }, // a second token account of the same owner
             { owner: bob, amount: 4_000_000n },
             { owner: market, amount: 50_000_000n }, // the pool's own YES
             { owner: resolver.address, amount: 0n },
-          ];
+          ] };
         },
         store: { ...store, save: async s => (published.push(structuredClone(s)), store.save(s)) },
       },

@@ -2160,6 +2160,7 @@ __metadata:
   resolution: "@flashstep/game-day@workspace:packages/game-day"
   dependencies:
     "@flashstep/predict-client": "workspace:*"
+    "@flashstep/slate-service": "workspace:*"
     "@privy-io/react-auth": "npm:^3.52.2"
     "@solana-program/system": "npm:^0.16.0"
     "@solana-program/token": "npm:^0.18.0"
@@ -2196,7 +2197,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@flashstep/slate-service@workspace:packages/slate-service":
+"@flashstep/slate-service@workspace:*, @flashstep/slate-service@workspace:packages/slate-service":
   version: 0.0.0-use.local
   resolution: "@flashstep/slate-service@workspace:packages/slate-service"
   dependencies:

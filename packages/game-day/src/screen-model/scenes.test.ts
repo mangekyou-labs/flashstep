@@ -287,6 +287,7 @@ describe("detail panel and trade preview", () => {
       { label: "If Arsenal wins", value: "$14.07 (+$4.07)" },
       { label: "If it loses", value: "-$10.00" },
       { label: "Network fee", value: "about 0.00001 SOL, you pay" },
+      { label: "What was checked", value: "Only your deposit. The fill happens on Polymarket." },
     ]);
   });
 

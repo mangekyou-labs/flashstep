@@ -18,16 +18,17 @@ const TABS: [TabId, string][] = [
 ];
 
 /** Renders a ScreenView. Everything shown, and every action, comes from the view. */
-export function GameDayScreen({ view, dispatch: dispatchOut, toast, accountSlot, shared, followToast }: {
+export function GameDayScreen({ view, dispatch: dispatchOut, toast, accountSlot, positionsSlot, shared, followToast }: {
   view: ScreenView;
   dispatch: (a: Action) => void;
   toast: string | null;
   accountSlot?: ReactNode;
+  positionsSlot?: ReactNode;
   shared?: DeepLink | null;
   followToast?: { message: string; undo: () => void } | null;
 }) {
   const [dismissedShare, setDismissedShare] = useState(false);
-  const preview = !dismissedShare && shared && (shared.kind === "game" || shared.kind === "market") && shared.card ? buildCard(shared.card) : undefined;
+  const preview = !dismissedShare && shared && "card" in shared && shared.card ? buildCard(shared.card) : undefined;
   const closePreview = () => setDismissedShare(true);
   /** How things settle is a public page, so every mode opens it the same way. */
   const dispatch = (a: Action) => {
@@ -99,14 +100,14 @@ export function GameDayScreen({ view, dispatch: dispatchOut, toast, accountSlot,
           </button>
         ))}
       </nav>
-      {view.tab === "positions" && <PositionsTab v={view.positions} discover={view.discover} dispatch={dispatch} />}
+      {view.tab === "positions" && <PositionsTab v={view.positions} discover={view.discover} dispatch={dispatch} recap={positionsSlot} />}
       {view.tab === "games" && <GamesTab v={view.games} discover={view.discover} dispatch={dispatch} />}
       {view.tab === "streams" && <StreamsTab v={view.streams} dispatch={dispatch} />}
       {view.detail && <DetailPanel key={view.detail.id} d={view.detail} dispatch={dispatch} preview={shared && "id" in shared && view.detail.kind === shared.kind && view.detail.id === shared.id ? preview : undefined} />}
       {!view.detail && preview && (
         <Sheet title={preview.title} onClose={closePreview}>
           <ShareCardPreview preview={preview} label="Shared card" />
-          <p className="text-sm">This market is unavailable on the current Slate.</p>
+          {shared?.kind !== "recap" && <p className="text-sm">This market is unavailable on the current Slate.</p>}
         </Sheet>
       )}
       {(toast || followToast) && (

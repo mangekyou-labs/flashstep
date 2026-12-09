@@ -12,6 +12,7 @@ import { cardFromQuery, type CardSpec } from "./card";
 export type DeepLink =
   | { kind: "game"; id: string; result?: Result; card: CardSpec | null }
   | { kind: "market"; id: string; card: CardSpec | null }
+  | { kind: "recap"; id: string; card: Extract<CardSpec, { kind: "recap" }> }
   | { kind: "team"; slug: string }
   | { kind: "league"; name: string };
 

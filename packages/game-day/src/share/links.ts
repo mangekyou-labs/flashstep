@@ -1,14 +1,14 @@
 /** Share link shapes, the X and Telegram targets, and in-app browser detection. Pure. */
 import { type CardSpec, cardToQuery } from "./card";
 
-export type ShareKind = "game" | "market";
-const SEG: Record<ShareKind, string> = { game: "g", market: "m" };
+export type ShareKind = "game" | "market" | "recap";
+const SEG: Record<ShareKind, string> = { game: "g", market: "m", recap: "r" };
 
 /** The link a Trader shares: the page that carries the card in its Open Graph tags, then opens the detail. */
-export const shareUrl = (origin: string, kind: ShareKind, id: string, spec: CardSpec) => `${origin}/${SEG[kind]}/${encodeURIComponent(id)}?${cardToQuery(spec)}`;
+export const shareUrl = (origin: string, kind: ShareKind, id: string, spec: CardSpec) => `${origin}/${SEG[kind]}/${encodeURIComponent(id)}${kind === "recap" ? "" : `?${cardToQuery(spec)}`}`;
 
 /** The card image for a link: same shape under /og, outside the region gate. */
-export const ogImagePath = (kind: ShareKind, id: string, query: string) => `/og/${SEG[kind]}/${encodeURIComponent(id)}?${query}`;
+export const ogImagePath = (kind: ShareKind, id: string, query: string) => `/og/${SEG[kind]}/${encodeURIComponent(id)}${kind === "recap" ? "" : `?${query}`}`;
 
 export function shareTargets(url: string, text: string) {
   const u = encodeURIComponent(url);

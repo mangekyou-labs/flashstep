@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Action, DiscoverView, ExposureLineView, PositionRowView, PositionsView, Target } from "~/screen-model";
 import { FirstScreen } from "./Discover";
 import { Badge, card, ghostButton, hair, inkButton, moneyColor, num, selectedFill, sideColor } from "./kit";
@@ -66,7 +67,7 @@ const H2 = ({ children }: { children: string }) => (
   <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide">{children}</h2>
 );
 
-export function PositionsTab({ v, discover, dispatch }: { v: PositionsView; discover: DiscoverView; dispatch: Dispatch }) {
+export function PositionsTab({ v, discover, dispatch, recap }: { v: PositionsView; discover: DiscoverView; dispatch: Dispatch; recap?: ReactNode }) {
   const link = (label: string, panel: "whatif" | "details" | "liquidity") => (
     <button type="button" aria-expanded={v.panel === panel} onClick={() => dispatch({ type: "panel", panel })} className="min-h-10 text-sm underline underline-offset-2">
       {label}
@@ -89,6 +90,7 @@ export function PositionsTab({ v, discover, dispatch }: { v: PositionsView; disc
           <p className={`${card} p-4 text-sm`}>{v.emptyText}</p>
         )}
       </section>
+      {recap}
       {discover.newTrader && <FirstScreen v={discover} dispatch={dispatch} />}
       <section aria-label="Find a market">
         <div className="mb-1 flex items-center justify-between">

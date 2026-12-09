@@ -71,7 +71,9 @@
     "predict:test": "yarn workspace @flashstep/predict-client test",
     "predict:check-types": "yarn workspace @flashstep/predict-client check-types",
     "crank:test-surfpool": "yarn workspace @flashstep/crank-service test:surfpool",
-    "crank:keeper": "yarn workspace @flashstep/crank-service keeper:start"
+    "crank:keeper": "yarn workspace @flashstep/crank-service keeper:start",
+    "crank:host": "yarn workspace @flashstep/crank-service host:start",
+    "crank:heartbeat": "yarn workspace @flashstep/crank-service heartbeat:start"
   },
   "resolutions": {
     "@coinbase/cdp-sdk": "1.52.0"

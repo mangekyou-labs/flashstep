@@ -1,0 +1,80 @@
+/**
+ * One Crank host. Run the same command on two hosts with different RPC providers; they share the resolver key
+ * (Keychain, new each game day: change CRANK_SIGNER, nothing else) and the heartbeat board.
+ *   CRANK_HOST              this host's name, e.g. "a" or "b"
+ *   CRANK_HEARTBEAT_URL     the heartbeat board (see heartbeat-main.ts) and CRANK_HEARTBEAT_SECRET
+ *   CRANK_SIGNER, CRANK_PROGRAM_ID, CRANK_READ_RPC, CRANK_SEND_RPCS, CRANK_SCHEDULE   as main.ts (the Sampler runs on BOTH hosts)
+ *   KEEPER_PREDICT_RPC, KEEPER_READINGS_RPC, KEEPER_SCHEDULE   as keeper-main.ts (only the leader acts)
+ *   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   alerts (omit both to log alerts instead)
+ */
+import { readFileSync } from "node:fs";
+import { address } from "@solana/kit";
+import { AlertMonitor, telegramNotifier } from "./alerts.ts";
+import { rpcChain, rpcEndpoint, slotTicks } from "./chain.ts";
+import { Coordinator } from "./heartbeat.ts";
+import { httpHeartbeatStore } from "./heartbeat-http.ts";
+import { advanceMarket, endPinnedAt, type MarketJob } from "./keeper-jobs.ts";
+import { rpcSender } from "./keeper-send.ts";
+import { MarketKeeper } from "./keeper.ts";
+import { sponsoredFeedSource } from "./pyth.ts";
+import { Sampler } from "./sampler.ts";
+import { loadSigner } from "./signer.ts";
+
+const need = (k: string) => process.env[k] ?? (() => { throw new Error(`${k} is not set`); })();
+const log = (e: Record<string, unknown>) => console.log(JSON.stringify({ host: process.env.CRANK_HOST, ...e }));
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+const signer = await loadSigner(process.env);
+const store = httpHeartbeatStore(need("CRANK_HEARTBEAT_URL"), need("CRANK_HEARTBEAT_SECRET"));
+const coordinator = new Coordinator({ host: need("CRANK_HOST"), store, now: () => Math.floor(Date.now() / 1000) });
+const alerts = new AlertMonitor({
+  now: () => Math.floor(Date.now() / 1000),
+  notify: process.env.TELEGRAM_BOT_TOKEN
+    ? telegramNotifier({ token: process.env.TELEGRAM_BOT_TOKEN, chatId: need("TELEGRAM_CHAT_ID") })
+    : async t => log({ alert: t }),
+});
+
+// Sampler: both hosts, every lookback.
+const chain = rpcChain(need("CRANK_READ_RPC"));
+const endpoints = need("CRANK_SEND_RPCS").split(",").map(p => {
+  const [name, ...url] = p.split("=");
+  return rpcEndpoint(name, url.join("="));
+});
+if (endpoints.length < 2) throw new Error("CRANK_SEND_RPCS needs two staked RPCs");
+const programId = address(need("CRANK_PROGRAM_ID"));
+const samplerSchedule = JSON.parse(readFileSync(need("CRANK_SCHEDULE"), "utf8")) as { market: string; mint: string; pinnedAt: number }[];
+for (const l of samplerSchedule) {
+  const sampler = new Sampler({
+    programId, signer: signer as never, chain, endpoints, pyth: sponsoredFeedSource(chain),
+    slots: s => slotTicks(chain, s),
+    feeCapLamports: Number(process.env.CRANK_FEE_CAP_LAMPORTS ?? 2_000_000),
+    log: e => alerts.onSamplerEvent(l.market, e),
+  });
+  sampler.runLookback({ market: address(l.market), mint: address(l.mint), pinnedAt: l.pinnedAt }).catch(e => log({ sampler: "failed", market: l.market, error: String(e) }));
+}
+
+// Market keeper: only the leader acts.
+const predict = rpcChain(need("KEEPER_PREDICT_RPC"));
+const keeper = new MarketKeeper({
+  resolver: signer as never,
+  readingsProgram: programId,
+  chain: predict,
+  readingsChain: rpcChain(need("KEEPER_READINGS_RPC")),
+  send: rpcSender(need("KEEPER_PREDICT_RPC"), signer as never),
+  canOpenMarkets: () => coordinator.canOpenMarkets(),
+  log,
+});
+const jobs = (JSON.parse(readFileSync(need("KEEPER_SCHEDULE"), "utf8")) as { marketId: string; coin: string; startPinnedAt: number; windowMin: number }[])
+  .map((s): MarketJob => ({ ...s, marketId: BigInt(s.marketId) }));
+for (const j of jobs) alerts.expectResolve(String(j.marketId), endPinnedAt(j));
+
+for (;;) {
+  try {
+    const role = await coordinator.tick();
+    for (const j of jobs) await advanceMarket(keeper, role, j).catch(e => log({ keeper: "failed", market: String(j.marketId), error: String(e) }));
+    await alerts.check(await store.read());
+  } catch (e) {
+    log({ tick: "failed", error: String(e) }); // the board being unreachable shows to Traders as a stale heartbeat
+  }
+  await sleep(3000);
+}

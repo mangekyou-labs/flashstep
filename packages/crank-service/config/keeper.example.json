@@ -1,1 +1,4 @@
-[{ "marketId": "1", "coin": "$BONK", "startPinnedAt": 1800000000, "windowMin": 5 }]
+[
+  { "marketId": "1", "coin": "$BONK", "startPinnedAt": 1800000000, "windowMin": 5 },
+  { "kind": "above", "coin": "$BONK", "lowId": "70", "highId": "71", "openingPinnedAt": 1800000000, "durationSecs": 3600, "menuBps": 8000, "quoteLamports": "1000000000000", "priceHistory": [[1799996400, 0.00001], [1800000000, 0.0000102]] }
+]

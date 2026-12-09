@@ -10,7 +10,9 @@
     "test:fork": "vitest run --config vitest.fork.config.ts",
     "check-types": "tsc --noEmit",
     "test:surfpool": "vitest run --config vitest.surfpool.config.ts",
-    "keeper:start": "node src/keeper-main.ts"
+    "keeper:start": "node src/keeper-main.ts",
+    "host:start": "node src/host-main.ts",
+    "heartbeat:start": "node src/heartbeat-main.ts"
   },
   "dependencies": {
     "@flashstep/predict-client": "workspace:*",

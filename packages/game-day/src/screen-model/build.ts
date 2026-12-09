@@ -17,6 +17,7 @@ import {
   previewStream,
   sideCents,
   streamPosValue,
+  crankStale,
   streamStates,
   totals,
 } from "./derive";
@@ -82,6 +83,7 @@ function gameChip(g: GameState): Chip {
 }
 
 function marketChip(m: MarketState): Chip {
+  if (m.openingPaused) return { label: "Opening paused", tone: "warn" };
   if (m.status === "opens") return { label: `Opens in ${untilLabel(m.opensIn)}`, tone: "ink" };
   if (m.status === "trading")
     return { label: `Closes in ${untilLabel(m.closesIn)}`, tone: m.closesIn < 60 ? "warn" : "live" };
@@ -521,6 +523,9 @@ function buildStreams(ui: UiState, streams: StreamState[]): StreamsView {
             sel.src.holdPct !== undefined
               ? `Streamer holds ${sel.src.holdPct}% of supply. Above-cap markets open as a pair, never one side.`
               : null,
+          unavailable: (sel.src.notOffered ?? []).map(
+            n => `${n.template === "mcap" ? "Above a market cap" : "Up or down"}: ${n.reason === "liquidity" ? "Not enough liquidity" : "not available for this coin"}`,
+          ),
           platform: sel.src.platform,
           viewers: `${sel.src.viewers.toLocaleString("en-US")} watching`,
           markets: sel.markets.map(marketCard),
@@ -779,6 +784,10 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     liquidity: m.src.liquidity
       ? `Your liquidity: ${usd(m.src.liquidity.deposit)} seeded, ${m.src.liquidity.sharePct}% of this market's pool. Returned when the market settles. Not part of Exposure.`
       : null,
+    liquidityCap:
+      m.src.liquidityCapUsd !== undefined
+        ? `Liquidity cap ${usd(m.src.liquidityCapUsd)}, advisory in the demo: nothing enforces it until the vault opens markets.`
+        : null,
     stream: {
       byline: `${s.src.streamer} · ${s.src.platform} · ${s.src.viewers.toLocaleString("en-US")} watching`,
       holdNote:
@@ -810,7 +819,8 @@ function buildBanners(snap: Snapshot, ui: UiState, games: GameState[], streams: 
   if (watched.some(g => g.stale)) banners.push("Game prices delayed.");
   if (watched.some(g => g.scoreStale)) banners.push("Scores delayed.");
   const late = streams.flatMap(s => s.markets).filter(m => m.late).length;
-  if (late > 0) banners.push(`Crank delayed. ${late} market${late > 1 ? "s" : ""} waiting for a result.`);
+  if (crankStale(snap)) banners.push("Crank delayed. No new markets are opening; open markets keep trading.");
+  else if (late > 0) banners.push(`Crank delayed. ${late} market${late > 1 ? "s" : ""} waiting for a result.`);
   return banners;
 }
 

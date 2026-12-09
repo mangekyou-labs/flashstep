@@ -176,3 +176,74 @@ function marketAccount(authority: Address, endTs: number, lZero: bigint, resolve
   b[312] = resolved ? 1 : 0;
   return b;
 }
+
+describe("Market keeper: two hosts, one resolver key", () => {
+  it("a duplicate resolve (the other host got there first) fails harmlessly: no throw, the market is read as resolved", async () => {
+    const w = await world();
+    const market = await marketPda(9n);
+    const start = T0 + 400;
+    const end = T0 + 730;
+    w.accounts.set(market, marketAccount(w.resolver.address, T0 + 700, 1n));
+    for (const [p, median] of [[start, 1_000n], [end, 1_400n]] as const) {
+      const a = await readingAddresses(READINGS, { market, pinnedAt: p });
+      w.accounts.set(a.reading, encodeReading({ market, mint: MINT, pinnedAt: p, opener: w.resolver.address, median }));
+    }
+    w.setNow(T0 + 735);
+    const logs: Record<string, unknown>[] = [];
+    // The send fails as Predict would for a second resolve, and by then the market reads as resolved.
+    const keeper = new MarketKeeper({
+      resolver: w.resolver,
+      readingsProgram: READINGS,
+      chain: { getAccountData: async a => w.accounts.get(a) ?? null, getClockUnix: async () => T0 + 735 },
+      send: async () => {
+        w.accounts.set(market, marketAccount(w.resolver.address, T0 + 700, 1n, true));
+        throw new Error("custom program error: MarketAlreadyResolved");
+      },
+      log: e => logs.push(e),
+    });
+    const r = await keeper.resolve({ market, startPinnedAt: start, endPinnedAt: end });
+    expect(r.outcome).toBe("yes");
+    expect(logs.map(l => l.event)).toContain("duplicate-resolve");
+  });
+
+  it("a resolve that fails for another reason still throws", async () => {
+    const w = await world();
+    const market = await marketPda(9n);
+    w.accounts.set(market, marketAccount(w.resolver.address, T0 + 700, 1n));
+    for (const [p, median] of [[T0 + 400, 1n], [T0 + 730, 2n]] as const) {
+      const a = await readingAddresses(READINGS, { market, pinnedAt: p });
+      w.accounts.set(a.reading, encodeReading({ market, mint: MINT, pinnedAt: p, opener: w.resolver.address, median }));
+    }
+    const keeper = new MarketKeeper({
+      resolver: w.resolver, readingsProgram: READINGS,
+      chain: { getAccountData: async a => w.accounts.get(a) ?? null, getClockUnix: async () => T0 + 735 },
+      send: async () => { throw new Error("rpc down"); }, log: () => {},
+    });
+    await expect(keeper.resolve({ market, startPinnedAt: T0 + 400, endPinnedAt: T0 + 730 })).rejects.toThrow(/rpc down/);
+  });
+
+  it("no new market opens while the Crank heartbeat is stale", async () => {
+    const resolver = await generateKeyPairSigner();
+    const sent: unknown[] = [];
+    let open = false;
+    const keeper = new MarketKeeper({
+      resolver, readingsProgram: READINGS,
+      chain: { getAccountData: async () => null, getClockUnix: async () => T0 },
+      canOpenMarkets: async () => open,
+      send: async i => void sent.push(i), log: () => {},
+    });
+    await expect(keeper.createUpOrDown({ marketId: 1n, coin: "$X", startPinnedAt: T0 + 400, windowMin: 5 })).rejects.toThrow(/Crank delayed/);
+    expect(sent).toHaveLength(0);
+    open = true;
+    await keeper.createUpOrDown({ marketId: 1n, coin: "$X", startPinnedAt: T0 + 400, windowMin: 5 });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("rotating the resolver key is configuration: a market made under yesterday's key is not resolvable by today's", async () => {
+    const w = await world(); // today's key
+    const market = await marketPda(9n);
+    w.accounts.set(market, marketAccount((await generateKeyPairSigner()).address, T0 + 700, 1n));
+    w.setNow(T0 + 735);
+    await expect(w.keeper.resolve({ market, startPinnedAt: T0 + 400, endPinnedAt: T0 + 730 })).rejects.toThrow(/authority/);
+  });
+});

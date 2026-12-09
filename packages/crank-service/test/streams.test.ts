@@ -1,6 +1,6 @@
 import { generateKeyPair, getAddressFromPublicKey, signBytes } from "@solana/kit";
 import { describe, expect, it } from "vitest";
-import { buildOpenMessage, type OpenChoice, type OpenerResult, type StreamDeskConfig, StreamDesk } from "../src/streams.ts";
+import { buildOpenMessage, buildRegisterMessage, type OpenChoice, type OpenerResult, type StreamDeskConfig, StreamDesk } from "../src/streams.ts";
 
 const NOW = 1_800_000_000;
 const MINT = "BonkerMint1111111111111111111111111111111111";
@@ -248,5 +248,37 @@ describe("after a Stream ends", () => {
     expect(e.desk.openMarkets(s.id)).toHaveLength(1);
     e.clock.now += 500;
     expect(e.desk.openMarkets(s.id)).toHaveLength(0);
+  });
+});
+
+describe("registering with a signed message", () => {
+  const url = "https://www.twitch.tv/devcook";
+  const reg = async (e: Awaited<ReturnType<typeof setup>>, o: { nonce?: string; wallet?: Awaited<ReturnType<typeof wallet>>; tamper?: boolean } = {}) => {
+    const signer = o.wallet ?? e.w;
+    const message = buildRegisterMessage({ platformUrl: url, mint: MINT, coin: "$BONKER", nonce: o.nonce ?? `r${++seq}`, issuedAt: e.clock.now });
+    return e.desk.registerSigned({ wallet: signer.address, message: o.tamper ? message.replace("devcook", "other") : message, signature: await signer.sign(message) });
+  };
+
+  it("registers a Stream for the signing wallet and hands back its one-time code", async () => {
+    const e = await setup();
+    const r = await reg(e);
+    expect(r).toMatchObject({ registered: true, stream: { platform: "twitch", mint: MINT, streamer: e.w.address, coin: "$BONKER", verified: false } });
+  });
+
+  it("refuses a bad signature, a stranger, a replay and a stale message", async () => {
+    const e = await setup();
+    expect(await reg(e, { tamper: true })).toMatchObject({ registered: false, reason: "bad-signature" });
+    expect(await reg(e, { wallet: await wallet() })).toMatchObject({ registered: false, reason: "not-allowlisted" });
+    await reg(e, { nonce: "same" });
+    expect(await reg(e, { nonce: "same" })).toMatchObject({ registered: false, reason: "replayed" });
+    e.clock.now += 3600;
+    const message = buildRegisterMessage({ platformUrl: url, mint: MINT, coin: "$B", nonce: "late", issuedAt: NOW });
+    expect(await e.desk.registerSigned({ wallet: e.w.address, message, signature: await e.w.sign(message) })).toMatchObject({ registered: false, reason: "stale" });
+  });
+
+  it("refuses a URL that is not one of the four platforms", async () => {
+    const e = await setup();
+    const message = buildRegisterMessage({ platformUrl: "https://evil.example/x", mint: MINT, coin: "$B", nonce: "u1", issuedAt: NOW });
+    expect(await e.desk.registerSigned({ wallet: e.w.address, message, signature: await e.w.sign(message) })).toMatchObject({ registered: false, reason: "bad-request" });
   });
 });

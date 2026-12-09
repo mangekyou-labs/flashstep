@@ -5,6 +5,7 @@
  *   CRANK_HEARTBEAT_URL     the heartbeat board (see heartbeat-main.ts) and CRANK_HEARTBEAT_SECRET
  *   CRANK_SIGNER, CRANK_PROGRAM_ID, CRANK_READ_RPC, CRANK_SEND_RPCS, CRANK_SCHEDULE   as main.ts (the Sampler runs on BOTH hosts)
  *   KEEPER_PREDICT_RPC, KEEPER_READINGS_RPC, KEEPER_SCHEDULE   as keeper-main.ts (only the leader acts)
+ *   STREAMER_JOBS   (optional) the jobs file the Streamer console writes (streamer-main.ts); polled every pass. PAIR_DIR (default ./pairs) holds pair state, share it like TOPUP_DIR.
  *   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   alerts (omit both to log alerts instead)
  */
 import { readFileSync } from "node:fs";
@@ -13,7 +14,9 @@ import { AlertMonitor, telegramNotifier } from "./alerts.ts";
 import { rpcChain, rpcEndpoint, slotTicks } from "./chain.ts";
 import { Coordinator } from "./heartbeat.ts";
 import { httpHeartbeatStore } from "./heartbeat-http.ts";
+import { readJobs } from "./jobs-file.ts";
 import { advanceMarket, endPinnedAt, type MarketJob } from "./keeper-jobs.ts";
+import { advancePair, filePairStore, type PairJob } from "./streamer-jobs.ts";
 import { rpcSender } from "./keeper-send.ts";
 import { MarketKeeper } from "./keeper.ts";
 import { fileTopUpStore, rpcYesHolders } from "./topup.ts";
@@ -44,7 +47,7 @@ const endpoints = need("CRANK_SEND_RPCS").split(",").map(p => {
 if (endpoints.length < 2) throw new Error("CRANK_SEND_RPCS needs two staked RPCs");
 const programId = address(need("CRANK_PROGRAM_ID"));
 const samplerSchedule = JSON.parse(readFileSync(need("CRANK_SCHEDULE"), "utf8")) as { market: string; mint: string; pinnedAt: number }[];
-for (const l of samplerSchedule) {
+const startLookback = (l: { market: string; mint: string; pinnedAt: number }) => {
   const sampler = new Sampler({
     programId, signer: signer as never, chain, endpoints, pyth: sponsoredFeedSource(chain),
     slots: s => slotTicks(chain, s),
@@ -52,7 +55,8 @@ for (const l of samplerSchedule) {
     log: e => alerts.onSamplerEvent(l.market, e),
   });
   sampler.runLookback({ market: address(l.market), mint: address(l.mint), pinnedAt: l.pinnedAt }).catch(e => log({ sampler: "failed", market: l.market, error: String(e) }));
-}
+};
+for (const l of samplerSchedule) startLookback(l);
 
 // Market keeper: only the leader acts.
 const predict = rpcChain(need("KEEPER_PREDICT_RPC"));
@@ -70,9 +74,41 @@ const jobs = (JSON.parse(readFileSync(need("KEEPER_SCHEDULE"), "utf8")) as { mar
   .map((s): MarketJob => ({ ...s, marketId: BigInt(s.marketId) }));
 for (const j of jobs) alerts.expectResolve(String(j.marketId), endPinnedAt(j));
 
+// Jobs the Streamer console accepted: both hosts start their Sampler lookbacks, the leader advances the markets.
+const pairStore = filePairStore(process.env.PAIR_DIR ?? "./pairs");
+const pairs: PairJob[] = [];
+const seen = new Set<string>();
+const pollStreamerJobs = async () => {
+  if (!process.env.STREAMER_JOBS) return;
+  for (const p of await readJobs(process.env.STREAMER_JOBS)) {
+    const key = p.lookbacks.map(l => `${l.market}:${l.pinnedAt}`).join("|");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const l of p.lookbacks) startLookback(l);
+    if (p.job.kind === "updown") {
+      const j: MarketJob = { marketId: BigInt(p.job.marketId), coin: p.job.coin, startPinnedAt: p.job.startPinnedAt, windowMin: p.job.windowMin };
+      jobs.push(j);
+      alerts.expectResolve(String(j.marketId), endPinnedAt(j));
+    } else {
+      pairs.push(p.job);
+      alerts.expectResolve(p.job.lowId, p.endPinnedAt);
+    }
+  }
+};
+
 for (;;) {
   try {
     const role = await coordinator.tick();
+    await pollStreamerJobs();
+    for (const j of pairs) {
+      await advancePair(keeper, role, j, {
+        now: () => Math.floor(Date.now() / 1000),
+        store: pairStore,
+        // No feed for these yet (ticket 07 note): a deployment supplies them. Until then a pair is refused rather than guessed.
+        inputs: async () => { throw new Error("pair inputs (Q, price history, coin facts) have no feed yet"); },
+        onNotOffered: m => log({ pair: "not-offered", streamId: j.streamId, message: m }),
+      }).catch(e => log({ keeper: "failed", pair: j.lowId, error: String(e) }));
+    }
     for (const j of jobs) await advanceMarket(keeper, role, j).catch(e => log({ keeper: "failed", market: String(j.marketId), error: String(e) }));
     await alerts.check(await store.read());
   } catch (e) {

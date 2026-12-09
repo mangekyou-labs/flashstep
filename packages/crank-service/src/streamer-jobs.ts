@@ -96,6 +96,15 @@ export async function advancePair(
   let saved = await deps.store.load(job.lowId);
   if (!saved) {
     if (deps.now() < job.openingPinnedAt) return;
+    let inputs: PairInputs;
+    try {
+      inputs = await deps.inputs(job);
+    } catch {
+      const message = "No market data for this coin, so the pair is not offered";
+      await deps.store.save(job.lowId, { offered: false, message });
+      deps.onNotOffered(message);
+      return;
+    }
     let r: OpenPairResult;
     try {
       r = await keeper.openAbovePair({
@@ -104,7 +113,7 @@ export async function advancePair(
         openingPinnedAt: job.openingPinnedAt,
         durationSecs: job.durationSecs,
         menuBps: job.menuBps,
-        ...(await deps.inputs(job)),
+        ...inputs,
       });
     } catch (e) {
       if (/not finalized|no Reading/.test(String(e))) return; // the Sampler is still finalizing: the next pass tries again

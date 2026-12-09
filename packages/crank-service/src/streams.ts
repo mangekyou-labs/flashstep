@@ -99,6 +99,20 @@ export function parseOpenMessage(text: string): { streamId: string; choice: Open
   return { streamId, choice: choice as OpenChoice, nonce, issuedAt: Number(issued) };
 }
 
+export const buildRegisterMessage = (f: { platformUrl: string; mint: string; coin: string; nonce: string; issuedAt: number }): string =>
+  [HEADER, "Register a Stream", `URL: ${f.platformUrl}`, `Coin: ${f.mint}`, `Ticker: ${f.coin}`, `Nonce: ${f.nonce}`, `Issued At: ${f.issuedAt}`].join("\n");
+
+export function parseRegisterMessage(text: string): { platformUrl: string; mint: string; coin: string; nonce: string; issuedAt: number } | null {
+  const lines = text.split("\n");
+  if (lines.length !== 7 || lines[0] !== HEADER || lines[1] !== "Register a Stream") return null;
+  const get = (i: number, key: string) => (lines[i].startsWith(`${key}: `) ? lines[i].slice(key.length + 2) : null);
+  const [platformUrl, mint, coin, nonce, issued] = [get(2, "URL"), get(3, "Coin"), get(4, "Ticker"), get(5, "Nonce"), get(6, "Issued At")];
+  if (platformUrl === null || mint === null || coin === null || nonce === null || issued === null) return null;
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint) || !/^\$?[\w]{1,16}$/.test(coin)) return null;
+  if (!/^[\w-]{1,64}$/.test(nonce) || !/^\d{1,12}$/.test(issued)) return null;
+  return { platformUrl, mint, coin, nonce, issuedAt: Number(issued) };
+}
+
 export function platformOf(url: string): Platform {
   let host: string;
   try {
@@ -164,6 +178,25 @@ export class StreamDesk {
     };
     this.#streams.set(stream.id, stream);
     return { ...stream };
+  }
+
+  /** Console registration: the Streamer's wallet signs the URL and coin, so nobody registers a Stream in another's name. */
+  async registerSigned(r: { wallet: string; message: string; signature: string }): Promise<{ registered: true; stream: StreamRecord } | { registered: false; reason: RequestRefusal; message: string }> {
+    const no = (reason: Exclude<RequestRefusal, "not-offered" | "crank-error">) => ({ registered: false as const, reason, message: MESSAGES[reason] });
+    const req = parseRegisterMessage(r.message);
+    if (!req) return no("bad-request");
+    try {
+      platformOf(req.platformUrl);
+    } catch {
+      return no("bad-request");
+    }
+    if (!(await walletSigned(r.wallet, r.message, r.signature))) return no("bad-signature");
+    if (!this.#c.allowlist.has(r.wallet)) return no("not-allowlisted");
+    if (Math.abs(this.#c.now() - req.issuedAt) > (this.#c.freshSecs ?? 120)) return no("stale");
+    const key = `${r.wallet}:${req.nonce}`;
+    if (this.#seen.has(key)) return no("replayed");
+    this.#seen.add(key);
+    return { registered: true, stream: await this.register({ platformUrl: req.platformUrl, mint: req.mint, streamer: r.wallet, coin: req.coin }) };
   }
 
   /** Pump.fun creator match first (when it is a Pump.fun Stream and the API answers), the code otherwise. */

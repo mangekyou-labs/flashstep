@@ -86,6 +86,21 @@ describe("advancing a mirrored pair", () => {
     expect(t.refused).toEqual(["Not enough liquidity"]);
   });
 
+  it("treats missing market data as 'not offered' and frees the slot, rather than failing every pass", async () => {
+    const t = setup();
+    t.clock.now = T0 + 200;
+    const pass = () =>
+      advancePair({ openAbovePair: async () => { throw new Error("must not be called"); }, resolveAboveCap: async () => ({}) as never, marketState: async () => "open" }, "leader", job, {
+        now: () => t.clock.now,
+        store: t.store,
+        inputs: async () => { throw new Error("no feed"); },
+        onNotOffered: m => void t.refused.push(m),
+      });
+    await pass();
+    await pass();
+    expect(t.refused).toEqual(["No market data for this coin, so the pair is not offered"]);
+  });
+
   it("resolves each side from its own threshold after the end Reading, and only once", async () => {
     const t = setup();
     t.clock.now = T0 + 200;

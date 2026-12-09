@@ -6,7 +6,7 @@
  */
 import { claimFaucet } from "@flashstep/predict-client";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FAUCET_FAILED, getDemoUsdc } from "~/auth/faucet";
 import { type Sheet, routeIntent } from "~/auth/sheets";
 import { fetchSolUsd, getUsdcPlan, runSwap, type SwapPlan, topUpPlan } from "~/auth/swap";
@@ -144,12 +144,21 @@ function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; re
     if (sheet === "deposit" && wallet && env.accountUrl) void fetchSolUsd({ base: env.accountUrl, taker: wallet }).then(setSolUsd);
   }, [sheet, wallet]);
 
+  const positionRequest = useRef<{ wallet: string; url: string; revision: number } | null>(null);
   const refreshPositions = useCallback(async () => {
-    if (!wallet) return;
-    const r = await fetchGamePositions(url, wallet);
-    if (r) setRawPositions({ wallet, positions: r as JupPosition[] }); // on a failed read keep what we had
+    const scope = positionRequest.current;
+    if (!scope || scope.wallet !== wallet || scope.url !== url) return;
+    const revision = ++scope.revision;
+    const r = await fetchGamePositions(url, scope.wallet);
+    if (r && positionRequest.current === scope && scope.revision === revision) {
+      setRawPositions({ wallet: scope.wallet, positions: r as JupPosition[] });
+    }
   }, [url, wallet]);
-  useEffect(() => void refreshPositions(), [refreshPositions]);
+  useEffect(() => {
+    positionRequest.current = wallet ? { wallet, url, revision: 0 } : null;
+    void refreshPositions();
+    return () => { positionRequest.current = null; };
+  }, [url, wallet, refreshPositions]);
   const mapped = useMemo(() => positionsFromJupiter(
     withLivePositions(rawPositions?.wallet === wallet ? rawPositions?.positions ?? [] : [], chain.positions, chain.positionSnapshotSlot),
     (slate?.payload.games ?? []) as never,

@@ -33,12 +33,12 @@ export function withLivePositions(metadata: JupPosition[], accounts: Record<stri
     }
   });
   const byPubkey = new Map(metadata.map(position => [position.pubkey, position]));
-  const byHash = new Map(metadata.filter(position => position.marketIdHash).map(position => [position.marketIdHash, position]));
+  const byHash = new Map(metadata.filter(position => position.marketIdHash).map(position => [`${position.marketIdHash}:${position.isYes}`, position]));
   const results: JupPosition[] = snapshotSlot === undefined
     ? metadata.filter(position => !accounts[position.pubkey])
     : [];
   for (const position of decoded) {
-    const match = byPubkey.get(position.pubkey) ?? byHash.get(position.marketIdHash);
+    const match = byPubkey.get(position.pubkey) ?? byHash.get(`${position.marketIdHash}:${position.isYes}`);
     if (match) results.push({ ...match, ...position });
   }
   return results;

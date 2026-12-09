@@ -52,7 +52,7 @@ const positionData = (owner: Uint8Array) => {
 };
 
 async function connect(port: number, n: number): Promise<Watcher[]> {
-  const agent = new Agent({ keepAisLive: true, maxSockets: Infinity });
+  const agent = new Agent({ keepAlive: true, maxSockets: Infinity });
   const ws: Watcher[] = [];
   for (let start = 0; start < n; start += 100) await Promise.all(
     Array.from({ length: Math.min(100, n - start) }, (_, index) => {

@@ -15,6 +15,7 @@ export function SignInSheet(p: {
   onClose: () => void;
   privy: PrivyApi | null;
   wallets: StdWallet[];
+  inAppBrowser?: boolean;
   /** After Privy login: exchanges its access token for our session. */
   onPrivyLoggedIn: () => Promise<void>;
   onWallet: (w: StdWallet) => Promise<void>;
@@ -85,7 +86,7 @@ export function SignInSheet(p: {
       )}
       <section aria-label="Wallet" className="space-y-2">
         <h3 className="text-sm font-semibold">Use a wallet</h3>
-        {p.wallets.length === 0 && <p className="text-sm">No Solana wallet found in this browser.</p>}
+        {p.wallets.length === 0 && <p className="text-sm">{p.inAppBrowser && p.privy ? "Continue with email to sign in from this browser." : "No Solana wallet found in this browser."}</p>}
         {p.wallets.map(w => (
           <button key={w.name} type="button" className={`${ghostButton} w-full justify-start gap-2`} disabled={busy} onClick={() => void run(() => p.onWallet(w))}>
             {/* eslint-disable-next-line @next/next/no-img-element */}

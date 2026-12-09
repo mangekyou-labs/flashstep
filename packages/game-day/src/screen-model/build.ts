@@ -21,6 +21,7 @@ import {
   streamStates,
   totals,
 } from "./derive";
+import { gameShareOptions, streamShareOptions } from "~/share/options";
 import { clockLabel, cents, shortKey, signedMoney, untilLabel, usd } from "./format";
 import {
   followedKey,
@@ -698,6 +699,7 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
   return {
     kind: "game",
     id: g.id,
+    share: gameShareOptions(g, result),
     title: `${g.src.home} v ${g.src.away}`,
     league: g.src.league,
     chip: gameChip(g),
@@ -755,6 +757,13 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
       const on = followedKey(snap.follows, g.src, side) !== null;
       return { name: followKeyFor(g.src, side), label: on ? `Following ${name}` : `Follow ${name}`, followed: on };
     }),
+    more: settled
+      ? games
+          .filter(x => x.id !== g.id && x.status === "live")
+          .sort((a, b) => b.src.volume - a.src.volume)
+          .slice(0, 3)
+          .map(x => ({ id: x.id, title: `${x.src.home} v ${x.src.away}`, score: `${x.src.score[0]}–${x.src.score[1]}` }))
+      : [],
   };
 }
 
@@ -823,6 +832,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
   const settled = marketSettled(m);
   const side: Side = d.side ?? pos?.side ?? "YES";
   const trading = m.status === "trading";
+  const title = `${s.src.coin} · ${m.src.title}`;
   const matching = pos?.side === side ? streamPosValue(m) : 0;
   const v = pos ? streamPosValue(m) : 0;
   let note: string | null = null;
@@ -838,7 +848,8 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
   return {
     kind: "market",
     id: m.id,
-    title: `${s.src.coin} · ${m.src.title}`,
+    title,
+    share: streamShareOptions(title, m.src),
     badges: ["Demo", `${m.src.windowMin} min window`, ...(trading ? [`Closes in ${untilLabel(m.closesIn)}`] : [])],
     chance: m.status === "opens" ? "50¢" : settled ? (m.status === "split" ? "Split" : m.status.toUpperCase()) : cents(m.src.chance),
     chanceLabel: settled ? "" : "chance YES",
@@ -883,6 +894,12 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
       ? `Your liquidity: ${usd(m.src.liquidity.deposit)} seeded, ${m.src.liquidity.sharePct}% of this market's pool. Returned when the market settles. Not part of Exposure.`
       : null,
     report: buildReport(m, ui),
+    more: settled
+      ? streams.flatMap(stream => stream.markets
+        .filter(candidate => candidate.id !== m.id && candidate.status === "trading")
+        .map(candidate => ({ id: candidate.id, title: `${stream.src.coin} · ${candidate.src.title}`, price: cents(candidate.src.chance) })))
+        .slice(0, 3)
+      : [],
     liquidityCap:
       m.src.liquidityCapUsd !== undefined
         ? `Liquidity cap ${usd(m.src.liquidityCapUsd)}, advisory in the demo: nothing enforces it until the vault opens markets.`

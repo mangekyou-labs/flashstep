@@ -2,6 +2,7 @@
  * The view: what the screen shows, already decided and already formatted. Components render
  * these and send back actions; they hold no logic of their own.
  */
+import type { ShareOption } from "~/share/options";
 import type { Money, Tone } from "./format";
 import type { GameStatus, MarketStatus, Result, Side } from "./types";
 import type { Action } from "./ui";
@@ -177,6 +178,7 @@ export type DetailView =
       kind: "game";
       id: string;
       title: string;
+      share: ShareOption[];
       league: string;
       chip: Chip;
       score: { home: string; mid: string; away: string };
@@ -189,11 +191,14 @@ export type DetailView =
       ticket: TicketView | null;
       settled: { text: string; claim: string | null; note: string | null } | null;
       follows: { name: string; label: string; followed: boolean }[];
+      /** Live Games to look at next, only on a settled Game (a shared link to a finished market). */
+      more: { id: string; title: string; score: string }[];
     }
   | {
       kind: "market";
       id: string;
       title: string;
+      share: ShareOption[];
       badges: string[];
       chance: string;
       chanceLabel: string;
@@ -212,6 +217,7 @@ export type DetailView =
       liquidityCap: string | null;
       /** Null until the market has a result. */
       report: ReportView | null;
+      more: { id: string; title: string; price: string }[];
       stream: { byline: string; holdNote: string | null; platform: string };
     };
 

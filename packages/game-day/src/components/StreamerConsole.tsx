@@ -9,6 +9,7 @@ import { getWallets } from "@wallet-standard/app";
 import { useEffect, useMemo, useState } from "react";
 import { listSolanaWallets, type StdWallet } from "~/auth/wallet-signin";
 import { type ConsoleStream, createConsoleClient, type MessageSigner, type OpenChoice } from "~/streams/console-client";
+import { openNow } from "~/streams/open-now";
 import { Badge, card, fieldClass, ghostButton, hair, inkButton } from "./kit";
 
 const MENU: { choice: OpenChoice; label: string; note: string }[] = [
@@ -18,10 +19,19 @@ const MENU: { choice: OpenChoice; label: string; note: string }[] = [
   { choice: "pair-50", label: "Market cap pair, -50% and 2x", note: "Two markets open together, one each side of today's market cap." },
 ];
 
-export function StreamerConsole({ crankUrl }: { crankUrl?: string }) {
+/** Set when the Streamer signs their own openings on the fork (ticket 23); absent, the Crank opens the market (Predict path). */
+export type ForkSettings = { collateralMint: string; readingsProgram: string; rpcUrl: string };
+
+async function latestBlockhash(rpcUrl: string) {
+  const r = await fetch(rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestBlockhash", params: [{ commitment: "confirmed" }] }) });
+  const v = ((await r.json()) as { result: { value: { blockhash: string; lastValidBlockHeight: number } } }).result.value;
+  return { blockhash: v.blockhash, lastValidBlockHeight: BigInt(v.lastValidBlockHeight) };
+}
+
+export function StreamerConsole({ crankUrl, fork }: { crankUrl?: string; fork?: ForkSettings }) {
   const client = useMemo(() => (crankUrl ? createConsoleClient(crankUrl) : null), [crankUrl]);
   const [wallets, setWallets] = useState<StdWallet[]>([]);
-  const [signer, setSigner] = useState<MessageSigner | null>(null);
+  const [signer, setSigner] = useState<(MessageSigner & { signTransaction?: (tx: Uint8Array) => Promise<Uint8Array> }) | null>(null);
   const [streams, setStreams] = useState<ConsoleStream[]>([]);
   const [form, setForm] = useState({ platformUrl: "", mint: "", coin: "" });
   const [codes, setCodes] = useState<Record<string, string>>({});
@@ -66,6 +76,9 @@ export function StreamerConsole({ crankUrl }: { crankUrl?: string }) {
       setSigner({
         address: account.address,
         signMessage: async m => (await w.features["solana:signMessage"].signMessage({ account, message: m }))[0].signature as Uint8Array,
+        signTransaction: w.features["solana:signTransaction"]
+          ? async tx => (await w.features["solana:signTransaction"].signTransaction({ account, transaction: tx, chain: "solana:devnet" }))[0].signedTransaction as Uint8Array
+          : undefined,
       });
       return null;
     });
@@ -150,7 +163,7 @@ export function StreamerConsole({ crankUrl }: { crankUrl?: string }) {
                         className={`gl-press min-h-12 rounded-[6px] border px-3 text-left text-sm ${hair} disabled:opacity-50`}
                         onClick={() => void run(async () => {
                           const r = await client.open(signer, s.id, m.choice);
-                          return r.opened ? "Requested. The market opens in about two minutes." : r.message;
+                          return r.opened ? (fork ? "Requested. In about two minutes press Open now." : "Requested. The market opens in about two minutes.") : r.message;
                         })}
                       >
                         <b>{m.label}</b>

@@ -14,7 +14,12 @@ export type MessageSigner = { address: string; signMessage(message: Uint8Array):
 export type ConsoleStream = { id: string; platform: string; platformUrl: string; mint: string; coin?: string; streamer: string; verified: boolean; ended: boolean; code?: string; openMarkets?: { choice: OpenChoice; endPinnedAt: number }[] };
 export type RegisterResult = { registered: true; stream: ConsoleStream & { code: string } } | { registered: false; reason: string; message: string };
 export type VerifyResult = { verified: true; via: "code" | "pumpfun-creator" } | { verified: false; reason: string };
-export type OpenResult = { opened: true; choice: OpenChoice; endPinnedAt: number } | { opened: false; reason: string; message: string };
+export type ForkLegView = { marketId: string; menu: "UpDown5" | "UpDown15" | "Pair20Low" | "Pair20High" | "Pair50Low" | "Pair50High"; readingId: string };
+export type ForkPlanView = { streamId: string; mint: string; startPinnedAt: number; endPinnedAt: number; legs: ForkLegView[] };
+export type LegTermsView = { marketId: string; thresholdLamports: string; initialPriceBps: number };
+export type PlansResult = { plans: { plan: ForkPlanView; terms: LegTermsView[] | null; reason?: string }[]; feePayer: string; lookupTable: { address: string; addresses: string[] } | null };
+export type SubmitResult = { signature: string } | { error: string };
+export type OpenResult = { opened: true; choice: OpenChoice; endPinnedAt: number; plan?: ForkPlanView } | { opened: false; reason: string; message: string };
 
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const randomNonce = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, "0")).join("");
@@ -38,6 +43,10 @@ export function createConsoleClient(base: string, o: { fetchFn?: typeof fetch; n
       call<RegisterResult>("POST", "/streams", await signed(s, buildRegisterMessage({ ...a, nonce: nonce(), issuedAt: now() }))),
     verify: (streamId: string) => call<VerifyResult>("POST", `/streams/${encodeURIComponent(streamId)}/verify`, {}),
     open: async (s: MessageSigner, streamId: string, choice: OpenChoice) => call<OpenResult>("POST", "/open", await signed(s, buildOpenMessage({ streamId, choice, nonce: nonce(), issuedAt: now() }))),
+    /** Fork path: the plans the Crank made for this Stream, with each pair's terms and Kora's fee payer. */
+    plans: (streamId: string) => call<PlansResult>("GET", `/plan/${encodeURIComponent(streamId)}`),
+    /** Fork path: hand the Streamer-signed transaction to the Crank, which vets it and has Kora pay and send it. */
+    submitOpening: (wallet: string, transaction: string) => call<SubmitResult>("POST", "/kora/submit", { wallet, transaction }),
     streams: () => call<{ streams: ConsoleStream[] }>("GET", "/streams").then(r => r.streams ?? []),
   };
 }

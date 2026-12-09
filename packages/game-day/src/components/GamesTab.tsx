@@ -1,9 +1,26 @@
-import type { Action, GameCardView, GamesView } from "~/screen-model";
+import type { Action, DiscoverView, GameCardView, GamesView } from "~/screen-model";
+import { FollowControls } from "./Discover";
 import { Badge, ChipBadge, card, hair, inkButton, num, selectedFill } from "./kit";
 
 type Dispatch = (a: Action) => void;
 
+/** A followed Game that isn't held: one line, tap to expand into the full tile. */
+function GameRow({ c, dispatch }: { c: GameCardView; dispatch: Dispatch }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={false}
+      onClick={() => dispatch({ type: "toggle-row", id: c.id })}
+      className={`${card} flex min-h-12 w-full items-center justify-between gap-2 px-3 text-left`}
+    >
+      <span className="min-w-0 truncate text-sm">{c.line}</span>
+      <span className="shrink-0 text-xs">{c.league}</span>
+    </button>
+  );
+}
+
 function GameCard({ c, dispatch }: { c: GameCardView; dispatch: Dispatch }) {
+  if (c.display === "row" && !c.expanded) return <GameRow c={c} dispatch={dispatch} />;
   return (
     <article className={`${card} p-3`}>
       <div className="flex items-center justify-between gap-2 text-sm">
@@ -40,8 +57,13 @@ function GameCard({ c, dispatch }: { c: GameCardView; dispatch: Dispatch }) {
           {c.claim}
         </button>
       )}
-      <div className="mt-2 flex justify-end">
-        <button type="button" aria-pressed={c.followed} onClick={() => dispatch({ type: "toggle-follow", name: c.home })} className="min-h-10 text-sm underline underline-offset-2">
+      <div className="mt-2 flex justify-end gap-3">
+        {c.display === "row" && (
+          <button type="button" onClick={() => dispatch({ type: "toggle-row", id: c.id })} className="min-h-10 text-sm underline underline-offset-2">
+            Collapse
+          </button>
+        )}
+        <button type="button" aria-pressed={c.followed} onClick={() => dispatch({ type: "toggle-follow", name: c.followKey })} className="min-h-10 text-sm underline underline-offset-2">
           {c.followLabel}
         </button>
       </div>
@@ -49,9 +71,10 @@ function GameCard({ c, dispatch }: { c: GameCardView; dispatch: Dispatch }) {
   );
 }
 
-export function GamesTab({ v, dispatch }: { v: GamesView; dispatch: Dispatch }) {
+export function GamesTab({ v, discover, dispatch }: { v: GamesView; discover: DiscoverView; dispatch: Dispatch }) {
   return (
     <div className="mx-auto w-full max-w-xl space-y-3 p-3 pb-24">
+      <FollowControls v={discover} dispatch={dispatch} />
       <div className="flex gap-1 overflow-x-auto" role="group" aria-label="League">
         {v.leagues.map(l => (
           <button
@@ -65,14 +88,22 @@ export function GamesTab({ v, dispatch }: { v: GamesView; dispatch: Dispatch }) 
           </button>
         ))}
       </div>
-      {v.sections.map(s => (
-        <section key={s.heading} className="space-y-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wide">{s.heading}</h2>
-          {s.cards.map(c => (
-            <GameCard key={c.id} c={c} dispatch={dispatch} />
-          ))}
-        </section>
-      ))}
+      {v.sections.map(s => {
+        const cards = s.cards.map(c => <GameCard key={c.id} c={c} dispatch={dispatch} />);
+        return s.collapsed ? (
+          <details key={s.heading} className="space-y-3">
+            <summary className="min-h-11 cursor-pointer py-3 text-xs font-semibold uppercase tracking-wide">
+              {s.heading} ({s.cards.length})
+            </summary>
+            <div className="space-y-3">{cards}</div>
+          </details>
+        ) : (
+          <section key={s.heading} className="space-y-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wide">{s.heading}</h2>
+            {cards}
+          </section>
+        );
+      })}
       <p className="text-sm">{v.footnote}</p>
     </div>
   );

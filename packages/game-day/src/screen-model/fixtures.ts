@@ -2,6 +2,7 @@
  * Fixture snapshots: the prototype's scenes as source data, so the screen is demoable with no
  * chain or Jupiter. Times are relative to NOW so a fixture reads the same whenever it is built.
  */
+import type { TeamEntry } from "./follows";
 import type { GamePosition, SlateGame, Snapshot, StreamSource, WalletState } from "./types";
 
 /** The day's resolver key (phase 1: `market.authority` on Predict). */
@@ -248,11 +249,21 @@ const wallet = (over: Partial<WalletState> = {}): WalletState => ({
   ...over,
 });
 
+/** A slice of the Team registry, so the Team search works in fixture mode. */
+const teams = (): TeamEntry[] => [
+  { slug: "arsenal", name: "Arsenal", aliases: [], leagues: ["epl", "ucl"] },
+  { slug: "chelsea", name: "Chelsea", aliases: [], leagues: ["epl", "ucl", "efl"] },
+  { slug: "inter", name: "Inter", aliases: ["Internazionale"], leagues: ["sea", "ucl"] },
+  { slug: "real-madrid", name: "Real Madrid", aliases: [], leagues: ["lal", "ucl", "cdr"] },
+  { slug: "fc-barcelona", name: "Barcelona", aliases: ["FC Barcelona"], leagues: ["lal", "ucl", "cdr"] },
+];
+
 const base = (): Snapshot => ({
   now: NOW,
   region: "full",
   wallet: wallet(),
   follows: ["Arsenal", "Premier League", "Inter"],
+  teams: teams(),
   slate: slate(),
   positions: positions(),
   streams: streams(),

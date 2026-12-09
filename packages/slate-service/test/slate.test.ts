@@ -231,6 +231,49 @@ describe("SSE and the polling fallback", () => {
   });
 });
 
+describe("Jupiter's suggested events", () => {
+  const PUB = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+  const ask = async (port: number, pub = PUB) => (await fetch(`${base(port)}/suggested/${pub}`)).json() as Promise<{ ids: string[] }>;
+
+  it("returns Jupiter's suggestions for the wallet, filtered to the Slate and in Jupiter's order", async () => {
+    fake.events = [
+      ev({ id: "a", slug: "epl", home: "Arsenal", away: "Chelsea", beginAt: T0 + 3600 }),
+      ev({ id: "b", slug: "epl", home: "Everton", away: "Fulham", beginAt: T0 + 7200 }),
+      ev({ id: "thin", slug: "epl", home: "Leeds", away: "Luton", beginAt: T0 + 7200, volume: 100 }), // under the volume floor
+    ];
+    fake.suggested = ["b", "thin", "politics-1", "a"];
+    const port = await svc.listen(0);
+    await svc.tick();
+    expect((await ask(port)).ids).toEqual(["b", "a"]);
+  });
+
+  it("asks Jupiter once per wallet in a minute, however many times the browser asks", async () => {
+    fake.events = [ev({ id: "a", slug: "epl", home: "Arsenal", away: "Chelsea", beginAt: T0 + 3600 })];
+    fake.suggested = ["a"];
+    const port = await svc.listen(0);
+    await svc.tick();
+    await ask(port);
+    await ask(port);
+    await ask(port);
+    expect(fake.count("/events/suggested/")).toBe(1);
+    await ask(port, "7nYabs3uNXpLVRJfpdZJPnWQrsEcYoA1KQtT6RBBYzb9");
+    expect(fake.count("/events/suggested/")).toBe(2);
+    await advance(61);
+    await ask(port);
+    expect(fake.count("/events/suggested/")).toBe(3);
+  });
+
+  it("answers with no suggestions (not an error) when Jupiter fails or the pubkey is not one", async () => {
+    fake.suggestedDown = true;
+    const port = await svc.listen(0);
+    await svc.tick();
+    expect((await ask(port)).ids).toEqual([]);
+    const bad = await fetch(`${base(port)}/suggested/not-a-key!`);
+    expect(bad.status).toBe(400);
+    expect(fake.count("/events/suggested/")).toBe(1);
+  });
+});
+
 describe("Jupiter slow or down", () => {
   const live = () => {
     fake.events = [ev({ id: "l", slug: "epl", home: "Arsenal", away: "Chelsea", beginAt: T0 - 1800, isLive: true })];

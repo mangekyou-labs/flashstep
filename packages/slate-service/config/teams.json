@@ -82,17 +82,6 @@
       ]
     },
     {
-      "slug": "aek",
-      "name": "AEK",
-      "aliases": [],
-      "entries": [
-        {
-          "league": "ucl",
-          "abbr": "aek1"
-        }
-      ]
-    },
-    {
       "slug": "afc-bournemouth",
       "name": "AFC Bournemouth",
       "aliases": [],
@@ -119,6 +108,17 @@
       ]
     },
     {
+      "slug": "albacete-balompie",
+      "name": "Albacete Balompié",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "alb"
+        }
+      ]
+    },
+    {
       "slug": "angers-sco",
       "name": "Angers SCO",
       "aliases": [],
@@ -130,6 +130,17 @@
       ]
     },
     {
+      "slug": "antequera-cf",
+      "name": "Antequera CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "ante"
+        }
+      ]
+    },
+    {
       "slug": "ararat-armenia-fa",
       "name": "Ararat-Armenia FA",
       "aliases": [],
@@ -137,6 +148,17 @@
         {
           "league": "uel",
           "abbr": "aa"
+        }
+      ]
+    },
+    {
+      "slug": "arosa-sc",
+      "name": "Arosa SC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "aro"
         }
       ]
     },
@@ -183,10 +205,6 @@
       "aliases": [],
       "entries": [
         {
-          "league": "ucl",
-          "abbr": "rom"
-        },
-        {
           "league": "sea",
           "abbr": "rom"
         }
@@ -199,10 +217,6 @@
       "entries": [
         {
           "league": "epl",
-          "abbr": "ast"
-        },
-        {
-          "league": "ucl",
           "abbr": "ast"
         }
       ]
@@ -226,6 +240,10 @@
         {
           "league": "lal",
           "abbr": "bil"
+        },
+        {
+          "league": "cdr",
+          "abbr": "ath"
         }
       ]
     },
@@ -322,6 +340,17 @@
       ]
     },
     {
+      "slug": "bradford-city-afc",
+      "name": "Bradford City AFC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "efl",
+          "abbr": "bra"
+        }
+      ]
+    },
+    {
       "slug": "brentford-fc",
       "name": "Brentford FC",
       "aliases": [],
@@ -388,6 +417,21 @@
         {
           "league": "lal",
           "abbr": "osa"
+        },
+        {
+          "league": "cdr",
+          "abbr": "osa"
+        }
+      ]
+    },
+    {
+      "slug": "cadiz-cf",
+      "name": "Cádiz CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "cad"
         }
       ]
     },
@@ -414,6 +458,50 @@
       ]
     },
     {
+      "slug": "cd-castellon",
+      "name": "CD Castellón",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "cd4"
+        }
+      ]
+    },
+    {
+      "slug": "cd-mirandes",
+      "name": "CD Mirandés",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "mir"
+        }
+      ]
+    },
+    {
+      "slug": "cd-tenerife",
+      "name": "CD Tenerife",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "cdt"
+        }
+      ]
+    },
+    {
+      "slug": "ce-europa",
+      "name": "CE Europa",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "ce"
+        }
+      ]
+    },
+    {
       "slug": "celtic-fc",
       "name": "Celtic FC",
       "aliases": [],
@@ -421,6 +509,17 @@
         {
           "league": "uel",
           "abbr": "cel"
+        }
+      ]
+    },
+    {
+      "slug": "cf-rayo-majadahonda",
+      "name": "CF Rayo Majadahonda",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "maj"
         }
       ]
     },
@@ -458,17 +557,10 @@
         {
           "league": "lal",
           "abbr": "mad"
-        }
-      ]
-    },
-    {
-      "slug": "club-brugge-kv",
-      "name": "Club Brugge KV",
-      "aliases": [],
-      "entries": [
+        },
         {
-          "league": "ucl",
-          "abbr": "bru"
+          "league": "cdr",
+          "abbr": "atm"
         }
       ]
     },
@@ -520,6 +612,10 @@
       "entries": [
         {
           "league": "lal",
+          "abbr": "ala"
+        },
+        {
+          "league": "cdr",
           "abbr": "ala"
         }
       ]
@@ -580,6 +676,17 @@
       ]
     },
     {
+      "slug": "fc-andorra",
+      "name": "FC Andorra",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "and"
+        }
+      ]
+    },
+    {
       "slug": "fc-augsburg",
       "name": "FC Augsburg",
       "aliases": [],
@@ -596,12 +703,12 @@
       "aliases": [],
       "entries": [
         {
-          "league": "ucl",
-          "abbr": "fcb"
-        },
-        {
           "league": "lal",
           "abbr": "bar"
+        },
+        {
+          "league": "cdr",
+          "abbr": "fcb"
         }
       ]
     },
@@ -611,12 +718,19 @@
       "aliases": [],
       "entries": [
         {
-          "league": "ucl",
-          "abbr": "bay"
-        },
-        {
           "league": "bun",
           "abbr": "bay"
+        }
+      ]
+    },
+    {
+      "slug": "fc-cartagena",
+      "name": "FC Cartagena",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "car"
         }
       ]
     },
@@ -713,17 +827,6 @@
       ]
     },
     {
-      "slug": "feyenoord-rotterdam",
-      "name": "Feyenoord Rotterdam",
-      "aliases": [],
-      "entries": [
-        {
-          "league": "ucl",
-          "abbr": "fey"
-        }
-      ]
-    },
-    {
       "slug": "fk-bod-glimt",
       "name": "FK Bodø/Glimt",
       "aliases": [],
@@ -768,17 +871,6 @@
       ]
     },
     {
-      "slug": "galatasaray-sk",
-      "name": "Galatasaray SK",
-      "aliases": [],
-      "entries": [
-        {
-          "league": "ucl",
-          "abbr": "gal"
-        }
-      ]
-    },
-    {
       "slug": "genoa-cfc",
       "name": "Genoa CFC",
       "aliases": [],
@@ -801,6 +893,17 @@
       ]
     },
     {
+      "slug": "girona-fc",
+      "name": "Girona FC",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "gir"
+        }
+      ]
+    },
+    {
       "slug": "gnk-dinamo-zagreb",
       "name": "GNK Dinamo Zagreb",
       "aliases": [],
@@ -808,6 +911,17 @@
         {
           "league": "uel",
           "abbr": "din"
+        }
+      ]
+    },
+    {
+      "slug": "granada-cf",
+      "name": "Granada CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "gra"
         }
       ]
     },
@@ -996,6 +1110,10 @@
         {
           "league": "lal",
           "abbr": "mala"
+        },
+        {
+          "league": "cdr",
+          "abbr": "mal"
         }
       ]
     },
@@ -1009,7 +1127,7 @@
           "abbr": "mac"
         },
         {
-          "league": "ucl",
+          "league": "efl",
           "abbr": "mnc"
         }
       ]
@@ -1022,10 +1140,6 @@
         {
           "league": "epl",
           "abbr": "mun"
-        },
-        {
-          "league": "ucl",
-          "abbr": "mnu"
         }
       ]
     },
@@ -1092,17 +1206,6 @@
         {
           "league": "uel",
           "abbr": "cel2"
-        }
-      ]
-    },
-    {
-      "slug": "norwich-city-fc",
-      "name": "Norwich City FC",
-      "aliases": [],
-      "entries": [
-        {
-          "league": "elc",
-          "abbr": "nor"
         }
       ]
     },
@@ -1196,10 +1299,6 @@
       "name": "Paris Saint-Germain FC",
       "aliases": [],
       "entries": [
-        {
-          "league": "ucl",
-          "abbr": "psg"
-        },
         {
           "league": "fl1",
           "abbr": "psg"
@@ -1304,10 +1403,6 @@
       "aliases": [],
       "entries": [
         {
-          "league": "ucl",
-          "abbr": "rbl"
-        },
-        {
           "league": "bun",
           "abbr": "lei"
         }
@@ -1336,6 +1431,10 @@
         {
           "league": "lal",
           "abbr": "dep"
+        },
+        {
+          "league": "cdr",
+          "abbr": "dep"
         }
       ]
     },
@@ -1362,6 +1461,17 @@
       ]
     },
     {
+      "slug": "real-avila-cf",
+      "name": "Real Ávila CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "rea"
+        }
+      ]
+    },
+    {
       "slug": "real-betis-balompie",
       "name": "Real Betis Balompié",
       "aliases": [],
@@ -1372,6 +1482,10 @@
         },
         {
           "league": "lal",
+          "abbr": "bet"
+        },
+        {
+          "league": "cdr",
           "abbr": "bet"
         }
       ]
@@ -1388,6 +1502,10 @@
         {
           "league": "lal",
           "abbr": "rea"
+        },
+        {
+          "league": "cdr",
+          "abbr": "rma"
         }
       ]
     },
@@ -1414,6 +1532,43 @@
         {
           "league": "lal",
           "abbr": "rso"
+        },
+        {
+          "league": "cdr",
+          "abbr": "rso"
+        }
+      ]
+    },
+    {
+      "slug": "real-sporting-de-gijon",
+      "name": "Real Sporting de Gijón",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "spo"
+        }
+      ]
+    },
+    {
+      "slug": "real-zaragoza",
+      "name": "Real Zaragoza",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "zar"
+        }
+      ]
+    },
+    {
+      "slug": "reus-fc-reddis",
+      "name": "Reus FC Reddis",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "red"
         }
       ]
     },
@@ -1436,17 +1591,6 @@
         {
           "league": "uel",
           "abbr": "usg"
-        }
-      ]
-    },
-    {
-      "slug": "sabah-fk",
-      "name": "Sabah FK",
-      "aliases": [],
-      "entries": [
-        {
-          "league": "ucl",
-          "abbr": "sf"
         }
       ]
     },
@@ -1491,6 +1635,10 @@
         {
           "league": "lal",
           "abbr": "sev"
+        },
+        {
+          "league": "cdr",
+          "abbr": "sev"
         }
       ]
     },
@@ -1513,17 +1661,6 @@
         {
           "league": "uel",
           "abbr": "stu1"
-        }
-      ]
-    },
-    {
-      "slug": "sk-slavia-praha",
-      "name": "SK Slavia Praha",
-      "aliases": [],
-      "entries": [
-        {
-          "league": "ucl",
-          "abbr": "slp"
         }
       ]
     },
@@ -1561,17 +1698,6 @@
       ]
     },
     {
-      "slug": "sporting-cp",
-      "name": "Sporting CP",
-      "aliases": [],
-      "entries": [
-        {
-          "league": "ucl",
-          "abbr": "spo"
-        }
-      ]
-    },
-    {
       "slug": "ss-lazio",
       "name": "SS Lazio",
       "aliases": [],
@@ -1587,10 +1713,6 @@
       "name": "SSC Napoli",
       "aliases": [],
       "entries": [
-        {
-          "league": "ucl",
-          "abbr": "nap"
-        },
         {
           "league": "sea",
           "abbr": "nap"
@@ -1742,6 +1864,17 @@
       ]
     },
     {
+      "slug": "ue-sant-andreu",
+      "name": "UE Sant Andreu",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "ue1"
+        }
+      ]
+    },
+    {
       "slug": "us-lecce",
       "name": "US Lecce",
       "aliases": [],
@@ -1770,6 +1903,10 @@
       "entries": [
         {
           "league": "lal",
+          "abbr": "val"
+        },
+        {
+          "league": "cdr",
           "abbr": "val"
         }
       ]
@@ -1801,27 +1938,16 @@
       ]
     },
     {
-      "slug": "viking-fk",
-      "name": "Viking FK",
-      "aliases": [],
-      "entries": [
-        {
-          "league": "ucl",
-          "abbr": "vf"
-        }
-      ]
-    },
-    {
       "slug": "villarreal-cf",
       "name": "Villarreal CF",
       "aliases": [],
       "entries": [
         {
-          "league": "ucl",
+          "league": "lal",
           "abbr": "vil"
         },
         {
-          "league": "lal",
+          "league": "cdr",
           "abbr": "vil"
         }
       ]
@@ -1878,6 +2004,17 @@
         {
           "league": "elc",
           "abbr": "wre"
+        }
+      ]
+    },
+    {
+      "slug": "zamora-cf",
+      "name": "Zamora CF",
+      "aliases": [],
+      "entries": [
+        {
+          "league": "cdr",
+          "abbr": "zam"
         }
       ]
     }

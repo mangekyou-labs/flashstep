@@ -5,6 +5,8 @@
  * Money is in dollars (USDC or Demo USDC), prices in cents.
  */
 
+import type { TeamEntry } from "./follows";
+
 export type Result = "home" | "draw" | "away";
 export type Side = "YES" | "NO";
 
@@ -24,6 +26,9 @@ export type SlateGame = {
   league: string;
   home: string;
   away: string;
+  /** Registry slugs, when the Slate service resolved the Team: a Follow on the slug reaches every competition. */
+  homeSlug?: string | null;
+  awaySlug?: string | null;
   kickoffAt: number; // unix s
   phase: "scheduled" | "inplay" | "fulltime" | "resolved";
   minute: number;
@@ -120,7 +125,11 @@ export type Snapshot = {
   now: number; // unix s, the clock
   region: Region;
   wallet: WalletState;
-  follows: string[]; // Teams and leagues
+  follows: string[]; // Teams (registry slug, or name) and leagues (name). Never Streamers or coins.
+  /** Team registry from the Slate service, for the Team search. Empty until loaded. */
+  teams?: TeamEntry[];
+  /** Game ids Jupiter suggests for the Trader, already filtered to the Slate by the service. */
+  suggested?: string[];
   slate: SlateGame[];
   positions: GamePosition[];
   streams: StreamSource[];

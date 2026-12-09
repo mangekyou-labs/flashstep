@@ -62,6 +62,14 @@ export function GameDayScreen({ view, dispatch, toast }: { view: ScreenView; dis
             {b}
           </div>
         ))}
+        {view.followNudge && (
+          <div role="status" className={`${card} flex items-center justify-between gap-2 px-3 py-1 text-sm`}>
+            <span>{view.followNudge}</span>
+            <button type="button" className="min-h-11 shrink-0 px-2 underline underline-offset-2" onClick={() => dispatch({ type: "dismiss-nudge" })}>
+              Dismiss
+            </button>
+          </div>
+        )}
       </div>
       <nav aria-label="Screens" className="mx-auto mt-2 grid w-full max-w-xl grid-cols-3 gap-1 px-3">
         {TABS.map(([k, label]) => (
@@ -70,8 +78,8 @@ export function GameDayScreen({ view, dispatch, toast }: { view: ScreenView; dis
           </button>
         ))}
       </nav>
-      {view.tab === "positions" && <PositionsTab v={view.positions} dispatch={dispatch} />}
-      {view.tab === "games" && <GamesTab v={view.games} dispatch={dispatch} />}
+      {view.tab === "positions" && <PositionsTab v={view.positions} discover={view.discover} dispatch={dispatch} />}
+      {view.tab === "games" && <GamesTab v={view.games} discover={view.discover} dispatch={dispatch} />}
       {view.tab === "streams" && <StreamsTab v={view.streams} dispatch={dispatch} />}
       {view.detail && <DetailPanel d={view.detail} dispatch={dispatch} />}
       {toast && (

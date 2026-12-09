@@ -25,6 +25,9 @@ export type SlateServiceOptions = {
   allowedOrigin?: string;
 };
 
+const SUGGESTED_TTL_S = 60;
+const PUBKEY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
 type Client = { res: ServerResponse; held: Set<string> };
 
 export class SlateService {
@@ -32,6 +35,7 @@ export class SlateService {
   private readonly tracked = new Map<string, Tracked>();
   private readonly heldSeen = new Map<string, number>(); // id -> last asked (unix s), from polling clients
   private readonly clients = new Set<Client>();
+  private readonly suggestions = new Map<string, { at: number; ids: string[] }>(); // by wallet
   private lastList = -Infinity;
   private lastFast = -Infinity;
   private lastSlow = -Infinity;
@@ -201,6 +205,25 @@ export class SlateService {
     };
   }
 
+  /** Jupiter's suggestions for a wallet, kept to Games on the Slate. Cached a minute per wallet. */
+  async suggestedFor(pubkey: string): Promise<string[]> {
+    const now = this.nowS();
+    let hit = this.suggestions.get(pubkey);
+    if (!hit || now - hit.at >= SUGGESTED_TTL_S) {
+      let ids: string[] = [];
+      try {
+        ids = await this.o.jupiter.suggested(pubkey);
+      } catch {
+        /* no suggestions this minute; the rail falls through to the top Games */
+      }
+      hit = { at: now, ids };
+      this.suggestions.set(pubkey, hit);
+      if (this.suggestions.size > 5000) this.suggestions.delete(this.suggestions.keys().next().value!);
+    }
+    const onSlate = new Set(this.snapshot().games.map(g => g.id));
+    return hit.ids.filter(id => onSlate.has(id));
+  }
+
   /* ---------- HTTP ---------- */
 
   private broadcast(force: boolean) {
@@ -242,6 +265,11 @@ export class SlateService {
       res.write(`event: slate\ndata: ${JSON.stringify(this.snapshot())}\n\n`);
       req.on("close", () => this.clients.delete(client));
       return;
+    }
+    const sg = /^\/suggested\/([^/]+)$/.exec(url.pathname);
+    if (sg) {
+      if (!PUBKEY.test(sg[1])) return json(400, { error: "not a public key" });
+      return void this.suggestedFor(sg[1]).then(ids => json(200, { ids }, { "cache-control": "private, max-age=60" }));
     }
     if (url.pathname === "/teams") {
       const q = (url.searchParams.get("q") ?? "").toLowerCase();

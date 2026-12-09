@@ -22,6 +22,10 @@ export type UiState = {
   slippagePct: number;
   nudgeDismissed: boolean;
   checks: Record<string, CheckState>;
+  /** Typed in the Team search. */
+  teamQuery: string;
+  /** Followed Games shown as one-line rows that the Trader has expanded. */
+  expanded: string[];
 };
 
 export const initialUi = (over: Partial<UiState> = {}): UiState => ({
@@ -35,6 +39,8 @@ export const initialUi = (over: Partial<UiState> = {}): UiState => ({
   slippagePct: 2,
   nudgeDismissed: false,
   checks: {},
+  teamQuery: "",
+  expanded: [],
   ...over,
 });
 
@@ -55,7 +61,9 @@ export type UiAction =
   | { type: "slippage"; pct: number }
   | { type: "dismiss-nudge" }
   | { type: "check-running"; marketId: string }
-  | { type: "check-result"; marketId: string; result: Exclude<CheckState, "running"> };
+  | { type: "check-result"; marketId: string; result: Exclude<CheckState, "running"> }
+  | { type: "team-query"; text: string }
+  | { type: "toggle-row"; id: string };
 
 /** Actions that need the outside world (wallet, Jupiter, Predict). Later tickets handle these. */
 export type Intent =
@@ -91,6 +99,8 @@ export const isUiAction = (a: Action): a is UiAction =>
     "dismiss-nudge",
     "check-running",
     "check-result",
+    "team-query",
+    "toggle-row",
   ].includes(a.type);
 
 export function reduceUi(ui: UiState, a: UiAction): UiState {
@@ -130,6 +140,10 @@ export function reduceUi(ui: UiState, a: UiAction): UiState {
     case "check-running":
       return { ...ui, checks: { ...ui.checks, [a.marketId]: "running" } };
     case "check-result":
-      return { ...ui, checks: { ...ui.checks, [a.marketId]: a.result } };
+      return { ...ui, checks: { ...ui.checks, [a.marketId]: a.result } }
+    case "team-query":
+      return { ...ui, teamQuery: a.text.slice(0, 40) };
+    case "toggle-row":
+      return { ...ui, expanded: ui.expanded.includes(a.id) ? ui.expanded.filter(x => x !== a.id) : [...ui.expanded, a.id] };
   }
 }

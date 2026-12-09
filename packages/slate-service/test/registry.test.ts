@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SlateConfig } from "../src/config.ts";
 import { checkLeagues } from "../src/leagues.ts";
 import { JupiterClient } from "../src/jupiter.ts";
+import { loadSlateConfig, loadTeamRegistry } from "../src/config.ts";
 import { buildRegistry } from "../src/teams.ts";
 import { ev, FakeJupiter } from "./fake-jupiter.ts";
 
@@ -53,5 +54,17 @@ describe("Jupiter client pacing", () => {
     await Promise.all([1, 2, 3, 4, 5].map(() => j.eventsPage(null, 0)));
     await fake.stop();
     expect(Date.now() - t0).toBeGreaterThanOrEqual(180); // 4 gaps of 50 ms
+  });
+});
+
+describe("Shipped registry", () => {
+  const leaguesOf = (slug: string) => [...new Set(loadTeamRegistry().teams.find(t => t.slug === slug)?.entries.map(e => e.league))].sort();
+  it("puts one Team's league, cup and Champions League entries on one record", () => {
+    expect(leaguesOf("arsenal-fc")).toEqual(["epl", "ucl"]);
+    expect(leaguesOf("fc-barcelona")).toEqual(["cdr", "lal"]);
+  });
+  it("allowlists the cups the registry reads", () => {
+    const slugs = loadSlateConfig().leagues.map(l => l.slug);
+    expect(slugs).toEqual(expect.arrayContaining(["efl", "cdr", "ucl"]));
   });
 });

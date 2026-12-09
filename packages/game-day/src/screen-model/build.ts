@@ -21,11 +21,20 @@ import {
   totals,
 } from "./derive";
 import { clockLabel, cents, shortKey, signedMoney, untilLabel, usd } from "./format";
+import {
+  followedKey,
+  followedTeams,
+  followKeyFor,
+  followsTeam,
+  isFollowedGame,
+  searchTeams,
+} from "./follows";
 import type { Result, Side, Snapshot } from "./types";
 import type { UiState } from "./ui";
 import type {
   Chip,
   DetailView,
+  DiscoverView,
   ExposureLineView,
   GameCardView,
   GamesView,
@@ -35,6 +44,7 @@ import type {
   PositionsView,
   ScreenView,
   StreamsView,
+  Target,
   TicketView,
 } from "./views";
 
@@ -50,8 +60,7 @@ const leagueChips = (games: GameState[]): string[] => {
 const resultLabel = (g: GameState, r: Result): string => (r === "draw" ? "Draw" : r === "home" ? g.src.home : g.src.away);
 const gameName = (g: GameState): string =>
   `${g.src.home} ${g.status === "upcoming" ? "v" : `${g.src.score[0]}–${g.src.score[1]}`} ${g.src.away}`;
-const isFollowed = (follows: string[], g: GameState): boolean =>
-  follows.includes(g.src.home) || follows.includes(g.src.away) || follows.includes(g.src.league);
+const isFollowed = (follows: string[], g: GameState): boolean => isFollowedGame(follows, g.src);
 
 /* ---------- chips and labels ---------- */
 
@@ -183,24 +192,67 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
   return rows.sort((a, b) => a.at - b.at);
 }
 
-/** Discovery rail for Games: followed Games first, then the Slate by volume. Held and settled Games are left out. */
-function gameRail(snap: Snapshot, games: GameState[]): GameState[] {
-  const out: GameState[] = [];
-  const add = (g: GameState) => {
-    if (out.length >= 5 || out.includes(g) || g.held.length > 0) return;
-    out.push(g);
+/** Games the rail may suggest: open, not held. A Game never appears twice. */
+const railable = (g: GameState): boolean => g.held.length === 0 && g.status !== "done" && g.status !== "claimable";
+
+type RailEntry = { key: string; title: string; sub: string; open: Target };
+
+/**
+ * The discovery rail, at most 5, from five sources in this order: a live Stream on a coin the
+ * Trader has traded; today's Games of their Follows not yet held; a followed Team's next match;
+ * Jupiter's suggestions kept to the Slate; the Slate's top Games by volume. Never a held Game, never twice.
+ */
+function buildRail(snap: Snapshot, games: GameState[], streams: StreamState[]): RailEntry[] {
+  const out: RailEntry[] = [];
+  const add = (e: RailEntry) => {
+    if (out.length < RAIL_MAX && !out.some(x => x.key === e.key)) out.push(e);
   };
-  const open = (g: GameState) => g.status !== "done" && g.status !== "claimable";
-  for (const g of games) if (isFollowed(snap.follows, g) && g.kickoffIn < 86_400 && open(g)) add(g);
-  for (const g of [...games].sort((a, b) => b.src.volume - a.src.volume)) if (open(g)) add(g);
+  const game = (g: GameState, sub: string): RailEntry => ({
+    key: g.id,
+    title: `${g.src.home} v ${g.src.away}`,
+    sub,
+    open: { kind: "game", id: g.id },
+  });
+  // 1. a live Stream on a coin the Trader has traded
+  for (const s of streams) {
+    if (!s.markets.some(m => m.src.position)) continue;
+    const m = s.markets.find(x => (x.status === "trading" || x.status === "opens") && !x.src.position);
+    if (m) add({ key: m.id, title: `${s.src.coin} ${m.src.title}`, sub: `${marketStateText(m)} · a coin you've traded · Demo`, open: { kind: "market", id: m.id } });
+  }
+  // 2. today's Games of the Trader's Follows
+  const today = games
+    .filter(g => railable(g) && isFollowed(snap.follows, g) && g.kickoffIn < 86_400)
+    .sort((a, b) => Number(b.status === "live") - Number(a.status === "live") || a.kickoffIn - b.kickoffIn);
+  for (const g of today) add(game(g, railWhy(snap, g)));
+  // 3. a followed Team's next match
+  for (const t of followedTeams(snap)) {
+    const next = games
+      .filter(g => railable(g) && g.status === "upcoming" && !out.some(x => x.key === g.id) && (followedKey([t.key], g.src, "home") || followedKey([t.key], g.src, "away")))
+      .sort((a, b) => a.kickoffIn - b.kickoffIn)[0];
+    if (next) add(game(next, `Next up for ${t.name}`));
+  }
+  // 4. Jupiter's suggestions, kept to the Slate
+  for (const id of snap.suggested ?? []) {
+    const g = games.find(x => x.id === id);
+    if (g && railable(g)) add(game(g, "Suggested by Jupiter"));
+  }
+  // 5. the top Games by volume
+  for (const g of [...games].sort((a, b) => b.src.volume - a.src.volume)) if (railable(g)) add(game(g, "Top of the Slate by volume"));
   return out;
 }
 
+const RAIL_MAX = 5;
+
+/** The chip text a Stream market shows in a list, without the Demo tag. */
+const marketStateText = (m: MarketState): string =>
+  m.status === "trading" ? `${cents(m.src.chance)} · ${untilLabel(m.closesIn)} left` : marketChip(m).label;
+
 function railWhy(snap: Snapshot, g: GameState): string {
   const { home, away, league } = g.src;
-  if (!isFollowed(snap.follows, g)) return "Top of the Slate by volume";
-  const direct = snap.follows.includes(home) || snap.follows.includes(away);
-  return !direct ? `Today in ${league}, which you follow` : `Today, ${snap.follows.includes(home) ? home : away} (followed)`;
+  const team = followsTeam(snap.follows, g.src);
+  if (!team) return `Today in ${league}, which you follow`;
+  const side = followedKey(snap.follows, g.src, "home") ? home : away;
+  return `Today, ${side} (followed)`;
 }
 
 function exposureLine(title: string, demo: boolean, l: { value: number; maxWin: number; maxLoss: number }): ExposureLineView {
@@ -218,24 +270,18 @@ function buildPositions(snap: Snapshot, ui: UiState, games: GameState[], streams
   const whatIfActive = Object.values(ui.whatIf).some(Boolean);
   const delta = ex.real.value - base.real.value;
 
+  const railEntries = buildRail(snap, games, streams);
+  const inRail = new Set(railEntries.map(r => r.key));
   const heldMarketIds = new Set(streams.flatMap(s => s.markets.filter(m => m.src.position).map(m => m.id)));
   const find: PositionsView["find"] = [
-    ...gameRail(snap, games).map(g => ({
-      key: g.id,
-      title: `${g.src.home} v ${g.src.away}`,
-      sub: railWhy(snap, g),
-      open: { kind: "game", id: g.id } as const,
-    })),
+    ...railEntries.map(r => ({ ...r, rail: true })),
     ...streams.flatMap(s =>
       s.markets
-        .filter(m => (m.status === "trading" || m.status === "opens") && !heldMarketIds.has(m.id))
+        .filter(m => (m.status === "trading" || m.status === "opens") && !heldMarketIds.has(m.id) && !inRail.has(m.id))
         .map(m => ({
           key: m.id,
           title: `${s.src.coin} ${m.src.title}`,
-          sub:
-            m.status === "trading"
-              ? `${cents(m.src.chance)} · ${untilLabel(m.closesIn)} left · Demo`
-              : `${marketChip(m).label} · Demo`,
+          sub: `${marketStateText(m)} · Demo`,
           open: { kind: "market", id: m.id } as const,
         })),
     ),
@@ -292,10 +338,12 @@ function buildPositions(snap: Snapshot, ui: UiState, games: GameState[], streams
 
 export const SCORE_NOTE = "Score via Jupiter from Polymarket, may be delayed";
 
-function gameCard(snap: Snapshot, g: GameState): GameCardView {
+function gameCard(snap: Snapshot, ui: UiState, g: GameState, tile: boolean): GameCardView {
   const settled = gameSettled(g) || g.status === "awaiting";
   const held = g.held.length > 0;
-  const name = g.src.home;
+  const followed = followedKey(snap.follows, g.src, "home") !== null || followedKey(snap.follows, g.src, "away") !== null;
+  const key = followKeyFor(g.src, "home");
+  const expanded = !tile && ui.expanded.includes(g.id);
   return {
     id: g.id,
     league: g.src.league,
@@ -320,27 +368,88 @@ function gameCard(snap: Snapshot, g: GameState): GameCardView {
     priceNote: g.stale && g.status !== "claimable" && g.status !== "done" ? `as of ${clockLabel(g.priceAge)}` : null,
     scoreNote: g.status === "upcoming" ? null : SCORE_NOTE,
     claim: g.status === "claimable" && held ? `Claim ${usd(g.held.reduce((a, p) => a + gamePosValue(g, p), 0))}` : null,
-    followLabel: snap.follows.includes(name) ? `Following ${name}` : `Follow ${name}`,
-    followed: snap.follows.includes(g.src.home) || snap.follows.includes(g.src.away),
+    followLabel: snap.follows.includes(key) || snap.follows.includes(g.src.home) ? `Following ${g.src.home}` : `Follow ${g.src.home}`,
+    followed,
+    followKey: key,
+    display: tile ? "tile" : "row",
+    expanded,
+    line: `${gameName(g)} · ${gameWhen(g).text}`,
   };
 }
 
+/** Live (and waiting for Polymarket) Games sort before the rest. */
+const isLiveish = (g: GameState): boolean => g.status === "live" || g.status === "awaiting";
+const FIRST_SCREEN_GAMES = 6;
+
+/** Nothing followed and nothing held: the first screen. */
+const isNewTrader = (snap: Snapshot): boolean =>
+  snap.follows.length === 0 && snap.positions.length === 0 && !snap.streams.some(s => s.markets.some(m => m.position));
+
+/** The Slate's top Games by volume, live first. Open Games only. */
+const topGames = (games: GameState[]): GameState[] =>
+  games
+    .filter(railable)
+    .sort((a, b) => Number(isLiveish(b)) - Number(isLiveish(a)) || b.src.volume - a.src.volume || a.id.localeCompare(b.id));
+
 function buildGames(snap: Snapshot, ui: UiState, games: GameState[]): GamesView {
-  const list = games
-    .filter(g => ui.league === "All" || g.src.league === ui.league)
-    .sort((a, b) => Number(b.status === "live") - Number(a.status === "live") || a.kickoffIn - b.kickoffIn);
-  const section = (heading: string, pick: (g: GameState) => boolean) => ({
-    heading,
-    cards: list.filter(pick).map(g => gameCard(snap, g)),
-  });
+  const list = games.filter(g => ui.league === "All" || g.src.league === ui.league);
+  const used = new Set<string>();
+  const section = (heading: string, picked: GameState[], tile: (g: GameState) => boolean, collapsed = false) => {
+    picked.forEach(g => used.add(g.id));
+    return { heading, ...(collapsed ? { collapsed } : {}), cards: picked.map(g => gameCard(snap, ui, g, tile(g))) };
+  };
+  const byKickoff = (a: GameState, b: GameState) => a.kickoffIn - b.kickoffIn || b.src.volume - a.src.volume;
+  const heldFirst = (a: GameState, b: GameState) =>
+    Number(b.held.length > 0) - Number(a.held.length > 0) ||
+    Number(b.status === "live") - Number(a.status === "live") ||
+    byKickoff(a, b);
+  const mine = (g: GameState) => g.held.length > 0 || isFollowed(snap.follows, g);
+  const isHeld = (g: GameState) => g.held.length > 0;
+  const sections: GamesView["sections"] = [];
+
+  if (isNewTrader(snap)) {
+    const top = topGames(list);
+    sections.push(section("Top Games", top.slice(0, FIRST_SCREEN_GAMES), () => true));
+    sections.push(section("More on the Slate", top.slice(FIRST_SCREEN_GAMES), () => false, true));
+    sections.push(section("Finished", list.filter(g => g.status === "done" || g.status === "claimable").sort(byKickoff), () => false, true));
+  } else {
+    sections.push(section("Live now", list.filter(g => isLiveish(g) && mine(g)).sort(heldFirst), isHeld));
+    sections.push(section("Later today", list.filter(g => g.status === "upcoming" && mine(g)).sort(byKickoff), isHeld));
+    sections.push(section("Ready to claim", list.filter(g => g.status === "claimable").sort(byKickoff), () => true));
+    sections.push(section("Finished", list.filter(g => g.status === "done").sort(byKickoff), () => false, true));
+    sections.push(section("More on the Slate", topGames(list.filter(g => !used.has(g.id))), () => false, true));
+  }
   return {
     leagues: ["All", ...leagueChips(games)].map(label => ({ label, selected: label === ui.league })),
-    sections: [
-      section("Live now", g => g.status === "live" || g.status === "awaiting"),
-      section("Later today", g => g.status === "upcoming"),
-      section("Finished", g => g.status === "claimable" || g.status === "done"),
-    ].filter(s => s.cards.length > 0),
+    sections: sections.filter(x => x.cards.length > 0),
     footnote: "Polymarket markets via Jupiter (beta), settled by Polymarket.",
+  };
+}
+
+function buildDiscover(snap: Snapshot, ui: UiState, games: GameState[], streams: StreamState[]): DiscoverView {
+  const newTrader = isNewTrader(snap);
+  const followed = (k: string, name: string) => snap.follows.includes(k) || snap.follows.includes(name);
+  return {
+    newTrader,
+    leagues: leagueChips(games).map(name => ({ name, followed: snap.follows.includes(name) })),
+    query: ui.teamQuery,
+    search: searchTeams(snap.teams ?? [], ui.teamQuery).map(t => ({
+      key: t.slug,
+      name: t.name,
+      followed: followed(t.slug, t.name),
+      leagues: t.leagues.length,
+    })),
+    topGames: newTrader ? topGames(games).slice(0, FIRST_SCREEN_GAMES).map(g => gameCard(snap, ui, g, true)) : [],
+    liveStreams: newTrader
+      ? streams.map(s => ({
+          id: s.src.id,
+          coin: s.src.coin,
+          streamer: s.src.streamer,
+          platform: s.src.platform,
+          viewers: `${s.src.viewers.toLocaleString("en-US")} watching`,
+          markets: s.markets.filter(m => m.status === "trading" || m.status === "opens").length,
+        }))
+      : [],
   };
 }
 
@@ -598,11 +707,11 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
           claim: g.held.length > 0 ? `Claim ${usd(total)}` : null,
         }
       : null,
-    follows: [g.src.home, g.src.away].map(name => ({
-      name,
-      label: snap.follows.includes(name) ? `Following ${name}` : `Follow ${name}`,
-      followed: snap.follows.includes(name),
-    })),
+    follows: (["home", "away"] as const).map(side => {
+      const name = side === "home" ? g.src.home : g.src.away;
+      const on = followedKey(snap.follows, g.src, side) !== null;
+      return { name: followKeyFor(g.src, side), label: on ? `Following ${name}` : `Follow ${name}`, followed: on };
+    }),
   };
 }
 
@@ -724,6 +833,7 @@ export function buildScreen(snap: Snapshot, ui: UiState): ScreenView {
     positions: buildPositions(snap, ui, games, streams),
     games: buildGames(snap, ui, games),
     streams: buildStreams(ui, streams),
+    discover: buildDiscover(snap, ui, games, streams),
     detail: buildGameDetail(snap, ui, games) ?? buildMarketDetail(snap, ui, streams),
   };
 }

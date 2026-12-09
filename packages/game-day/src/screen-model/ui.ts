@@ -18,6 +18,10 @@ export type UiState = {
   amountText: string | null; // null means the default for the market kind
   slippagePct: number;
   nudgeDismissed: boolean;
+  /** Typed in the Team search. */
+  teamQuery: string;
+  /** Followed Games shown as one-line rows that the Trader has expanded. */
+  expanded: string[];
 };
 
 export const initialUi = (over: Partial<UiState> = {}): UiState => ({
@@ -30,6 +34,8 @@ export const initialUi = (over: Partial<UiState> = {}): UiState => ({
   amountText: null,
   slippagePct: 2,
   nudgeDismissed: false,
+  teamQuery: "",
+  expanded: [],
   ...over,
 });
 
@@ -48,7 +54,9 @@ export type UiAction =
   | { type: "pick-side"; side: Side }
   | { type: "amount"; text: string }
   | { type: "slippage"; pct: number }
-  | { type: "dismiss-nudge" };
+  | { type: "dismiss-nudge" }
+  | { type: "team-query"; text: string }
+  | { type: "toggle-row"; id: string };
 
 /** Actions that need the outside world (wallet, Jupiter, Predict). Later tickets handle these. */
 export type Intent =
@@ -81,6 +89,8 @@ export const isUiAction = (a: Action): a is UiAction =>
     "amount",
     "slippage",
     "dismiss-nudge",
+    "team-query",
+    "toggle-row",
   ].includes(a.type);
 
 export function reduceUi(ui: UiState, a: UiAction): UiState {
@@ -117,5 +127,9 @@ export function reduceUi(ui: UiState, a: UiAction): UiState {
       return { ...ui, slippagePct: a.pct };
     case "dismiss-nudge":
       return { ...ui, nudgeDismissed: true };
+    case "team-query":
+      return { ...ui, teamQuery: a.text.slice(0, 40) };
+    case "toggle-row":
+      return { ...ui, expanded: ui.expanded.includes(a.id) ? ui.expanded.filter(x => x !== a.id) : [...ui.expanded, a.id] };
   }
 }

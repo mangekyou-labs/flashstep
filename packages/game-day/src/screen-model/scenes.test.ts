@@ -58,23 +58,27 @@ describe("scene: live", () => {
     expect(e.demo).toMatchObject({ demo: true, ifSoldNow: "$56.05", mostWin: "+$50.85", mostLose: "-$44.15" });
   });
 
-  it("orders the find-a-market rail: followed Games first, held excluded, then live Streams", () => {
+  it("orders the find-a-market rail: a traded coin's Stream, then Games (held excluded)", () => {
     const find = screen("live").positions.find;
-    // Followed: Arsenal (held, excluded), Premier League (Liverpool and Villa are settled), Inter (held).
-    // Madrid is held too, so the rest come from the top of the Slate by volume: PSG, Bayern, Barcelona.
-    expect(find.map(f => f.key)).toEqual(["psg-bvb", "bay-dor", "bar-atm", "bonker-up"]);
-    expect(find[0]).toMatchObject({ title: "PSG v Dortmund", sub: "Top of the Slate by volume" });
-    expect(find[3]).toMatchObject({ title: "$BONKER Up in 5 min", sub: "Opens in 74s · Demo" });
+    // The Trader holds $BONKER, so its next market leads. Followed: Arsenal (held, excluded), Premier League
+    // (Liverpool and Villa are settled), Inter (held). Madrid is held too, so the rest come from the top
+    // of the Slate by volume: PSG, Bayern, Barcelona.
+    expect(find.map(f => f.key)).toEqual(["bonker-up", "psg-bvb", "bay-dor", "bar-atm"]);
+    expect(find[0]).toMatchObject({ title: "$BONKER Up in 5 min", sub: "Opens in 74s · a coin you've traded · Demo", rail: true });
+    expect(find[1]).toMatchObject({ title: "PSG v Dortmund", sub: "Top of the Slate by volume" });
   });
 
-  it("lays the Games tab out as Live now, Later today and Finished", () => {
+  it("lays the Games tab out by status: held and live, later, Claimable, Finished collapsed, then the rest", () => {
     const g = screen("live", { tab: "games" }).games;
-    expect(g.sections.map(s => [s.heading, s.cards.map(c => c.id)])).toEqual([
-      ["Live now", ["ars-che", "bay-dor", "rma-sev"]],
-      ["Later today", ["int-mil", "bar-atm", "psg-bvb"]],
-      ["Finished", ["avl-whu", "liv-new"]],
+    // Followed: Arsenal, Premier League, Inter. Held: Arsenal, Liverpool, Madrid, Inter.
+    expect(g.sections.map(s => [s.heading, s.collapsed ?? false, s.cards.map(c => `${c.id}:${c.display}`)])).toEqual([
+      ["Live now", false, ["ars-che:tile", "rma-sev:tile"]],
+      ["Later today", false, ["int-mil:tile"]],
+      ["Ready to claim", false, ["liv-new:tile"]],
+      ["Finished", true, ["avl-whu:row"]],
+      ["More on the Slate", true, ["bay-dor:row", "psg-bvb:row", "bar-atm:row"]],
     ]);
-    const liv = g.sections[2].cards[1];
+    const liv = g.sections[2].cards[0];
     expect(liv).toMatchObject({ chip: { label: "Claimable", tone: "win" }, claim: "Claim $40.00", held: true });
     // A settled Game shows the winning result and 0¢ on the others.
     expect(liv.prices!.map(t => [t.price, t.won])).toEqual([
@@ -82,8 +86,8 @@ describe("scene: live", () => {
       ["0¢", false],
       ["0¢", false],
     ]);
-    expect(g.sections[0].cards[2].chip).toEqual({ label: "Full time · awaiting Polymarket", tone: "warn" });
-    expect(g.sections[2].cards[0].prices).toBeNull(); // done Games show no prices
+    expect(g.sections[0].cards[1].chip).toEqual({ label: "Full time · awaiting Polymarket", tone: "warn" });
+    expect(g.sections[3].cards[0].prices).toBeNull(); // done Games show no prices
   });
 
   it("filters Games by league", () => {

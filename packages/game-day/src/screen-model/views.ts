@@ -51,7 +51,8 @@ export type PositionsView = {
   claim: PositionRowView[];
   next: PositionRowView[];
   emptyText: string | null;
-  find: { key: string; title: string; sub: string; open: Target }[];
+  /** The rail (at most 5, `rail: true`) then any other unheld live Stream markets. */
+  find: { key: string; title: string; sub: string; open: Target; rail?: boolean }[];
   panel: null | "whatif" | "details" | "liquidity";
   whatIfLabel: string;
   whatIfNote: string | null; // shown while What if is on and the details panel is closed
@@ -78,11 +79,18 @@ export type GameCardView = {
   claim: string | null; // "Claim $x"
   followLabel: string;
   followed: boolean;
+  /** What the Follow button sends: the home Team's registry slug, or its name. */
+  followKey: string;
+  /** Held Games are full tiles; followed-but-unheld ones are one-line rows until expanded. */
+  display: "tile" | "row";
+  expanded: boolean;
+  /** The one-line row text, e.g. "Arsenal 1–0 Chelsea · Live 61'". */
+  line: string;
 };
 
 export type GamesView = {
   leagues: { label: string; selected: boolean }[];
-  sections: { heading: string; cards: GameCardView[] }[];
+  sections: { heading: string; collapsed?: boolean; cards: GameCardView[] }[];
   footnote: string;
 };
 
@@ -170,6 +178,17 @@ export type DetailView =
       stream: { byline: string; holdNote: string | null; platform: string };
     };
 
+/** The Follow controls and the new Trader's first screen. */
+export type DiscoverView = {
+  /** Nothing followed and nothing held: the first screen shows top Games and every live Stream. */
+  newTrader: boolean;
+  leagues: { name: string; followed: boolean }[];
+  query: string;
+  search: { key: string; name: string; followed: boolean; leagues: number }[];
+  topGames: GameCardView[];
+  liveStreams: { id: string; coin: string; streamer: string; platform: string; viewers: string; markets: number }[];
+};
+
 export type HeaderView =
   | { signedIn: false; title: string }
   | {
@@ -189,6 +208,7 @@ export type ScreenView =
       positions: PositionsView;
       games: GamesView;
       streams: StreamsView;
+      discover: DiscoverView;
       detail: DetailView | null;
     };
 

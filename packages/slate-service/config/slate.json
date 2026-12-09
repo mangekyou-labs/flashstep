@@ -7,7 +7,9 @@
     { "slug": "sea", "name": "Serie A" },
     { "slug": "bun", "name": "Bundesliga" },
     { "slug": "fl1", "name": "Ligue 1" },
-    { "slug": "elc", "name": "Championship" }
+    { "slug": "elc", "name": "Championship" },
+    { "slug": "efl", "name": "EFL Cup" },
+    { "slug": "cdr", "name": "Copa del Rey" }
   ],
   "volumeFloorUsd": 10000,
   "gameDayStartUtcHour": 6,

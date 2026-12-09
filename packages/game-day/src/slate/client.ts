@@ -2,7 +2,7 @@
  * Browser side of the Slate service: one SSE stream, and a 5 s poll of the cached JSON if the
  * stream can't open or drops. Browsers only ever talk to the Slate service, never to Jupiter.
  */
-import type { SlateGame } from "~/screen-model";
+import type { SlateGame, TeamEntry } from "~/screen-model";
 
 export type SlatePayload = { now: number; games: SlateGame[]; sources: { prices: { stale: boolean }; scores: { stale: boolean } } };
 
@@ -57,4 +57,34 @@ export function connectSlate(d: SlateClientDeps): () => void {
     es?.close();
     if (timer) clearInterval(timer);
   };
+}
+
+type RegistryTeam = { slug: string; name: string; aliases?: string[]; entries?: { league: string }[] };
+
+/** The Team registry, for the Team search. An empty list if the service can't answer. */
+export async function fetchTeams(url: string, fetchFn: typeof fetch = fetch): Promise<TeamEntry[]> {
+  try {
+    const r = await fetchFn(`${url}/teams`);
+    if (!r.ok) return [];
+    const { teams } = (await r.json()) as { teams: RegistryTeam[] };
+    return teams.map(t => ({
+      slug: t.slug,
+      name: t.name,
+      aliases: t.aliases ?? [],
+      leagues: [...new Set((t.entries ?? []).map(e => e.league))],
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/** Game ids Jupiter suggests for a wallet, already kept to the Slate. Empty when signed out or on any failure. */
+export async function fetchSuggested(url: string, pubkey: string, fetchFn: typeof fetch = fetch): Promise<string[]> {
+  try {
+    const r = await fetchFn(`${url}/suggested/${encodeURIComponent(pubkey)}`);
+    if (!r.ok) return [];
+    return ((await r.json()) as { ids: string[] }).ids;
+  } catch {
+    return [];
+  }
 }

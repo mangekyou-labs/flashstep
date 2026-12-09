@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { connectSlate, type SlatePayload } from "./client";
+import { connectSlate, fetchSuggested, fetchTeams, type SlatePayload } from "./client";
 
 const payload = (now: number): SlatePayload => ({ now, games: [], sources: { prices: { stale: false }, scores: { stale: false } } });
 
@@ -39,5 +39,24 @@ describe("Slate client", () => {
     expect(down).toBe(1);
     expect(got).toEqual([1, 2, 3]); // immediately, then at 5 s and 10 s
     expect(fetchFn.mock.calls[0][0]).toBe("http://s/slate");
+  });
+});
+
+describe("Slate client: Teams and suggestions", () => {
+  it("loads the Team registry as Team entries (league slugs)", async () => {
+    const fetchFn = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ teams: [{ slug: "arsenal", name: "Arsenal", aliases: ["AFC"], entries: [{ league: "epl", abbr: "ars" }, { league: "ucl", abbr: "ars" }, { league: "epl", abbr: "ars" }] }] }),
+    })) as unknown as typeof fetch;
+    expect(await fetchTeams("http://s", fetchFn)).toEqual([{ slug: "arsenal", name: "Arsenal", aliases: ["AFC"], leagues: ["epl", "ucl"] }]);
+    expect(fetchFn).toHaveBeenCalledWith("http://s/teams");
+  });
+  it("loads suggested Game ids for a wallet, and an empty list when the service fails", async () => {
+    const ok = vi.fn(async () => ({ ok: true, json: async () => ({ ids: ["a", "b"] }) })) as unknown as typeof fetch;
+    expect(await fetchSuggested("http://s", "Pub1", ok)).toEqual(["a", "b"]);
+    expect(ok).toHaveBeenCalledWith("http://s/suggested/Pub1");
+    const bad = vi.fn(async () => { throw new Error("down"); }) as unknown as typeof fetch;
+    expect(await fetchSuggested("http://s", "Pub1", bad)).toEqual([]);
+    expect(await fetchTeams("http://s", bad)).toEqual([]);
   });
 });

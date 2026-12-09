@@ -6,3 +6,5 @@ export * from "./fixtures";
 export { usd, cents } from "./format";
 export { applyIntentToFixture } from "./demo";
 export type { Money, Tone } from "./format";
+export { toggleFollow, loadFollows, saveFollows, searchTeams, FOLLOWS_KEY } from "./follows";
+export type { TeamEntry } from "./follows";

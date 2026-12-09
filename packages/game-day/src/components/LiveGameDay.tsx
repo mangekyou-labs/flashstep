@@ -20,11 +20,15 @@ import {
   reduceUi,
   saveFollows,
   sceneSnapshot,
+  type Region,
   type Snapshot,
   type TabId,
   type TeamEntry,
   toggleFollow,
 } from "~/screen-model";
+import { fetchGamePositions, GameOrderError, runGameOrder } from "~/games/orders";
+import { planGameTrade } from "~/games/plan";
+import { type JupPosition, positionsFromJupiter } from "~/games/positions";
 import { connectSlate, fetchSuggested, fetchTeams, type SlatePayload } from "~/slate/client";
 import { DepositSheet, FirstTradeSheetView, SignInSheet } from "./AuthSheets";
 import { GameDayScreen } from "./GameDayScreen";
@@ -43,7 +47,7 @@ const env = {
 const PREDICT_URL = process.env.NEXT_PUBLIC_PREDICT_URL;
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 
-export function LiveGameDay(props: { url: string; tab: TabId }) {
+export function LiveGameDay(props: { url: string; tab: TabId; region?: Region }) {
   // Privy loads only when configured, so the rest works without an app id.
   return PRIVY_APP_ID ? (
     <PrivyRoot appId={PRIVY_APP_ID}>
@@ -54,7 +58,7 @@ export function LiveGameDay(props: { url: string; tab: TabId }) {
   );
 }
 
-function Live({ url, tab }: { url: string; tab: TabId }) {
+function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?: Region }) {
   const privy: PrivyApi | null = usePrivyApi();
   const account = useAccount(env, privy);
   const { me, client } = account;
@@ -68,6 +72,7 @@ function Live({ url, tab }: { url: string; tab: TabId }) {
   const [toast, setToast] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [solUsd, setSolUsd] = useState<number | null>(null);
+  const [rawPositions, setRawPositions] = useState<JupPosition[]>([]);
   const [ui, setUi] = useState(() => initialUi({ tab: tab === "positions" ? "games" : tab }));
 
   const say = useCallback((text: string) => {
@@ -75,19 +80,6 @@ function Live({ url, tab }: { url: string; tab: TabId }) {
     setTimeout(() => setToast(null), 2600);
   }, []);
 
-  useEffect(
-    () =>
-      connectSlate({
-        url,
-        onPayload: payload => {
-          setDown(false);
-          // Countdowns use the browser clock plus the server's offset.
-          setSlate({ payload, offsetMs: payload.now * 1000 - Date.now() });
-        },
-        onDown: () => setDown(true),
-      }),
-    [url],
-  );
   // Follows live on this device until there is an account. Read after mount so the server and first client render agree.
   useEffect(() => setLocalFollows(loadFollows(window.localStorage)), []);
   useEffect(() => {
@@ -107,6 +99,30 @@ function Live({ url, tab }: { url: string; tab: TabId }) {
     if (sheet === "deposit" && wallet && env.accountUrl) void fetchSolUsd({ base: env.accountUrl, taker: wallet }).then(setSolUsd);
   }, [sheet, wallet]);
 
+  const refreshPositions = useCallback(async () => {
+    if (!wallet) return setRawPositions([]);
+    const r = await fetchGamePositions(url, wallet);
+    if (r) setRawPositions(r as JupPosition[]); // on a failed read keep what we had
+  }, [url, wallet]);
+  useEffect(() => void refreshPositions(), [refreshPositions]);
+  const mapped = useMemo(() => positionsFromJupiter(rawPositions, (slate?.payload.games ?? []) as never), [rawPositions, slate]);
+  // Games the Trader holds stay on the live poll, so a held Game never ages out of the Slate.
+  const heldKey = mapped.gameIds.join(",");
+
+  useEffect(
+    () =>
+      connectSlate({
+        url,
+        onPayload: payload => {
+          setDown(false);
+          // Countdowns use the browser clock plus the server's offset.
+          setSlate({ payload, offsetMs: payload.now * 1000 - Date.now() });
+        },
+        onDown: () => setDown(true),
+        held: heldKey ? heldKey.split(",") : undefined,
+      }),
+    [url, heldKey],
+  );
   const follows = me ? me.follows : localFollows;
 
   const snapshot: Snapshot = useMemo(() => {
@@ -120,7 +136,8 @@ function Live({ url, tab }: { url: string; tab: TabId }) {
       teams,
       suggested,
       slate: slate?.payload.games ?? [],
-      positions: [],
+      region,
+      positions: mapped.positions,
       streams: [],
       readings: {},
       wallet: {
@@ -132,9 +149,10 @@ function Live({ url, tab }: { url: string; tab: TabId }) {
         ackStream: me?.acks.stream ?? false,
         ackGame: me?.acks.game ?? false,
         noDevnet: account.noDevnet,
+        ofac: me?.ofac ?? false,
       },
     };
-  }, [clock, slate, follows, teams, suggested, me, account.balances, account.via, account.noDevnet]);
+  }, [clock, slate, follows, teams, suggested, me, account.balances, account.via, account.noDevnet, region, mapped.positions]);
   const view = useMemo(() => buildScreen(snapshot, ui), [snapshot, ui]);
 
   const ackKind: "stream" | "game" = ui.detail?.kind === "game" ? "game" : "stream";
@@ -169,9 +187,22 @@ function Live({ url, tab }: { url: string; tab: TabId }) {
         });
         return;
       }
+      const isGameTrade = a.type === "sell-game-position" || ((a.type === "buy" || a.type === "sell") && a.target.kind === "game");
+      if (isGameTrade) {
+        const plan = planGameTrade(a, ui.detail, (slate?.payload.games ?? []) as never, mapped.positions);
+        if ("error" in plan) return say(plan.error);
+        if (!env.mainnetRpc) return say("Games aren't set up in this build.");
+        void runGameOrder({ base: url, rpc: env.mainnetRpc, order: plan, sign: tx => account.signTransaction(tx, "solana:mainnet") })
+          .then(async () => {
+            say(plan.kind === "buy" ? "Order sent. It fills on Polymarket in a moment." : "Sell sent. It fills on Polymarket in a moment.");
+            await Promise.all([refreshPositions(), account.refreshBalances()]);
+          })
+          .catch(e => say(e instanceof GameOrderError && e.reason === "moved" ? `${e.message} Now ${e.priceCents}¢.` : e instanceof Error ? e.message : "The order did not go through."));
+        return;
+      }
       if (a.type === "buy" || a.type === "sell") return say("Trading isn't live in this build yet.");
     },
-    [snapshot, me, client, account, say],
+    [snapshot, me, client, account, say, ui.detail, slate, mapped.positions, url, refreshPositions],
   );
 
   const accountSlot = me ? (

@@ -19,6 +19,8 @@ export type AccountServiceDeps = {
   privy?: PrivyVerifier;
   /** Set false on plain-http localhost. */
   secureCookie?: boolean;
+  /** Parent domain for the session cookie (e.g. example.com), so the Slate service's order proxy sees it too. */
+  cookieDomain?: string;
   /** OFAC SDN screen for a wallet address. Absent: nobody is flagged. */
   sanctioned?: (address: string) => boolean;
 };
@@ -95,7 +97,7 @@ export class AccountService {
       delete this.d.store.data.sessions[sid];
       this.d.store.save();
     }
-    return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${this.secure()}`;
+    return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${this.domain()}${this.secure()}`;
   }
 
   mergeFollows(accountId: string, local: string[]): string[] {
@@ -155,7 +157,8 @@ export class AccountService {
 
   private mac = (sid: string) => createHmac("sha256", this.d.secret).update(sid).digest("base64url");
   private cookieFor = (sid: string) =>
-    `${COOKIE}=${sid}.${this.mac(sid)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MS / 1000}${this.secure()}`;
+    `${COOKIE}=${sid}.${this.mac(sid)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MS / 1000}${this.domain()}${this.secure()}`;
+  private domain = () => (this.d.cookieDomain ? `; Domain=${this.d.cookieDomain}` : "");
   private secure = () => (this.d.secureCookie === false ? "" : "; Secure");
   private unsign(cookie: string | undefined): string | null {
     const raw = cookie?.startsWith(`${COOKIE}=`) ? cookie.slice(COOKIE.length + 1) : undefined;

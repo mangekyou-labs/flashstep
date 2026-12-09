@@ -101,6 +101,7 @@ export async function main() {
     secret,
     privy,
     sanctioned: loadSanctionedSolana(),
+    cookieDomain: process.env.COOKIE_DOMAIN,
     secureCookie: process.env.INSECURE_COOKIE !== "1",
   });
   const port = Number(process.env.PORT ?? 3400);

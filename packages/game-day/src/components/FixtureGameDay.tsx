@@ -11,6 +11,7 @@ import {
   isScene,
   isUiAction,
   reduceUi,
+  type Region,
   type Scene,
   sceneSnapshot,
   type TabId,
@@ -20,12 +21,12 @@ import { fixtureSamples, runCheck } from "~/check/run";
 import { GameDayScreen } from "./GameDayScreen";
 import { LiveGameDay } from "./LiveGameDay";
 
-export function FixtureGameDay() {
+export function FixtureGameDay({ region = "full" }: { region?: Region }) {
   const sp = useSearchParams();
   const raw = sp.get("scene");
   // NEXT_PUBLIC_SLATE_URL points at the Slate service; ?scene= keeps the fixtures.
   const slateUrl = process.env.NEXT_PUBLIC_SLATE_URL;
-  if (slateUrl && raw === null) return <LiveGameDay url={slateUrl} tab={(["games", "streams"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "games") as TabId} />;
+  if (slateUrl && raw === null) return <LiveGameDay url={slateUrl} region={region} tab={(["games", "streams"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "games") as TabId} />;
   const scene = isScene(raw) ? raw : "live";
   const tab = (["games", "streams"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "positions") as TabId;
   return <Inner key={scene} scene={scene} tab={tab} />;

@@ -178,3 +178,11 @@ describe("OFAC screening at sign-in", () => {
     expect(svc.eligibility(r.account.id).gameAck).toBe(true);
   });
 });
+
+describe("session cookie domain", () => {
+  it("can be scoped to the parent domain so the order proxy sees the session", async () => {
+    const w = wallet();
+    const svc = new AccountService({ store: createMemoryStore(), domain: "game.example", secret: "s", cookieDomain: "example.com" });
+    expect((await signInWith(svc, w)).setCookie).toMatch(/; Domain=example\.com/);
+  });
+});

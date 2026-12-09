@@ -108,6 +108,15 @@ pub struct InitializeMarket<'info> {
     pub token_program: Program<'info, Token>,
 }
 
+/// The accounts a market points at.
+pub struct MarketKeys {
+    pub collateral_mint: Pubkey,
+    pub yes_mint: Pubkey,
+    pub no_mint: Pubkey,
+    pub vault: Pubkey,
+    pub fee_vault: Pubkey,
+}
+
 pub fn handler(
     ctx: Context<InitializeMarket>,
     market_id: u64,
@@ -115,7 +124,30 @@ pub fn handler(
     terms: MarketTerms,
 ) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
+    let keys = MarketKeys {
+        collateral_mint: ctx.accounts.collateral_mint.key(),
+        yes_mint: ctx.accounts.yes_mint.key(),
+        no_mint: ctx.accounts.no_mint.key(),
+        vault: ctx.accounts.vault.key(),
+        fee_vault: ctx.accounts.fee_vault.key(),
+    };
+    let authority = ctx.accounts.authority.key();
+    let bump = ctx.bumps.market;
+    fill_market(&mut ctx.accounts.market, now, authority, market_id, &name, terms, &keys, bump)
+}
 
+/// Validate the terms and write a fresh market. Shared by `initialize_market` and the
+/// Streamer-signed `open_market`.
+pub fn fill_market(
+    market: &mut Market,
+    now: i64,
+    authority: Pubkey,
+    market_id: u64,
+    name: &str,
+    terms: MarketTerms,
+    keys: &MarketKeys,
+    bump: u8,
+) -> Result<()> {
     /// Permitted explicit initial price range (1% to 99% in basis points).
     const MIN_INIT_PRICE_BPS: u16 = 100;
     const MAX_INIT_PRICE_BPS: u16 = 9900;
@@ -149,13 +181,12 @@ pub fn handler(
     let fee_bps = terms.fee_bps.unwrap_or(DEFAULT_FEE_BPS);
     require!(fee_bps <= MAX_FEE_BPS, PmAmmError::FeeTooHigh);
 
-    let market = &mut ctx.accounts.market;
-    market.authority = ctx.accounts.authority.key();
+    market.authority = authority;
     market.market_id = market_id;
-    market.collateral_mint = ctx.accounts.collateral_mint.key();
-    market.yes_mint = ctx.accounts.yes_mint.key();
-    market.no_mint = ctx.accounts.no_mint.key();
-    market.vault = ctx.accounts.vault.key();
+    market.collateral_mint = keys.collateral_mint;
+    market.yes_mint = keys.yes_mint;
+    market.no_mint = keys.no_mint;
+    market.vault = keys.vault;
     market.start_ts = now;
     market.end_ts = cutoff;
 
@@ -175,7 +206,7 @@ pub fn handler(
     market.total_lp_shares = 0;
     market.resolved = false;
     market.outcome = 0;
-    market.bump = ctx.bumps.market;
+    market.bump = bump;
     market.initial_price_bps = terms.initial_price_bps;
     market.unclaimed_excess_yes = 0;
     market.unclaimed_excess_no = 0;
@@ -195,7 +226,7 @@ pub fn handler(
     market.reading_market = terms.reading_market;
     market.start_pinned_at = terms.start_pinned_at;
     market.end_pinned_at = terms.end_pinned_at;
-    market.fee_vault = ctx.accounts.fee_vault.key();
+    market.fee_vault = keys.fee_vault;
     market.fee_recipient = terms.fee_recipient;
     market.settled_at = 0;
     market.streamer = Pubkey::default();

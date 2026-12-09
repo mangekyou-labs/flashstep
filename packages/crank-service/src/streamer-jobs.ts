@@ -1,11 +1,11 @@
 /** Turns an accepted menu choice into the Crank's work: the Sampler's lookbacks and the keeper's job. Pure apart from the PDA lookup. */
-import { LOOKBACK_SECS, marketPda } from "@flashstep/predict-client";
+import { forkPdas, LOOKBACK_SECS, marketPda } from "@flashstep/predict-client";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Address } from "@solana/kit";
 import type { Role } from "./heartbeat.ts";
 import type { MarketKeeper, OpenPairResult } from "./keeper.ts";
-import type { OpenChoice, StreamRecord } from "./streams.ts";
+import type { ForkLeg, ForkPlan, OpenChoice, StreamRecord } from "./streams.ts";
 
 /** Seconds from the request to the opening Reading's pin: more than Predict's 300 s minimum is met by the window itself. */
 export const LEAD_SECS = 120;
@@ -17,7 +17,32 @@ export type PairJob = { kind: "pair"; streamId: string; coin: string; mint: stri
 export type StreamerJob = UpDownJob | PairJob;
 /** The Sampler's schedule entry shape. */
 export type Lookback = { market: string; mint: string; pinnedAt: number };
-export type PlannedJob = { job: StreamerJob; endPinnedAt: number; lookbacks: Lookback[] };
+/** `fork` jobs are Streamer-signed (ticket 23): the hosts sample their Readings and never create the markets. */
+export type PlannedJob = { job: StreamerJob; endPinnedAt: number; lookbacks: Lookback[]; fork?: true; plan?: ForkPlan };
+
+/** What the keeper may open for a planned job: nothing for a fork job, whose Streamer signs the opening. */
+export const keeperJob = (p: PlannedJob): StreamerJob | null => (p.fork ? null : p.job);
+
+/** The fork path: the same menu and timing, but the Readings are filed under the fork's market addresses and the plan goes to the Streamer to sign. */
+export async function planForkJob(a: { now: number; choice: OpenChoice; stream: StreamRecord; ids: { next(): bigint } }): Promise<PlannedJob> {
+  const base = await planJob(a);
+  const start = a.now + LEAD_SECS;
+  const pair = a.choice === "pair-20" || a.choice === "pair-50";
+  const lo = pair ? BigInt((base.job as PairJob).lowId) : BigInt((base.job as UpDownJob).marketId);
+  const legs: ForkLeg[] = pair
+    ? [
+        { marketId: String(lo), menu: a.choice === "pair-20" ? "Pair20Low" : "Pair50Low", readingId: String(lo) },
+        { marketId: (base.job as PairJob).highId, menu: a.choice === "pair-20" ? "Pair20High" : "Pair50High", readingId: String(lo) },
+      ]
+    : [{ marketId: String(lo), menu: a.choice === "updown-5" ? "UpDown5" : "UpDown15", readingId: String(lo) }];
+  const market = await forkPdas.market(lo);
+  return {
+    ...base,
+    fork: true,
+    plan: { streamId: a.stream.id, mint: a.stream.mint, startPinnedAt: start, endPinnedAt: base.endPinnedAt, legs },
+    lookbacks: base.lookbacks.map(l => ({ ...l, market })),
+  };
+}
 
 export async function planJob(a: { now: number; choice: OpenChoice; stream: StreamRecord; ids: { next(): bigint } }): Promise<PlannedJob> {
   const { stream, now } = a;

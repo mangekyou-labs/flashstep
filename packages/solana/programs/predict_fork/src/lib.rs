@@ -39,11 +39,13 @@ pub mod settlement;
 pub mod vault;
 pub mod vault_math;
 pub mod state;
+pub mod streamer;
 
 use anchor_lang::prelude::*;
 
 pub use instructions::*;
 pub use state::*;
+pub use streamer::{Menu, RentPool, Streamer};
 
 declare_id!("NAPdmzere4epmLakZ3YvRtxwpPdGdfvnxxEEJxpbaBs");
 
@@ -214,5 +216,44 @@ pub mod predict_fork {
     /// Pay a vault-seeded market's fees 80% vault / 10% Streamer / 10% product.
     pub fn sweep_fees_split(ctx: Context<SweepFeesSplit>) -> Result<()> {
         instructions::vault_market::sweep_fees_split(ctx)
+    }
+
+    // ----- Streamer-signed markets -----
+
+    /// Create the rent pool the product funds with plain transfers.
+    pub fn init_rent_pool(ctx: Context<InitRentPool>) -> Result<()> {
+        instructions::streamer_admin::init_rent_pool(ctx)
+    }
+
+    /// Registry authority only: link a wallet to a Stream and mint, set `verified`.
+    pub fn set_streamer(
+        ctx: Context<SetStreamer>,
+        wallet: Pubkey,
+        stream_id: [u8; 32],
+        mint: Pubkey,
+        verified: bool,
+        quote_usdc: u64,
+    ) -> Result<()> {
+        instructions::streamer_admin::set_streamer(ctx, wallet, stream_id, mint, verified, quote_usdc)
+    }
+
+    /// Registry authority or the vault's opener: refresh the quote reserve Q.
+    pub fn set_streamer_quote(ctx: Context<SetStreamerQuote>, quote_usdc: u64) -> Result<()> {
+        instructions::streamer_admin::set_streamer_quote(ctx, quote_usdc)
+    }
+
+    /// A verified Streamer's rent advance for the `open_market` instructions that follow.
+    pub fn advance_rent(ctx: Context<AdvanceRent>, legs: u8) -> Result<()> {
+        instructions::streamer_admin::advance_rent(ctx, legs)
+    }
+
+    /// A verified Streamer opens a market on their own coin; the vault seeds it.
+    pub fn open_market(ctx: Context<OpenMarket>, args: OpenMarketArgs) -> Result<()> {
+        instructions::open_market::open_market(ctx, args)
+    }
+
+    /// Permissionless, after `settle_position`: return the vault-side rent to the pool.
+    pub fn close_market_accounts(ctx: Context<CloseMarketAccounts>) -> Result<()> {
+        instructions::streamer_admin::close_market_accounts(ctx)
     }
 }

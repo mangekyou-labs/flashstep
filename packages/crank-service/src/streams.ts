@@ -31,7 +31,11 @@ export type StreamRecord = {
   coin?: string;
 };
 
-export type OpenerResult = { offered: true; endPinnedAt: number } | { offered: false; message: string };
+/** On the fork path the Streamer signs the opening: the Crank only plans it and samples the Readings. */
+export type ForkLeg = { marketId: string; menu: "UpDown5" | "UpDown15" | "Pair20Low" | "Pair20High" | "Pair50Low" | "Pair50High"; readingId: string };
+export type ForkPlan = { streamId: string; mint: string; startPinnedAt: number; endPinnedAt: number; legs: ForkLeg[] };
+
+export type OpenerResult = { offered: true; endPinnedAt: number; plan?: ForkPlan } | { offered: false; message: string };
 export type OpenedMarket = { choice: OpenChoice; endPinnedAt: number };
 
 export type StreamDeskConfig = {
@@ -64,7 +68,7 @@ export type RequestRefusal =
   | "not-offered"
   | "crank-error";
 
-export type OpenResult = { opened: true; choice: OpenChoice; endPinnedAt: number } | { opened: false; reason: RequestRefusal; message: string };
+export type OpenResult = { opened: true; choice: OpenChoice; endPinnedAt: number; plan?: ForkPlan } | { opened: false; reason: RequestRefusal; message: string };
 
 const MESSAGES: Record<Exclude<RequestRefusal, "not-offered" | "crank-error">, string> = {
   "bad-request": "That is not a request the console sends",
@@ -138,7 +142,7 @@ export async function walletSigned(wallet: string, message: string, signatureB64
   }
 }
 
-type Slot = { kind: "updown" | "pair"; choice: OpenChoice; endPinnedAt: number };
+type Slot = { kind: "updown" | "pair"; choice: OpenChoice; endPinnedAt: number; plan?: ForkPlan };
 
 export class StreamDesk {
   readonly #c: StreamDeskConfig;
@@ -224,6 +228,17 @@ export class StreamDesk {
     if (s) s.ended = true;
   }
 
+  /** Fork plans of this Stream's markets that have not ended: what the Streamer may sign and Kora may sponsor. */
+  forkPlans(id: string): ForkPlan[] {
+    const now = this.#c.now();
+    return (this.#slots.get(id) ?? []).filter(s => s.endPinnedAt > now && s.plan).map(s => s.plan as ForkPlan);
+  }
+
+  /** Every live fork plan of the Streams this wallet owns. */
+  forkPlansOf(wallet: string): ForkPlan[] {
+    return this.list().filter(s => s.streamer === wallet).flatMap(s => this.forkPlans(s.id));
+  }
+
   /** Markets of this Stream whose end Reading has not passed yet. */
   openMarkets(id: string): OpenedMarket[] {
     const now = this.#c.now();
@@ -268,7 +283,8 @@ export class StreamDesk {
       return { opened: false, reason: "not-offered", message: out.message };
     }
     slot.endPinnedAt = out.endPinnedAt;
-    return { opened: true, choice: req.choice, endPinnedAt: out.endPinnedAt };
+    slot.plan = out.plan;
+    return { opened: true, choice: req.choice, endPinnedAt: out.endPinnedAt, ...(out.plan ? { plan: out.plan } : {}) };
   }
 }
 

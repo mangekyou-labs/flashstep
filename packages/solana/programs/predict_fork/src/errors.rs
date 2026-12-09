@@ -92,6 +92,27 @@ pub enum PmAmmError {
     PositionClosed,
     #[msg("Amount must be above zero")]
     ZeroAmount,
+    // ----- Streamer-signed markets -----
+    #[msg("The Streamer is not verified")]
+    NotVerified,
+    #[msg("The rent pool cannot cover this opening")]
+    RentPoolEmpty,
+    #[msg("A rent advance must be followed by this Streamer's open_market")]
+    RentNotSpent,
+    #[msg("The vault position is not closed yet")]
+    PositionNotClosed,
+    #[msg("This market was not opened by a Streamer")]
+    NotStreamerOpened,
+    #[msg("The market is not on this Streamer's coin")]
+    WrongMint,
+    #[msg("The menu choice does not fit the terms")]
+    BadMenu,
+    #[msg("The Streamer already has a market of this kind running")]
+    StreamBusy,
+    #[msg("A pair opens both sides in one transaction or neither")]
+    PairIncomplete,
+    #[msg("Too early or too late to open on this Reading")]
+    OpenWindow,
 }
 
 /// The vault's errors live in the same enum (Anchor allows one error enum per program).

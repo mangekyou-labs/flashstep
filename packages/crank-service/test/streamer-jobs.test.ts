@@ -52,3 +52,35 @@ describe("planning the Crank's work for a menu choice", () => {
     }
   });
 });
+
+import { forkPdas } from "@flashstep/predict-client";
+import { keeperJob, planForkJob } from "../src/streamer-jobs.ts";
+
+describe("planning on the fork: the Streamer signs, the Crank only samples", () => {
+  it("Up or down: one leg, Readings filed under the FORK's market address", async () => {
+    const p = await planForkJob({ now: NOW, choice: "updown-15", stream, ids });
+    expect(p.fork).toBe(true);
+    expect(p.plan).toEqual({ streamId: "stream-1", mint: stream.mint, startPinnedAt: NOW + 120, endPinnedAt: NOW + 120 + 930, legs: [{ marketId: String(p.plan!.legs[0].marketId), menu: "UpDown15", readingId: p.plan!.legs[0].marketId }] });
+    const market = await forkPdas.market(BigInt(p.plan!.legs[0].marketId));
+    expect(p.lookbacks).toEqual([
+      { market, mint: stream.mint, pinnedAt: NOW + 120 },
+      { market, mint: stream.mint, pinnedAt: NOW + 120 + 930 },
+    ]);
+  });
+
+  it("a pair: Low then High, the High leg's Readings filed under the Low id", async () => {
+    const p = await planForkJob({ now: NOW, choice: "pair-50", stream, ids });
+    const [lo, hi] = p.plan!.legs;
+    expect([lo.menu, hi.menu]).toEqual(["Pair50Low", "Pair50High"]);
+    expect(hi.readingId).toBe(lo.marketId);
+    expect(p.plan!.endPinnedAt).toBe(NOW + 120 + 3630);
+    expect(p.lookbacks[0].market).toBe(await forkPdas.market(BigInt(lo.marketId)));
+  });
+
+  it("the keeper is handed nothing for a fork job and the whole job on the Predict path", async () => {
+    const fork = await planForkJob({ now: NOW, choice: "updown-5", stream, ids });
+    expect(keeperJob(fork)).toBeNull();
+    const predict = await planJob({ now: NOW, choice: "updown-5", stream, ids });
+    expect(keeperJob(predict)).toBe(predict.job);
+  });
+});

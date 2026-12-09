@@ -7,7 +7,7 @@
  */
 import { claimFaucet } from "@flashstep/predict-client";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { FAUCET_FAILED, getDemoUsdc } from "~/auth/faucet";
 import { type Sheet, routeIntent } from "~/auth/sheets";
 import { fetchSolUsd, getUsdcPlan, runSwap, type SwapPlan, topUpPlan } from "~/auth/swap";
@@ -32,7 +32,10 @@ import { jsonRpc, readMarketResults } from "~/games/market-result";
 import { planGameClaims, planGameTrade } from "~/games/plan";
 import { type JupPosition, positionsFromJupiter } from "~/games/positions";
 import { connectSlate, fetchSuggested, fetchTeams, type SlatePayload } from "~/slate/client";
-import { type OpenTarget, openFromSearch } from "~/alerts/alerts";
+import type { OpenTarget } from "~/alerts/alerts";
+import { type DeepLink, openFromLink } from "~/share/deeplink";
+import { inAppBrowser } from "~/share/links";
+import { useFollowLink } from "./useFollowLink";
 import { AlertSettings } from "./AlertSettings";
 import { useAlerts } from "./useAlerts";
 import { DepositSheet, FirstTradeSheetView, SignInSheet } from "./AuthSheets";
@@ -52,7 +55,7 @@ const env = {
 const PREDICT_URL = process.env.NEXT_PUBLIC_PREDICT_URL;
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 
-export function LiveGameDay(props: { url: string; tab: TabId; region?: Region }) {
+export function LiveGameDay(props: { url: string; tab: TabId; region?: Region; link: DeepLink | null }) {
   // Privy loads only when configured, so the rest works without an app id.
   return PRIVY_APP_ID ? (
     <PrivyRoot appId={PRIVY_APP_ID}>
@@ -63,7 +66,7 @@ export function LiveGameDay(props: { url: string; tab: TabId; region?: Region })
   );
 }
 
-function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?: Region }) {
+function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; region?: Region; link: DeepLink | null }) {
   const privy: PrivyApi | null = usePrivyApi();
   const account = useAccount(env, privy);
   const { me, client } = account;
@@ -71,14 +74,17 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
   const [slate, setSlate] = useState<{ payload: SlatePayload; offsetMs: number } | null>(null);
   const [down, setDown] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
-  const [localFollows, setLocalFollows] = useState<string[]>([]);
+  const [localFollows, setLocalFollows] = useState<string[] | null>(null);
   const [teams, setTeams] = useState<TeamEntry[]>([]);
   const [suggested, setSuggested] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [solUsd, setSolUsd] = useState<number | null>(null);
   const [rawPositions, setRawPositions] = useState<JupPosition[]>([]);
-  const [ui, setUi] = useState(() => initialUi({ tab: tab === "positions" ? "games" : tab }));
+  const [ui, setUi] = useState(() => {
+    const first = initialUi({ tab: tab === "positions" ? "games" : tab });
+    return link ? openFromLink(first, link) : first;
+  });
 
   const say = useCallback((text: string) => {
     setToast(text);
@@ -113,7 +119,8 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
   const mapped = useMemo(() => positionsFromJupiter(rawPositions, (slate?.payload.games ?? []) as never), [rawPositions, slate]);
   // Games the Trader holds stay on the live poll, so a held Game never ages out of the Slate. Every held event id goes,
   // so a Game from an earlier day, or one we don't list yet, is carried until claimed (the service drops non-football).
-  const heldKey = [...new Set([...mapped.gameIds, ...mapped.eventIds])].join(",");
+  const linkedGame = link?.kind === "game" ? [link.id] : [];
+  const heldKey = [...new Set([...linkedGame, ...mapped.gameIds, ...mapped.eventIds])].join(",");
 
   // Claimable flips on Jupiter's onchain MarketResult, read from our own RPC: not on `/positions`.
   const [marketResults, setMarketResults] = useState<Record<string, MarketOutcome>>({});
@@ -145,7 +152,7 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
       }),
     [url, heldKey],
   );
-  const follows = me ? me.follows : localFollows;
+  const follows = useMemo(() => [...new Set([...(me?.follows ?? []), ...(localFollows ?? [])])], [me, localFollows]);
 
   const snapshot: Snapshot = useMemo(() => {
     const base = sceneSnapshot("new");
@@ -180,14 +187,13 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
 
   const openTarget = useCallback((t: OpenTarget) => setUi(u => reduceUi(u, t.kind === "game" ? { type: "open-game", id: t.id } : { type: "open-market", id: t.id })), []);
   const alerts = useAlerts({ client, wallet: me?.wallet, snapshot, say, onOpen: openTarget });
-  // A notification link (`?open=game:<id>`) opens that market's detail once the Slate is here.
-  const deepLinked = useRef(false);
-  useEffect(() => {
-    if (!slate || deepLinked.current) return;
-    deepLinked.current = true;
-    const t = openFromSearch(window.location.search);
-    if (t) openTarget(t);
-  }, [slate, openTarget]);
+  const changeLocalFollow = useCallback((key: string, following: boolean) => {
+    const current = loadFollows(window.localStorage);
+    const next = following ? [...new Set([...current, key])] : current.filter(f => f !== key);
+    saveFollows(window.localStorage, next);
+    setLocalFollows(next);
+  }, []);
+  const followToast = useFollowLink(link, snapshot, localFollows !== null, changeLocalFollow);
 
   const ackKind: "stream" | "game" = ui.detail?.kind === "game" ? "game" : "stream";
 
@@ -206,9 +212,13 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
       if (a.type === "toggle-follow") {
         const r = toggleFollow(snapshot, a.name);
         if (r.rejected) return say("Only Teams and leagues can be Followed.");
-        setLocalFollows(r.follows);
-        saveFollows(window.localStorage, r.follows);
-        if (me) void client?.setFollows(r.follows).then(() => account.refresh());
+        changeLocalFollow(a.name, r.follows.includes(a.name));
+        if (me) {
+          const saved = r.follows.includes(a.name)
+            ? [...new Set([...me.follows, a.name])]
+            : me.follows.filter(f => f !== a.name);
+          void client?.setFollows(saved).then(() => account.refresh());
+        }
         return;
       }
       const route = routeIntent(a, { signedIn: !!me });
@@ -251,7 +261,7 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
       }
       if (a.type === "buy" || a.type === "sell") return say("Trading isn't live in this build yet.");
     },
-    [snapshot, me, client, account, say, ui.detail, slate, mapped.positions, marketResults, url, refreshPositions],
+    [snapshot, me, client, account, say, changeLocalFollow, ui.detail, slate, mapped.positions, marketResults, url, refreshPositions],
   );
 
   const accountSlot = me ? (
@@ -275,18 +285,19 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
   if (!slate) return <p className="p-6">{down ? "Games are unavailable right now." : "Loading the Slate…"}</p>;
   return (
     <>
-      <GameDayScreen view={view} dispatch={dispatch} toast={toast} accountSlot={accountSlot} />
+      <GameDayScreen view={view} dispatch={dispatch} toast={toast} accountSlot={accountSlot} shared={link} followToast={followToast} />
       {sheet === "sign-in" && !me && (
         <SignInSheet
           onClose={() => setSheet(null)}
           privy={privy}
           wallets={account.wallets}
+          inAppBrowser={!!inAppBrowser(window.navigator.userAgent)}
           onPrivyLoggedIn={async () => {
-            await account.signInPrivy(localFollows);
+            await account.signInPrivy(localFollows ?? []);
             setSheet(null);
           }}
           onWallet={async w => {
-            await account.signInWallet(w, localFollows);
+            await account.signInWallet(w, localFollows ?? []);
             setSheet(null);
           }}
         />

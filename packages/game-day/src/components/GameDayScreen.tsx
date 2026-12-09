@@ -1,12 +1,15 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { buildCard } from "~/share/card";
+import type { DeepLink } from "~/share/deeplink";
+import { ShareCardPreview } from "./ShareSheet";
 import type { Action, ScreenView, TabId } from "~/screen-model";
 import { DetailPanel } from "./DetailPanel";
 import { GamesTab } from "./GamesTab";
 import { PositionsTab } from "./PositionsTab";
 import { StreamsTab } from "./StreamsTab";
-import { Badge, card, ghostButton, hair, inkButton, moneyColor, num, selectedFill } from "./kit";
+import { Badge, Sheet, card, ghostButton, hair, inkButton, moneyColor, num, selectedFill } from "./kit";
 
 const TABS: [TabId, string][] = [
   ["positions", "Positions"],
@@ -15,9 +18,23 @@ const TABS: [TabId, string][] = [
 ];
 
 /** Renders a ScreenView. Everything shown, and every action, comes from the view. */
-export function GameDayScreen({ view, dispatch: dispatchOut, toast, accountSlot }: { view: ScreenView; dispatch: (a: Action) => void; toast: string | null; accountSlot?: ReactNode }) {
+export function GameDayScreen({ view, dispatch: dispatchOut, toast, accountSlot, shared, followToast }: {
+  view: ScreenView;
+  dispatch: (a: Action) => void;
+  toast: string | null;
+  accountSlot?: ReactNode;
+  shared?: DeepLink | null;
+  followToast?: { message: string; undo: () => void } | null;
+}) {
+  const [dismissedShare, setDismissedShare] = useState(false);
+  const preview = !dismissedShare && shared && (shared.kind === "game" || shared.kind === "market") && shared.card ? buildCard(shared.card) : undefined;
+  const closePreview = () => setDismissedShare(true);
   /** How things settle is a public page, so every mode opens it the same way. */
-  const dispatch = (a: Action) => (a.type === "about" ? window.location.assign("/settle") : dispatchOut(a));
+  const dispatch = (a: Action) => {
+    if (a.type === "about") return window.location.assign("/settle");
+    if (a.type === "close-detail" || a.type === "open-game" || a.type === "open-market") closePreview();
+    dispatchOut(a);
+  };
   if (view.kind === "blocked")
     return (
       <div className="flex min-h-[70vh] flex-col items-center justify-center gap-2 p-6 text-center">
@@ -84,10 +101,17 @@ export function GameDayScreen({ view, dispatch: dispatchOut, toast, accountSlot 
       {view.tab === "positions" && <PositionsTab v={view.positions} discover={view.discover} dispatch={dispatch} />}
       {view.tab === "games" && <GamesTab v={view.games} discover={view.discover} dispatch={dispatch} />}
       {view.tab === "streams" && <StreamsTab v={view.streams} dispatch={dispatch} />}
-      {view.detail && <DetailPanel d={view.detail} dispatch={dispatch} />}
-      {toast && (
+      {view.detail && <DetailPanel key={view.detail.id} d={view.detail} dispatch={dispatch} preview={shared && "id" in shared && view.detail.kind === shared.kind && view.detail.id === shared.id ? preview : undefined} />}
+      {!view.detail && preview && (
+        <Sheet title={preview.title} onClose={closePreview}>
+          <ShareCardPreview preview={preview} label="Shared card" />
+          <p className="text-sm">This market is unavailable on the current Slate.</p>
+        </Sheet>
+      )}
+      {(toast || followToast) && (
         <div role="status" className="fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-[6px] bg-[#1c1c1a] px-3 py-2 text-sm text-white shadow-lg dark:bg-[#f3f4f2] dark:text-[#171a18]">
-          {toast}
+          {toast ?? followToast?.message}
+          {!toast && followToast && <button type="button" className="ml-2 min-h-11 px-2 underline underline-offset-2" onClick={followToast.undo}>Undo</button>}
         </div>
       )}
     </div>

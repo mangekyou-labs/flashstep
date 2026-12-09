@@ -1,3 +1,6 @@
+import { useEffect, useRef, useState } from "react";
+import type { ShareCard } from "~/share/card";
+import { ShareCardPreview, ShareSheet } from "./ShareSheet";
 import type { Action, DetailView, TicketView } from "~/screen-model";
 import { Badge, ChipBadge, NO_COLOR, Sheet, Spark, YES_COLOR, card, fieldClass, ghostButton, hair, inkButton, num, selectedFill, sideColor } from "./kit";
 
@@ -111,11 +114,31 @@ function WhoSettles({ w }: { w: { title: string; body: string; worstCase: string
   );
 }
 
-export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) {
+export function DetailPanel({ d, dispatch, preview }: { d: Detail; dispatch: Dispatch; preview?: ShareCard }) {
+  const [sharing, setSharing] = useState(false);
+  const shareTrigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!sharing && restoreFocus.current) shareTrigger.current?.focus();
+  }, [sharing]);
   const close = () => dispatch({ type: "close-detail" });
+  const stopSharing = () => {
+    restoreFocus.current = true;
+    setSharing(false);
+  };
+  const shareButton = <button ref={shareTrigger} type="button" className={ghostButton} onClick={() => setSharing(true)}>Share</button>;
+  const sharedCard = preview && <ShareCardPreview preview={preview} label="Shared card" />;
+  if (sharing) {
+    return (
+      <Sheet title="Share" onClose={stopSharing} onEscape={stopSharing}>
+        <ShareSheet kind={d.kind} id={d.id} options={d.share} />
+      </Sheet>
+    );
+  }
   if (d.kind === "game") {
     return (
       <Sheet title={d.title} onClose={close}>
+        {sharedCard}
         <div className="flex items-center justify-between text-xs">
           <span className="opacity-70">{d.league}</span>
           <ChipBadge chip={d.chip} />
@@ -150,7 +173,18 @@ export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) 
             {d.settled.claim && <button type="button" className={`${inkButton} mt-2 w-full`} onClick={() => dispatch({ type: "claim-game", gameId: d.id })}>{d.settled.claim}</button>}
           </div>
         )}
+        {d.more.length > 0 && (
+          <section aria-label="Live Games" className="mt-3 space-y-1">
+            <h3 className="text-sm font-semibold">Live Games</h3>
+            {d.more.map(g => (
+              <button key={g.id} type="button" className={`${ghostButton} w-full justify-between gap-2 text-left`} onClick={() => dispatch({ type: "open-game", id: g.id })}>
+                <span>{g.title}</span><span className={num}>{g.score}</span>
+              </button>
+            ))}
+          </section>
+        )}
         <div className="mt-3 flex flex-wrap gap-2">
+          {shareButton}
           {d.follows.map(f => (
             <button key={f.name} type="button" className={ghostButton} onClick={() => dispatch({ type: "toggle-follow", name: f.name })}>{f.label}</button>
           ))}
@@ -160,6 +194,7 @@ export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) 
   }
   return (
     <Sheet title={d.title} onClose={close}>
+      {sharedCard}
       <div className="flex flex-wrap items-center gap-2">
         {d.badges.map((b, i) => <Badge key={b} tone={i === 0 ? "demo" : "ink"}>{b}</Badge>)}
       </div>
@@ -186,10 +221,21 @@ export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) 
       )}
       {d.liquidity && <p className="mt-2 rounded-[6px] border p-2 text-xs">{d.liquidity}</p>}
       {d.report && <Report r={d.report} marketId={d.id} dispatch={dispatch} />}
+      {d.more.length > 0 && (
+        <section aria-label="Live Stream markets" className="mt-3 space-y-1">
+          <h3 className="text-sm font-semibold">Live Stream markets</h3>
+          {d.more.map(m => (
+            <button key={m.id} type="button" className={`${ghostButton} w-full justify-between gap-2 text-left`} onClick={() => dispatch({ type: "open-market", id: m.id })}>
+              <span>{m.title}</span><span className={num}>{m.price}</span>
+            </button>
+          ))}
+        </section>
+      )}
       <div className={`${card} mt-3 p-3 text-xs`}>
         <p className="font-medium">{d.stream.byline}</p>
         {d.stream.holdNote && <p className="mt-1 opacity-70">{d.stream.holdNote}</p>}
       </div>
+      <div className="mt-3">{shareButton}</div>
     </Sheet>
   );
 }

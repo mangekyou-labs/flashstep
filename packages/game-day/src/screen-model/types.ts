@@ -5,6 +5,7 @@
  * Money is in dollars (USDC or Demo USDC), prices in cents.
  */
 
+import type { PlayerSource } from "~/streams/player";
 import type { TeamEntry } from "./follows";
 
 export type Result = "home" | "draw" | "away";
@@ -78,6 +79,8 @@ export type StreamMarketSource = {
   splitWhy?: "tie" | "thin";
   report?: ReportSource;
   position?: { side: Side; shares: number; cost: number };
+  /** The Streamer's wallet position in this market. null = read, holds nothing; absent = not read yet. */
+  streamerPosition?: { side: Side; shares: number; cost: number } | null;
   liquidity?: { deposit: number; sharePct: number };
   /** Above a market cap: the Liquidity cap in USD fixed at open. Advisory until phase 2. */
   liquidityCapUsd?: number;
@@ -95,7 +98,11 @@ export type StreamSource = {
   streamer: string;
   platform: "Pump.fun" | "Twitch" | "YouTube";
   viewers: number;
-  holdPct?: number; // Streamer holds, disclosed
+  holdPct?: number; // Streamer holds, disclosed (older fixtures; `holdings` wins)
+  /** Read live from the Streamer's linked wallet and the coin's creator wallet. */
+  holdings?: { streamerPct: number; creatorPct: number | null; knownWalletsOnly: boolean };
+  /** Embedded player or link, built from the Stream's URL (`streams/player.ts`). */
+  player?: PlayerSource;
   markets: StreamMarketSource[];
   /** Templates the Crank did not open for this coin. */
   notOffered?: { template: Template; reason: "liquidity" | "ineligible" }[];

@@ -32,12 +32,12 @@ describe("Streamer and creator holdings", () => {
 
   it("raises no badge under 5% on both wallets", async () => {
     const r = rpc({ supply: 1_000_000_000n, balances: { [STREAMER]: [49_999_999n], [CREATOR]: [1n] } });
-    expect((await readHoldings({ rpcUrl: "x", mint: MINT, streamer: STREAMER, creator: CREATOR, fetchFn: r.fetchFn })).knownWalletsOnly).toBe(false);
+    expect((await readHoldings({ rpcUrl: "x", mint: MINT, streamer: STREAMER, creator: CREATOR, fetchFn: r.fetchFn }))?.knownWalletsOnly).toBe(false);
   });
 
   it("badges at exactly 5% on either wallet", async () => {
     const r = rpc({ supply: 1_000_000_000n, balances: { [STREAMER]: [50_000_000n], [CREATOR]: [] } });
-    expect((await readHoldings({ rpcUrl: "x", mint: MINT, streamer: STREAMER, creator: CREATOR, fetchFn: r.fetchFn })).knownWalletsOnly).toBe(true);
+    expect((await readHoldings({ rpcUrl: "x", mint: MINT, streamer: STREAMER, creator: CREATOR, fetchFn: r.fetchFn }))?.knownWalletsOnly).toBe(true);
   });
 
   it("counts the Streamer's wallet once when it is also the creator", async () => {

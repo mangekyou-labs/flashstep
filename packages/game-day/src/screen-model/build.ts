@@ -30,7 +30,7 @@ import {
   isFollowedGame,
   searchTeams,
 } from "./follows";
-import type { ReportSource, Result, Side, Snapshot, StreamMarketSource } from "./types";
+import type { ReportSource, Result, Side, Snapshot, StreamMarketSource, StreamSource } from "./types";
 import type { UiState } from "./ui";
 import type {
   Chip,
@@ -41,6 +41,7 @@ import type {
   GamesView,
   HeaderView,
   MarketCardView,
+  PlayerView,
   PositionRowView,
   PositionsView,
   ReportView,
@@ -465,6 +466,26 @@ function sampleLine(m: MarketState): string | null {
   return `Samples ${samples} / ≥${needed}${slices ? ` · slices ${slices.filled}/${slices.total}` : ""}`;
 }
 
+function holdNote(s: StreamSource): string | null {
+  const h = s.holdings;
+  if (h) return `Streamer holds ${h.streamerPct}% of supply · creator ${h.creatorPct === null ? "unknown" : `holds ${h.creatorPct}%`}`;
+  if (s.holdPct !== undefined) return `Streamer holds ${s.holdPct}% of supply. Above-cap markets open as a pair, never one side.`;
+  return null;
+}
+
+function playerView(s: StreamSource): PlayerView {
+  const p = s.player;
+  if (!p) return { kind: "placeholder", label: `${s.platform} player (placeholder)` };
+  if (p.kind === "embed") return { kind: "embed", src: p.src, title: `${p.platform} player` };
+  return { kind: "link", href: p.href, label: p.label, ...(p.thumbnail ? { thumbnail: p.thumbnail } : {}) };
+}
+
+function streamerPositionText(m: MarketState): string | null {
+  const p = m.src.streamerPosition;
+  if (p === undefined) return null;
+  return p === null ? "Streamer holds nothing here" : `Streamer holds ${p.side} · ${p.shares} shares`;
+}
+
 function marketCard(m: MarketState): MarketCardView {
   const settled = marketSettled(m);
   const trade = m.status === "trading";
@@ -484,6 +505,7 @@ function marketCard(m: MarketState): MarketCardView {
     history: settled ? [] : m.src.history,
     note,
     sampleLine: sampleLine(m),
+    streamerPosition: streamerPositionText(m),
     buttons: trade
       ? [
           { side: "YES", label: `Yes ${cents(c)}` },
@@ -520,10 +542,9 @@ function buildStreams(ui: UiState, streams: StreamState[]): StreamsView {
           coin: sel.src.coin,
           byline: `${sel.src.coin} · ${sel.src.streamer} on ${sel.src.platform}`,
           nextClose: nextClose ? `next market closes in ${untilLabel(nextClose.closesIn)}` : null,
-          holdNote:
-            sel.src.holdPct !== undefined
-              ? `Streamer holds ${sel.src.holdPct}% of supply. Above-cap markets open as a pair, never one side.`
-              : null,
+          holdNote: holdNote(sel.src),
+          holdBadge: sel.src.holdings?.knownWalletsOnly ? "known wallets only" : null,
+          player: playerView(sel.src),
           unavailable: (sel.src.notOffered ?? []).map(
             n => `${n.template === "mcap" ? "Above a market cap" : "Up or down"}: ${n.reason === "liquidity" ? "Not enough liquidity" : "not available for this coin"}`,
           ),

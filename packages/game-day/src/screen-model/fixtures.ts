@@ -216,6 +216,20 @@ const streams = (): StreamSource[] => [
         chance: 22,
         history: history(22),
         outcome: "split", // too few Samples
+        splitWhy: "thin",
+        report: {
+          readings: [
+            { label: "Start Reading", address: "9xQeWvG816bUx9EP3VfnW2tPnvmC1R8yGo4GKBZqLm3A", pinnedAt: NOW - 940, sampleCount: 41, emptySlices: 0, medianPrice: 27_958_993_476n, thin: false },
+            { label: "End Reading", address: "4Nd1mZsKq7bU5vTxY2eHcR8oWpJfL3aGtD6iBnXz9PqC", pinnedAt: NOW - 10, sampleCount: 12, emptySlices: 2, medianPrice: 28_104_000_000n, thin: true },
+          ],
+          topUp: {
+            slot: 412_000_100,
+            holders: [
+              { owner: RESOLVER, shares: 20_000_000n, paid: 10_000_000n },
+              { owner: "Hq7aTgZu4mWk1cXrLhJ9aYb7sDe5nQ2oVxCzPrv9sWe", shares: 5_000_000n, paid: 2_500_000n },
+            ],
+          },
+        },
         position: { side: "YES", shares: 20, cost: 4.4 },
       },
     ],

@@ -137,6 +137,19 @@ export type TicketView = {
   };
 };
 
+/** The published evidence for a result, and the Check that recomputes it in the browser. */
+export type ReportView = {
+  /** Only on a Split. */
+  splitLabel: string | null;
+  payLine: string | null;
+  links: { label: string; href: string }[];
+  readings: { label: string; sampleCount: string; median: string }[];
+  rule: string;
+  topUp: { summary: string; holders: string[] } | null;
+  unresolvedNote: string;
+  check: { label: "Check"; state: "idle" | "running" | "ok" | "disagrees" | "unavailable"; message: string | null };
+};
+
 export type DetailView =
   | {
       kind: "game";
@@ -171,6 +184,8 @@ export type DetailView =
       liquidity: string | null;
       /** Above a market cap: "Liquidity cap $360, advisory ...". Null for Up or down. */
       liquidityCap: string | null;
+      /** Null until the market has a result. */
+      report: ReportView | null;
       stream: { byline: string; holdNote: string | null; platform: string };
     };
 

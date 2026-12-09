@@ -22,7 +22,7 @@ import {
   totals,
 } from "./derive";
 import { clockLabel, cents, shortKey, signedMoney, untilLabel, usd } from "./format";
-import type { Result, Side, Snapshot } from "./types";
+import type { ReportSource, Result, Side, Snapshot, StreamMarketSource } from "./types";
 import type { UiState } from "./ui";
 import type {
   Chip,
@@ -34,6 +34,7 @@ import type {
   MarketCardView,
   PositionRowView,
   PositionsView,
+  ReportView,
   ScreenView,
   StreamsView,
   TicketView,
@@ -364,7 +365,7 @@ function marketCard(m: MarketState): MarketCardView {
   let note: string | null = null;
   if (m.status === "opens") note = "Trading starts when the opening Reading closes. Opens at 50¢.";
   else if (m.status === "closed") note = "Closed. Our crank is recording the closing Reading.";
-  else if (m.status === "split") note = "Thin data, so every share pays 50¢.";
+  else if (m.status === "split") note = `${m.src.splitWhy === "tie" ? "A tie" : "Too few Samples"}, so every share pays 50¢.`;
   else if (settled) note = `Resolved ${m.status.toUpperCase()} from the closing Reading.`;
   return {
     id: m.id,
@@ -450,7 +451,8 @@ export const PREDICT_DISCLOSURE = {
     "Demo USDC has no value and cannot be withdrawn. Nothing you win here is real money.",
     "Our crank is the resolver. It creates each market, seeds it, and reports the result from two Readings of the coin's price. Predict has no way to check the result. Every Reading is public, so anyone can check ours.",
     "Anyone can add liquidity before our crank seeds the market, so the opening chance can differ from 50¢. If that happens we leave it as it is.",
-    "A tie, or a Reading with too few Samples, ends in a Split: every share pays 50¢.",
+    "A tie, or a Reading with too few Samples, ends in a Split: every share pays 50¢. Our crank tops YES holders up to that.",
+    "If a market is never resolved, the only way out is pair redemption: 1 YES + 1 NO redeems for $1.",
   ],
 };
 
@@ -611,6 +613,60 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
   };
 }
 
+const READING_RULE =
+  "A Reading is the median of the Samples in the 30 seconds before its pin. YES if the end Reading is above the start Reading. A tie, or a Reading with fewer than 20 Samples or an empty 5 s slice, is a Split: every share pays 50¢.";
+const UNRESOLVED_NOTE = "If a market is never resolved, the only way out is pair redemption: 1 YES + 1 NO redeems for $1.";
+
+/** 27_958_993_476 (lamports a token times 1e9) as "27.958993476 lamports a token". */
+function priceText(p: bigint): string {
+  const frac = (p % 1_000_000_000n).toString().padStart(9, "0");
+  return `${p / 1_000_000_000n}.${frac} lamports a token`;
+}
+const baseUnits = (u: bigint) => Number(u) / 1_000_000;
+const shareText = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} shares`.replace(/^1 shares$/, "1 share");
+
+function buildReport(m: MarketState, ui: UiState): ReportView | null {
+  const src: StreamMarketSource = m.src;
+  const r: ReportSource | undefined = src.report;
+  if (!r || !marketSettled(m)) return null;
+  const split = m.status === "split";
+  const pos = src.position;
+  const c = ui.checks[m.id];
+  const check: ReportView["check"] =
+    c === "running"
+      ? { label: "Check", state: "running", message: "Rechecking the Samples…" }
+      : c === undefined
+        ? { label: "Check", state: "idle", message: null }
+        : "error" in c
+          ? { label: "Check", state: "unavailable", message: `Could not reread the Samples: ${c.error}` }
+          : c.ok
+          ? { label: "Check", state: "ok", message: "✓ Report matches the Readings" }
+          : { label: "Check", state: "disagrees", message: `Report disagrees with Readings (${c.why})` };
+  const top = r.topUp;
+  return {
+    splitLabel: split ? (src.splitWhy === "tie" ? "Split (topped up by our crank)" : "Split: too few Samples") : null,
+    payLine: split
+      ? `Every share pays 50¢.${pos ? ` Your ${pos.shares.toFixed(0)} ${pos.side} shares pay ${usd(pos.shares * 0.5)} Demo USDC.` : ""}`
+      : null,
+    links: r.readings.map(x => ({ label: x.label, href: `https://explorer.solana.com/address/${x.address}` })),
+    readings: r.readings.map(x => ({
+      label: x.label,
+      sampleCount: `${x.sampleCount} Samples${x.thin ? " (thin)" : ""}`,
+      median: priceText(x.medianPrice),
+    })),
+    rule: READING_RULE,
+    topUp:
+      split && top
+        ? {
+            summary: `Top-up snapshot at slot ${top.slot.toLocaleString("en-US")}: ${top.holders.length} YES holders, ${usd(top.holders.reduce((t, h) => t + baseUnits(h.paid), 0))} Demo USDC sent.`,
+            holders: top.holders.map(h => `${shortKey(h.owner)}: ${shareText(baseUnits(h.shares))}, ${usd(baseUnits(h.paid))}`),
+          }
+        : null,
+    unresolvedNote: UNRESOLVED_NOTE,
+    check,
+  };
+}
+
 function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]): DetailView | null {
   const d = ui.detail;
   if (d?.kind !== "market") return null;
@@ -631,7 +687,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     if (m.late)
       note += ` Late: past the lookback by ${clockLabel(m.lateFor)}. Anyone can still see the Samples; the result isn't reported yet.`;
   } else if (m.status === "split")
-    note = "Thin data, so every share pays 50¢. YES holders topped up by our crank.";
+    note = `${m.src.splitWhy === "tie" ? "A tie" : "Too few Samples"}, so every share pays 50¢. YES holders topped up by our crank.`;
   else if (settled) note = `Resolved ${m.status.toUpperCase()} from the end Reading.`;
   return {
     kind: "market",
@@ -675,6 +731,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     liquidity: m.src.liquidity
       ? `Your liquidity: ${usd(m.src.liquidity.deposit)} seeded, ${m.src.liquidity.sharePct}% of this market's pool. Returned when the market settles. Not part of Exposure.`
       : null,
+    report: buildReport(m, ui),
     liquidityCap:
       m.src.liquidityCapUsd !== undefined
         ? `Liquidity cap ${usd(m.src.liquidityCapUsd)}, advisory in the demo: nothing enforces it until the vault opens markets.`

@@ -19,7 +19,7 @@ describe("Exposure", () => {
       s.streams = [];
     });
     // 40 shares x 50c = $20.00 claimable; nothing left to win or lose on a settled position.
-    expect(p.exposure.real).toMatchObject({ ifSoldNow: "$20.00", mostWin: "+$0.00", mostLose: "-$0.00" });
+    expect(p.exposure.real).toMatchObject({ ifSoldNow: "$20.00", mostWin: "$0.00", mostLose: "$0.00" });
     expect(p.claim[0]).toMatchObject({ value: "$20.00", pl: { text: "-$8.00", tone: "bad" } });
   });
 

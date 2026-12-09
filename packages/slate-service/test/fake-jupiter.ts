@@ -17,6 +17,12 @@ export class FakeJupiter {
   suggestedDown = false;
   /** Every request path (with query) in arrival order. */
   calls: string[] = [];
+  /** Order-building requests that reached Jupiter: method, path, x-api-key and JSON body. */
+  built: { method: string; path: string; apiKey?: string; body: Record<string, unknown> }[] = [];
+  /** Positions by owner for `GET /positions`. */
+  positions: Record<string, unknown[]> = {};
+  /** Overrides for a market's live quote (micro USD) and status, by marketId. Default: the event's own pricing. */
+  quotes: Record<string, { buyYesPriceUsd?: number; buyNoPriceUsd?: number; status?: string }> = {};
   private server!: Server;
   url = "";
 
@@ -51,6 +57,38 @@ export class FakeJupiter {
         const start = Number(u.searchParams.get("start") ?? 0);
         const end = Number(u.searchParams.get("end") ?? 10);
         return send({ data: list.slice(start, end), pagination: { start, end, hasNext: end < list.length } });
+      }
+      const body = await new Promise<string>(r => {
+        const c: Buffer[] = [];
+        req.on("data", d => c.push(d));
+        req.on("end", () => r(Buffer.concat(c).toString("utf8")));
+      });
+      const mq = /^\/markets\/([^/]+)$/.exec(u.pathname);
+      if (mq && req.method === "GET") {
+        const m = this.events.flatMap(e => e.markets ?? []).find(x => x.marketId === mq[1]);
+        if (!m) {
+          res.writeHead(404);
+          return void res.end("{}");
+        }
+        const q = this.quotes[m.marketId] ?? {};
+        const yes = q.buyYesPriceUsd ?? m.pricing?.buyYesPriceUsd ?? 0;
+        return send({ marketId: m.marketId, status: q.status ?? m.status, pricing: { buyYesPriceUsd: yes, buyNoPriceUsd: q.buyNoPriceUsd ?? 1_000_000 - yes } });
+      }
+      if (u.pathname === "/orders" && req.method === "POST") {
+        this.built.push({ method: "POST", path: "/orders", apiKey: String(req.headers["x-api-key"] ?? ""), body: JSON.parse(body) });
+        return send({ transaction: "dHg=", txMeta: { blockhash: "b", lastValidBlockHeight: 1 }, execution: { context: { ownerPubkey: JSON.parse(body).ownerPubkey } }, order: { orderPubkey: "ord1", positionPubkey: "pos1" } });
+      }
+      const del = /^\/positions\/([^/]+)$/.exec(u.pathname);
+      if (del && req.method === "DELETE") {
+        this.built.push({ method: "DELETE", path: u.pathname, apiKey: String(req.headers["x-api-key"] ?? ""), body: body ? JSON.parse(body) : {} });
+        return send({ transaction: "c2VsbA==", execution: { context: { sell: true } }, order: { orderPubkey: "ord2" } });
+      }
+      if (u.pathname === "/execute" && req.method === "POST") {
+        this.built.push({ method: "POST", path: "/execute", apiKey: String(req.headers["x-api-key"] ?? ""), body: JSON.parse(body) });
+        return send({ status: "Success", signature: "sig1" });
+      }
+      if (u.pathname === "/positions" && req.method === "GET") {
+        return send({ data: this.positions[u.searchParams.get("ownerPubkey") ?? ""] ?? [], pagination: { hasNext: false } });
       }
       const sg = /^\/events\/suggested\/([^/]+)$/.exec(u.pathname);
       if (sg) {

@@ -1,5 +1,5 @@
 /** The Stream trade, whole: simulate, sign through Wallet Standard for devnet, send through the trusted RPC. */
-import type { Address } from "@solana/kit";
+import { getBase64Decoder, getBase64Encoder, type Address } from "@solana/kit";
 import type { SwapDirection } from "./instructions.ts";
 import { sendThroughTrustedRpc } from "./rpc.ts";
 import { prepareTrade, type SimulationPort } from "./trade.ts";
@@ -35,8 +35,8 @@ export async function executeStreamTrade(a: {
   if (!walletSupportsDevnet(a.wallet.account)) throw new NoDevnetWallet();
   assertTrustedRpc(a.rpcUrl, a.trustedRpcs);
   const t = await prepareTrade(a.port, { ...a, signer: { address: a.wallet.account.address } });
-  const signed = await a.wallet.signTransaction({ chain: DEVNET_CHAIN, transaction: Uint8Array.from(Buffer.from(t.unsignedWire, "base64")) });
-  const wire = Buffer.from(signed).toString("base64");
+  const signed = await a.wallet.signTransaction({ chain: DEVNET_CHAIN, transaction: Uint8Array.from(getBase64Encoder().encode(t.unsignedWire)) });
+  const wire = getBase64Decoder().decode(signed);
   const signature = await (a.send ?? ((url, w) => sendThroughTrustedRpc(url, a.trustedRpcs, w)))(a.rpcUrl, wire);
   return { signature, simulatedOutput: t.simulatedOutput, minOutput: t.minOutput };
 }

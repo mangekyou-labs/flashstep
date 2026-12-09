@@ -21,7 +21,7 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
 
   const api = useMemo<PrivyApi>(() => {
     // The Wallet Standard object Privy exposes for each wallet.
-    const std = (embedded as unknown as { standardWallet?: { features: Record<string, any>; accounts: readonly unknown[] } } | undefined)?.standardWallet;
+    const std = (embedded as unknown as { standardWallet?: { features: Record<string, any>; accounts: readonly { address: string; chains: readonly string[] }[] } } | undefined)?.standardWallet;
     const signFeature = std?.features["solana:signTransaction"];
     return {
       ready,
@@ -35,7 +35,9 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
       address: embedded?.address ?? null,
       signTransaction: signFeature
         ? async (transaction, chain) => {
-            const [out] = await signFeature.signTransaction({ account: std!.accounts[0], transaction, chain });
+            const account = std?.accounts.find(a => a.address === embedded?.address);
+            if (!account || !account.chains.includes(chain)) throw new Error("The embedded wallet cannot sign on this network.");
+            const [out] = await signFeature.signTransaction({ account, transaction, chain });
             return out.signedTransaction as Uint8Array;
           }
         : null,

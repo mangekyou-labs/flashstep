@@ -1,4 +1,4 @@
-import { decodeMarket, FORK_PROGRAM, phi } from "@flashstep/predict-client";
+import { decodeMarket, FORK_PROGRAM, isMarketAccount, marketChance } from "@flashstep/predict-client";
 
 export type BroadcastMarket = {
   id: string;
@@ -26,8 +26,6 @@ export type BroadcastState = BroadcastMarket & {
 export type MarketUpdate = { owner: string; data: Uint8Array; slot: bigint };
 export type SubscribeMarket = (account: string, onUpdate: (update: MarketUpdate) => void) => () => void;
 
-const marketDiscriminator = [219, 190, 213, 55, 0, 227, 198, 154];
-
 export function watchBroadcastMarket({
   market,
   now,
@@ -41,8 +39,7 @@ export function watchBroadcastMarket({
 }) {
   let lastSlot = -1n;
   return subscribe(market.account, ({ owner, data, slot }) => {
-    if (slot < lastSlot || owner !== market.program || data.length < 379 ||
-      !marketDiscriminator.every((byte, offset) => data[offset] === byte)) return;
+    if (slot < lastSlot || owner !== market.program || !isMarketAccount(data)) return;
     const account = decodeMarket(data);
     if (account.marketId.toString() !== market.id || account.lZero === 0n && !account.resolved) return;
     const outcome = account.resolved
@@ -51,13 +48,7 @@ export function watchBroadcastMarket({
         : account.winningSide === 2 ? "no" : undefined
       : undefined;
     if (account.resolved && !outcome) return;
-    const raw = new DataView(data.buffer, data.byteOffset, data.byteLength);
-    const reserve = (offset: number) => raw.getBigUint64(offset, true) | (raw.getBigUint64(offset + 8, true) << 64n);
-    const remaining = account.endTs - now();
-    // Marginal pm-AMM price from the pool reserves and time-adjusted liquidity.
-    const yes = !outcome && remaining > 0
-      ? Math.round(100 * phi(Number(reserve(224) - reserve(208)) / (Number(account.lZero) * Math.sqrt(remaining))))
-      : null;
+    const yes = marketChance(data, account, now());
     const title = market.windowMin ? `Will ${market.coin} be up in ${market.windowMin} min?` : account.name;
     lastSlot = slot;
     onMarket({ ...market, title, resolver: account.authority, yes, outcome });

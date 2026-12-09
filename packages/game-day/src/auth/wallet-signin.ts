@@ -1,6 +1,6 @@
 /** Sign in with an installed Wallet Standard wallet: `solana:signIn` if it has it, else `signMessage` over text the server built. */
 
-export type StdAccount = { address: string; publicKey: Uint8Array };
+export type StdAccount = { address: string; publicKey: Uint8Array; chains?: readonly string[] };
 export type StdWallet = {
   name: string;
   icon: string;

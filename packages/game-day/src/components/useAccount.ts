@@ -81,12 +81,19 @@ export function useAccount(env: AccountEnv, privy: PrivyApi | null) {
   /** Signs a serialized transaction with whichever wallet the Trader signed in with. */
   const signTransaction = useCallback(
     async (tx: Uint8Array, chain: string): Promise<Uint8Array> => {
-      if (via === "email" && privy?.signTransaction) return privy.signTransaction(tx, chain);
+      if (!me) throw new Error("Sign in to sign this transaction.");
+      if (via === "email") {
+        if (privy?.address !== me.wallet || !privy.signTransaction) throw new Error("The embedded wallet does not match this session.");
+        return privy.signTransaction(tx, chain);
+      }
       // After a reload the wallet isn't "connected" by us; find the one that already authorizes this address.
       const w = connected.current ?? wallets.find(x => x.accounts.some(a => a.address === me?.wallet)) ?? null;
       const feature = w?.features["solana:signTransaction"];
       if (!w || !feature) throw new Error("Your wallet can't sign this. Sign in again.");
-      const account = w.accounts.find(a => a.address === me?.wallet) ?? w.accounts[0];
+      const account = w.accounts.find(a => a.address === me.wallet);
+      if (!account || !w.chains.includes(chain) || (account.chains && !account.chains.includes(chain))) {
+        throw new Error("Your session wallet cannot sign on this network.");
+      }
       const [out] = await feature.signTransaction({ account, transaction: tx, chain });
       return out.signedTransaction as Uint8Array;
     },

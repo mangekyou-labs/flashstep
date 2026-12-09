@@ -45,7 +45,7 @@ export function streamShareOptions(title: string, market: StreamMarketSource): S
   const base = { kind: "market", title: title.replace(/^\$/, ""), now: price(market.chance) } as const;
   const options: ShareOption[] = [{ label: "Market", spec: { ...base, outcome: positionOutcome(market.outcome, "YES") } }];
   const pos = market.position;
-  if (pos && pos.shares > 0 && pos.cost > 0) {
+  if (pos && pos.shares > 0 && pos.cost !== null && pos.cost > 0) {
     options.push({
       label: `Position · ${pos.side}`,
       spec: {

@@ -65,6 +65,8 @@ export type MarketOutcome = "yes" | "no" | "split" | "refund";
 
 export type Template = "updown" | "mcap";
 
+export type StreamPosition = { side: Side; shares: number; cost: number | null };
+
 /** A Predict (Stream) market with the Trader's position and liquidity in it. */
 export type StreamMarketSource = {
   id: string;
@@ -74,6 +76,7 @@ export type StreamMarketSource = {
   windowMin: 5 | 15;
   opensAt: number; // unix s: opening Reading fixed, trading starts
   closesAt: number; // unix s: the Cutoff
+  waitingForOpen?: boolean;
   lookbackSecs: number; // end Reading's lookback, starts at the Cutoff
   chance: number; // YES cents
   history: number[];
@@ -85,7 +88,9 @@ export type StreamMarketSource = {
   /** Why a Split: a Tie, or a thin Reading at either end. */
   splitWhy?: "tie" | "thin";
   report?: ReportSource;
-  position?: { side: Side; shares: number; cost: number };
+  position?: StreamPosition;
+  positions?: StreamPosition[];
+  outcomeMints?: Record<Side, string>;
   /** The Streamer's wallet position in this market. null = read, holds nothing; absent = not read yet. */
   streamerPosition?: { side: Side; shares: number; cost: number } | null;
   liquidity?: { deposit: number; sharePct: number };
@@ -147,6 +152,7 @@ export type LiquidityVaultPosition = {
 };
 
 export type Snapshot = {
+  liveDemoTrades?: "configured" | "unavailable";
   /** Fork trading is enabled only in the loopback development runtime. */
   streamMarketMode?: "fork-preview" | "fork-local";
   liquidityVault?: LiquidityVaultPosition;

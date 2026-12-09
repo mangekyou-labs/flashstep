@@ -22,7 +22,7 @@ export const METAPLEX_METADATA = address("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt5
 /** Jito's don't-front marker: a read-only account whose key starts `jitodontfront` pins the transaction to bundle index 0. */
 export const JITO_DONT_FRONT = address("jitodontfront111111111111111111111111111111");
 
-const TOKEN_PROGRAM = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+export const TOKEN_PROGRAM = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const ATA_PROGRAM = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const SYSTEM_PROGRAM = address("11111111111111111111111111111111");
 const RENT = address("SysvarRent111111111111111111111111111111111");

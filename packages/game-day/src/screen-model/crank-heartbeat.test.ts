@@ -53,10 +53,10 @@ describe("Crank delayed on a stale heartbeat", () => {
     expect(v.banners.filter(b => b.startsWith("Crank delayed"))).toEqual([DELAYED]);
   });
 
-  it("marks markets that haven't opened as paused, while open ones keep their Closes-in chip", () => {
+  it("marks markets that haven't opened as paused, while open ones keep their Cutoff chip", () => {
     const v = view(s => (s.crank = { leaderBeatAt: s.now - 60 }), { streamId: "bonker" });
     const labels = v.streams.stream!.markets.map(m => m.state.label);
     expect(labels).toContain("Opening paused");
-    expect(labels.some(l => l.startsWith("Closes in"))).toBe(true);
+    expect(labels.some(l => l.startsWith("Cutoff in"))).toBe(true);
   });
 });

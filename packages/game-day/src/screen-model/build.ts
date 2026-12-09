@@ -17,6 +17,8 @@ import {
   previewStream,
   sideCents,
   streamPosValue,
+  streamPositions,
+  streamClaimable,
   crankStale,
   streamStates,
   totals,
@@ -91,7 +93,7 @@ function gameChip(g: GameState): Chip {
 
 function marketChip(m: MarketState): Chip {
   if (m.openingPaused) return { label: "Opening paused", tone: "warn" };
-  if (m.status === "opens") return { label: `Opens in ${untilLabel(m.opensIn)}`, tone: "ink" };
+  if (m.status === "opens") return { label: m.opensIn ? `Opens in ${untilLabel(m.opensIn)}` : "Waiting for opening Reading", tone: "ink" };
   if (m.status === "trading")
     return { label: `Cutoff in ${untilLabel(m.closesIn)}`, tone: m.closesIn < 60 ? "warn" : "live" };
   if (m.status === "closed") {
@@ -176,15 +178,13 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
     }
   }
   for (const s of streams)
-    for (const m of s.markets) {
-      const pos = m.src.position;
-      if (!pos) continue;
+    for (const m of s.markets) for (const pos of streamPositions(m.src)) {
       const settled = marketSettled(m);
-      const v = streamPosValue(m);
+      const v = streamPosValue(m, pos);
       const at =
         m.status === "trading" ? m.closesIn : m.status === "opens" ? m.opensIn : m.status === "closed" ? m.lookbackLeft : -1;
       rows.push({
-        key: m.id,
+        key: m.src.positions ? `${m.id}:${pos.side}` : m.id,
         at,
         dot: settled ? (v > 0 ? "claim" : "idle") : at < 120 ? "soon" : "idle",
         demo: !forkMarket(snap),
@@ -192,11 +192,11 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
         side: pos.side,
         sub: marketChip(m).label,
         value: usd(v),
-        pl: snap.streamMarketMode === "fork-local" ? unknownMoney : signedMoney(v - pos.cost),
-        action: forkPreview(snap) ? undefined : settled
+        pl: snap.streamMarketMode === "fork-local" || pos.cost === null ? unknownMoney : signedMoney(v - pos.cost),
+        action: forkPreview(snap) || snap.liveDemoTrades === "unavailable" || (settled && m.src.positions && !streamClaimable(m, pos)) ? undefined : settled
           ? { label: v > 0 ? "Claim" : "Clear", kind: v > 0 ? "claim" : "sell", disabled: false, intent: { type: "claim-market", marketId: m.id } }
           : m.status === "trading"
-            ? { label: "Sell", kind: "sell", disabled: false, intent: { type: "open-market", id: m.id, mode: "sell" } }
+            ? { label: "Sell", kind: "sell", disabled: false, intent: { type: "open-market", id: m.id, side: pos.side, mode: "sell" } }
             : undefined,
         open: { kind: "market", id: m.id },
       });
@@ -227,8 +227,8 @@ function buildRail(snap: Snapshot, games: GameState[], streams: StreamState[]): 
   });
   // 1. a live Stream on a coin the Trader has traded
   for (const s of streams) {
-    if (!s.markets.some(m => m.src.position)) continue;
-    const m = s.markets.find(x => (x.status === "trading" || x.status === "opens") && !x.src.position);
+    if (!s.markets.some(m => streamPositions(m.src).length)) continue;
+    const m = s.markets.find(x => (x.status === "trading" || x.status === "opens") && !streamPositions(x.src).length);
     if (m) add({ key: m.id, title: `${s.src.coin} ${m.src.title}`, sub: `${marketStateText(m)} · a coin you've traded${streamDemoTag(snap)}`, open: { kind: "market", id: m.id } });
   }
   // 2. today's Games of the Trader's Follows
@@ -284,7 +284,7 @@ function buildPositions(snap: Snapshot, ui: UiState, games: GameState[], streams
 
   const railEntries = buildRail(snap, games, streams);
   const inRail = new Set(railEntries.map(r => r.key));
-  const heldMarketIds = new Set(streams.flatMap(s => s.markets.filter(m => m.src.position).map(m => m.id)));
+  const heldMarketIds = new Set(streams.flatMap(s => s.markets.filter(m => streamPositions(m.src).length).map(m => m.id)));
   const find: PositionsView["find"] = [
     ...railEntries.map(r => ({ ...r, rail: true })),
     ...streams.flatMap(s =>
@@ -414,7 +414,7 @@ const FIRST_SCREEN_GAMES = 6;
 
 /** Nothing followed and nothing held: the first screen. */
 const isNewTrader = (snap: Snapshot): boolean =>
-  snap.follows.length === 0 && snap.positions.length === 0 && !snap.streams.some(s => s.markets.some(m => m.position));
+  snap.follows.length === 0 && snap.positions.length === 0 && !snap.streams.some(s => s.markets.some(m => streamPositions(m).length));
 
 /** The Slate's top Games by volume, live first. Open Games only. */
 const topGames = (games: GameState[]): GameState[] =>
@@ -516,8 +516,9 @@ function streamerPositionText(m: MarketState): string | null {
 function marketCard(m: MarketState, mode: Snapshot["streamMarketMode"]): MarketCardView {
   const settled = marketSettled(m);
   const trade = m.status === "trading";
-  const pos = m.src.position;
-  const v = pos ? streamPosValue(m) : 0;
+  const held = streamPositions(m.src);
+  const pos = held[0];
+  const v = pos ? streamPosValue(m, pos) : 0;
   const c = m.src.chance;
   let note: string | null = null;
   if (m.status === "opens") note = "Trading starts when the opening Reading closes. Opens at 50¢.";
@@ -541,12 +542,12 @@ function marketCard(m: MarketState, mode: Snapshot["streamMarketMode"]): MarketC
       : null,
     position: pos
       ? {
-          text: `You hold ${pos.side} · ${usd(v)}`,
-          pl: mode === "fork-local" ? unknownMoney : signedMoney(v - pos.cost),
+          text: `You hold ${held.map(p => `${p.side} · ${usd(streamPosValue(m, p))}`).join(" / ")}`,
+          pl: mode === "fork-local" || pos.cost === null ? unknownMoney : signedMoney(v - pos.cost),
           action: mode === "fork-preview" ? null : settled
-            ? { label: "Claim", intent: { type: "claim-market", marketId: m.id } }
+            ? held.some(p => streamClaimable(m, p)) ? { label: "Claim", intent: { type: "claim-market", marketId: m.id } } : null
             : trade
-              ? { label: "Sell", intent: { type: "open-market", id: m.id, mode: "sell" } }
+              ? { label: "Sell", intent: { type: "open-market", id: m.id, side: pos.side, mode: "sell" } }
               : null,
         }
       : null,
@@ -561,7 +562,7 @@ function buildStreams(snap: Snapshot, ui: UiState, streams: StreamState[]): Stre
     tabs: streams.map(s => ({
       id: s.src.id,
       coin: s.src.coin,
-      held: s.markets.some(m => m.src.position),
+      held: s.markets.some(m => streamPositions(m.src).length),
       selected: s === sel,
     })),
     stream: sel
@@ -648,9 +649,9 @@ function buildTicket(i: TicketInput): TicketView {
       "This would push the chance past the 10¢–90¢ limit. We won't ask your wallet to sign. Try a smaller amount.";
   } else if (mode === "sell") {
     rows.push(
-      { label: "You hold", value: `${i.heldUnits.toFixed(1)} ${unit}${snap.streamMarketMode === "fork-local" ? "" : `, paid ${usd(i.heldCost)}`}` },
+      { label: "You hold", value: `${i.heldUnits.toFixed(1)} ${unit}${snap.streamMarketMode === "fork-local" || (!isGame && snap.liveDemoTrades) ? "" : `, paid ${usd(i.heldCost)}`}` },
       { label: "You receive about", value: usd(sellValue) },
-      { label: "Profit or loss", value: snap.streamMarketMode === "fork-local" ? "Cost basis unavailable" : usd(sellValue - i.heldCost, true) },
+      { label: "Profit or loss", value: snap.streamMarketMode === "fork-local" || (!isGame && snap.liveDemoTrades) ? "Cost basis unavailable" : usd(sellValue - i.heldCost, true) },
     );
     if (!isGame) rows.push({ label: feeLabel, value: usd(i.heldValue * feeRate) });
     if (isFork) rows.push({ label: "Network fee", value: snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora" });
@@ -667,7 +668,7 @@ function buildTicket(i: TicketInput): TicketView {
         value: `${usd(pv.payout)} (${usd(pv.payout - amount, true)})`,
       },
       { label: "If it loses", value: usd(-amount) },
-      { label: "Network fee", value: isGame ? "about 0.00001 SOL, you pay" : isFork ? (snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora") : "Free in the demo" },
+      { label: "Network fee", value: isGame ? "about 0.00001 SOL, you pay" : isFork ? (snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora") : snap.liveDemoTrades ? "You pay in devnet SOL" : "Free in the demo" },
       ...(isGame ? [{ label: "What was checked", value: "Only your deposit. The fill happens on Polymarket." }] : []),
     );
   }
@@ -676,6 +677,10 @@ function buildTicket(i: TicketInput): TicketView {
   const none = (label: string, note: string | null = null): Button => ({ label, kind: "none", disabled: true, note });
   let button: Button;
   if (!isGame && forkPreview(snap)) button = none("Stream trading unavailable", "This is a preview. Real-money launch is pending.");
+  else if (!isGame && snap.liveDemoTrades === "unavailable") button = none("Demo trading unavailable");
+  else if (!isGame && snap.liveDemoTrades && w.noDevnet && w.signedIn) button = none("Your wallet doesn't support the demo network");
+  else if (!isGame && snap.liveDemoTrades && mode === "sell" && !w.ackStream)
+    button = { label: "I understand, continue", kind: "first-trade", disabled: false, note: null };
   else if (mode === "sell") {
     button = stale
       ? none(staleMsg)
@@ -815,7 +820,7 @@ function buildReport(m: MarketState, ui: UiState, isFork: boolean): ReportView |
   const r: ReportSource | undefined = src.report;
   if (!r || !marketSettled(m)) return null;
   const split = m.status === "split";
-  const pos = src.position;
+  const pos = streamPositions(src)[0];
   const c = ui.checks[m.id];
   const check: ReportView["check"] =
     c === "running"
@@ -860,14 +865,15 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
   const s = streams.find(x => x.markets.some(m => m.id === d.id));
   const m = s?.markets.find(x => x.id === d.id);
   if (!s || !m) return null;
-  const pos = m.src.position;
+  const held = streamPositions(m.src);
   const settled = marketSettled(m);
-  const side: Side = d.side ?? pos?.side ?? "YES";
+  const side: Side = d.side ?? held[0]?.side ?? "YES";
+  const pos = held.find(position => position.side === side) ?? held[0];
   const trading = m.status === "trading";
   const isFork = forkMarket(snap);
   const title = `${s.src.coin} · ${m.src.title}`;
-  const matching = pos?.side === side ? streamPosValue(m) : 0;
-  const v = pos ? streamPosValue(m) : 0;
+  const matching = pos?.side === side ? streamPosValue(m, pos) : 0;
+  const v = pos ? streamPosValue(m, pos) : 0;
   let note: string | null = null;
   if (m.status === "opens") note = "Trading starts after the start Reading's lookback. Up or down opens at 50¢.";
   else if (m.status === "closed") {
@@ -883,7 +889,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     id: m.id,
     title,
     share: streamShareOptions(title, m.src),
-    badges: [...(isFork ? [] : ["Demo"]), `${m.src.windowMin} min window`, ...(trading ? [`Cutoff in ${untilLabel(m.closesIn)}`] : [])],
+    badges: [...(isFork ? [] : ["Demo"]), `${m.src.windowMin} min window`, ...(trading || m.status === "opens" ? [marketChip(m).label] : [])],
     chance: m.status === "opens" ? "50¢" : settled ? (m.status === "split" ? "Split" : m.status.toUpperCase()) : cents(m.src.chance),
     chanceLabel: settled ? "" : "chance YES",
     history: settled ? [] : m.src.history,
@@ -892,7 +898,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     whoSettles: {
       title: "Who settles this?",
       body: isFork ? "The program settles from the public opening and closing Readings. Anyone can settle a market when the Readings are ready." : "Demo. Our crank reports the result from two Readings of the coin's price. Predict can't check it, so every Reading is public.",
-      worstCase: snap.streamMarketMode === "fork-local" ? "An outcome share can become worthless." : `Worst case: you lose ${usd(m.src.position?.cost ?? 0)} of ${isFork ? "USDC" : "Demo USDC"}, what you paid.${isFork ? "" : " Demo USDC has no value."}`,
+      worstCase: snap.streamMarketMode === "fork-local" || snap.liveDemoTrades ? "An outcome share can become worthless." : `Worst case: you lose ${usd(m.src.position?.cost ?? 0)} of ${isFork ? "USDC" : "Demo USDC"}, what you paid.${isFork ? "" : " Demo USDC has no value."}`,
     },
     resolver: !isFork && m.src.resolver ? `Resolver key: ${shortKey(m.src.resolver)}` : null,
     sides: trading
@@ -915,13 +921,13 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
           tradable: true,
           heldValue: matching,
           heldUnits: pos?.side === side ? pos.shares : 0,
-          heldCost: pos?.side === side ? pos.cost : 0,
+          heldCost: pos?.side === side ? pos.cost ?? 0 : 0,
         })
       : null,
     position: pos
       ? {
-          text: `Your position: ${pos.side} ${pos.shares.toFixed(0)} shares, worth ${usd(v)}.`,
-          claim: settled && !forkPreview(snap) ? `Claim ${usd(v)} ${isFork ? "USDC" : "Demo USDC"}` : null,
+          text: `Your position: ${held.map(p => `${p.side} ${p.shares.toFixed(1)} shares worth ${usd(streamPosValue(m, p))}`).join(" / ")}.`,
+          claim: settled && !forkPreview(snap) && snap.liveDemoTrades !== "unavailable" && held.some(p => streamClaimable(m, p)) ? "Claim" : null,
         }
       : null,
     liquidity: !isFork && m.src.liquidity
@@ -963,7 +969,7 @@ function buildHeader(snap: Snapshot, games: GameState[], streams: StreamState[])
   return {
     signedIn: true,
     games: { label: "in Games", value: usd(t.real.value), pl: signedMoney(t.real.pl + snap.realized.real) },
-    streams: { label: "in Streams", value: usd(t.demo.value), pl: signedMoney(t.demo.pl + snap.realized.demo), tag: "Demo" },
+    streams: { label: "in Streams", value: usd(t.demo.value), pl: snap.liveDemoTrades ? unknownMoney : signedMoney(t.demo.pl + snap.realized.demo), tag: "Demo" },
     balances: { usdc: usd(snap.wallet.usdc), demo: usd(snap.wallet.demo) },
   };
 }

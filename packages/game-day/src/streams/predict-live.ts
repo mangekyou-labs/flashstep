@@ -1,0 +1,147 @@
+import {
+  address, createSolanaRpc, getBase64Decoder, getBase64Encoder, getPublicKeyFromAddress,
+  getSignatureFromTransaction, getTransactionDecoder, verifySignature,
+} from "@solana/kit";
+import {
+  decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, isMarketAccount,
+  marketPda, noMintPda, PREDICT_PROGRAM, prepareClaim, rpcSimulationPort,
+  sendThroughTrustedRpc, TOKEN_PROGRAM, tokenAmount, tokenAta, yesMintPda,
+} from "@flashstep/predict-client";
+import type { Side, StreamMarketSource, StreamSource } from "~/screen-model";
+
+type SignedOrder = { wire: string; signature: ReturnType<typeof getSignatureFromTransaction>; lastValidBlockHeight: bigint };
+type Sign = (tx: Uint8Array, chain: string) => Promise<Uint8Array>;
+const decode = (wire: string) => Uint8Array.from(getBase64Encoder().encode(wire));
+const timeout = () => ({ abortSignal: AbortSignal.timeout(5000) });
+
+export async function readPredictHoldings(devnet: string, wallet: string) {
+  const owner = address(wallet);
+  const rpc = createSolanaRpc(devnet);
+  const accounts = await rpc.getTokenAccountsByOwner(owner, { programId: TOKEN_PROGRAM }, {
+    encoding: "jsonParsed", commitment: "confirmed",
+  }).send(timeout());
+  const balances = new Map<string, number>();
+  for (const entry of accounts.value) {
+    if (Array.isArray(entry.account.data) || !("parsed" in entry.account.data)) continue;
+    const { info } = entry.account.data.parsed as { info: { mint: string; owner: string; tokenAmount: { amount: string; decimals: number } } };
+    if (info.owner !== owner || info.tokenAmount.decimals !== 6 ||
+      entry.pubkey !== await tokenAta(owner, address(info.mint))) continue;
+    const shares = Number(info.tokenAmount.amount) / 1_000_000;
+    if (shares > 0) balances.set(info.mint, shares);
+  }
+  return balances;
+}
+
+export function withPredictHoldings(streams: StreamSource[], holdings: ReadonlyMap<string, number>) {
+  return streams.map(stream => ({ ...stream, markets: stream.markets.map(market => {
+    if (!market.outcomeMints) return market;
+    const positions = (["YES", "NO"] as const).flatMap(side => {
+      const shares = holdings.get(market.outcomeMints![side]);
+      return shares ? [{ side, shares, cost: null }] : [];
+    });
+    return { ...market, positions };
+  }) }));
+}
+
+export function livePredict(devnet: string, trusted: string) {
+  const rpc = createSolanaRpc(devnet);
+  const port = rpcSimulationPort(devnet);
+  // The exact signed bytes remain tied to this wallet until the chain confirms or rejects them.
+  const pending = new Map<string, SignedOrder>();
+  const active = new Set<string>();
+
+  async function deliver(wallet: string, tx: SignedOrder) {
+    const status = async () => (await rpc.getSignatureStatuses([tx.signature], { searchTransactionHistory: true }).send(timeout())).value[0];
+    const confirmed = (s: Awaited<ReturnType<typeof status>>) => {
+      if (s?.confirmationStatus !== "confirmed" && s?.confirmationStatus !== "finalized") return false;
+      pending.delete(wallet);
+      if (s.err) throw new Error("The demo transaction failed on-chain.");
+      return true;
+    };
+    if (confirmed(await status())) return tx.signature;
+    if (await rpc.getBlockHeight({ commitment: "finalized" }).send(timeout()) > tx.lastValidBlockHeight) {
+      throw new Error(`Could not confirm transaction ${tx.signature} before expiry. Check its status before placing another order.`);
+    }
+    await sendThroughTrustedRpc(trusted, [trusted], tx.wire).catch(() => {});
+    for (let i = 0; i < 12; i++) {
+      if (confirmed(await status())) return tx.signature;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    throw new Error("The demo transaction is awaiting confirmation. Try again to check the same transaction.");
+  }
+
+  return async (a: {
+    source: StreamMarketSource; wallet: string; sign: Sign;
+    type: "buy" | "sell" | "claim-market"; side: Side; amount: number; tolerancePct: number;
+  }) => {
+    if (active.has(a.wallet)) throw new Error("Your previous demo action is still running.");
+    active.add(a.wallet);
+    try {
+      const previous = pending.get(a.wallet);
+      if (previous) {
+        await deliver(a.wallet, previous);
+        return "Previous demo transaction confirmed.";
+      }
+      const market = address(a.source.id);
+      const wallet = address(a.wallet);
+      const { value } = await rpc.getAccountInfo(market, { encoding: "base64", commitment: "confirmed" }).send(timeout());
+      const bytes = value && decode(value.data[0]);
+      if (!value || !bytes || value.owner !== PREDICT_PROGRAM || !isMarketAccount(bytes)) throw new Error("This Predict market is unavailable.");
+      const account = decodeMarket(bytes);
+      if (market !== await marketPda(account.marketId) || account.collateralMint !== DEVNET_MUSDC ||
+        account.authority !== a.source.resolver || account.endTs !== a.source.closesAt ||
+        account.yesMint !== await yesMintPda(market) || account.noMint !== await noMintPda(market)) {
+        throw new Error("This market does not match its demo listing.");
+      }
+      const blockhash = (await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(timeout())).value;
+      const send = async (_url: string, wire: string) => {
+        const signature = getSignatureFromTransaction(getTransactionDecoder().decode(decode(wire)));
+        const tx = { wire, signature, lastValidBlockHeight: blockhash.lastValidBlockHeight };
+        pending.set(wallet, tx);
+        return deliver(wallet, tx);
+      };
+      const sign = async (unsigned: Uint8Array) => {
+        const expected = getTransactionDecoder().decode(unsigned);
+        const signed = await a.sign(unsigned, DEVNET_CHAIN);
+        const actual = getTransactionDecoder().decode(signed);
+        const sig = actual.signatures[wallet];
+        if (actual.messageBytes.length !== expected.messageBytes.length ||
+          !actual.messageBytes.every((byte, i) => byte === expected.messageBytes[i]) ||
+          !sig || !await verifySignature(await getPublicKeyFromAddress(wallet), sig, actual.messageBytes)) {
+          throw new Error("The wallet did not sign the simulated transaction for this account.");
+        }
+        return signed;
+      };
+      if (a.type === "claim-market") {
+        if (!account.resolved || (account.winningSide !== 1 && account.winningSide !== 2)) throw new Error("This demo market has not settled.");
+        if (a.source.outcome === "split" && !a.source.report?.topUp) throw new Error("The Crank is still taking the Split snapshot.");
+        const winner = account.winningSide === 1 ? account.yesMint : account.noMint;
+        if (tokenAmount(await port.getAccountData(await tokenAta(wallet, winner))) <= 0n) throw new Error("You have no winning shares to claim here.");
+        const wire = await prepareClaim(port, { signer: wallet, market, collateralMint: DEVNET_MUSDC, blockhash });
+        await send(trusted, getBase64Decoder().decode(await sign(decode(wire))));
+        return "Demo USDC claim confirmed.";
+      }
+      const now = Math.floor(Date.now() / 1000);
+      if (account.resolved || account.lZero === 0n || now < a.source.opensAt || now >= account.endTs || a.source.waitingForOpen) {
+        throw new Error("This demo market is outside its trading window.");
+      }
+      const buying = a.type === "buy";
+      const sideMint = a.side === "YES" ? account.yesMint : account.noMint;
+      const input = a.amount * 1_000_000;
+      if (buying && (!Number.isFinite(input) || !Number.isSafeInteger(Math.round(input)) || input < 1_000_000 || input > 200_000_000)) {
+        throw new Error("Enter an amount from 1 to 200 Demo USDC.");
+      }
+      const amountIn = buying ? BigInt(Math.round(input)) : tokenAmount(await port.getAccountData(await tokenAta(wallet, sideMint)));
+      if (!amountIn) throw new Error("You do not hold this side.");
+      const direction = a.side === "YES" ? (buying ? "UsdcToYes" : "YesToUsdc") : (buying ? "UsdcToNo" : "NoToUsdc");
+      await executeStreamTrade({
+        port, wallet: { account: { address: wallet, chains: [DEVNET_CHAIN] }, signTransaction: ({ transaction }) => sign(transaction) },
+        market, creator: account.authority, collateralMint: DEVNET_MUSDC, direction, amountIn,
+        toleranceBps: Math.round(a.tolerancePct * 100), blockhash, rpcUrl: trusted, trustedRpcs: [trusted], send,
+      });
+      return buying ? "Demo buy confirmed." : "Demo sell confirmed.";
+    } finally {
+      active.delete(a.wallet);
+    }
+  };
+}

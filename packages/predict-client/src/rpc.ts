@@ -1,10 +1,10 @@
 /** Network adapters: the ticket's simulation port, Predict's faucet, and the trusted send. */
-import { type Address, createSolanaRpc } from "@solana/kit";
+import { type Address, createSolanaRpc, getBase64Encoder } from "@solana/kit";
 import type { SimulationPort } from "./trade.ts";
 import { assertTrustedRpc } from "./wallet.ts";
 
 const abort = () => ({ abortSignal: AbortSignal.timeout(10_000) });
-const b64 = (s: string) => new Uint8Array(Buffer.from(s, "base64"));
+const b64 = (s: string) => Uint8Array.from(getBase64Encoder().encode(s));
 
 export function rpcSimulationPort(url: string): SimulationPort {
   const rpc = createSolanaRpc(url);
@@ -15,7 +15,7 @@ export function rpcSimulationPort(url: string): SimulationPort {
     },
     async simulate(wire, watch) {
       const { value } = await rpc
-        .simulateTransaction(wire as never, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed", accounts: { addresses: watch, encoding: "base64" } })
+        .simulateTransaction(wire as never, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: false, commitment: "confirmed", accounts: { addresses: watch, encoding: "base64" } })
         .send(abort());
       return {
         err: value.err,

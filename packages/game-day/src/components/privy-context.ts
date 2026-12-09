@@ -19,4 +19,3 @@ export type PrivyApi = {
 
 export const PrivyCtx = createContext<PrivyApi | null>(null);
 export const usePrivyApi = () => useContext(PrivyCtx);
-

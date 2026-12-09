@@ -1,5 +1,6 @@
 /** Predict's `Market` account, the fields we read. Offsets from `state.rs`: 8-byte discriminator, then in declaration order. */
 import { type Address, getAddressDecoder } from "@solana/kit";
+import { phi } from "./above-cap.ts";
 
 export type MarketAccount = {
   authority: Address;
@@ -39,4 +40,19 @@ export function decodeMarket(d: Uint8Array): MarketAccount {
     winningSide: d[313],
     name: new TextDecoder().decode(nul < 0 ? nameBytes : nameBytes.subarray(0, nul)),
   };
+}
+
+const discriminator = [219, 190, 213, 55, 0, 227, 198, 154];
+
+export function isMarketAccount(bytes: Uint8Array): boolean {
+  return bytes.length >= 379 && discriminator.every((byte, offset) => bytes[offset] === byte);
+}
+
+/** Marginal YES price from the current reserves and time-adjusted liquidity. */
+export function marketChance(bytes: Uint8Array, market: MarketAccount, now: number): number | null {
+  if (market.resolved || market.lZero === 0n || now >= market.endTs) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const reserve = (offset: number) => view.getBigUint64(offset, true) | (view.getBigUint64(offset + 8, true) << 64n);
+  const remaining = market.endTs - now;
+  return Math.round(100 * phi(Number(reserve(224) - reserve(208)) / (Number(market.lZero) * Math.sqrt(remaining))));
 }

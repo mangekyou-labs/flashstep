@@ -12,6 +12,7 @@ import type {
   Snapshot,
   SlateGame,
   StreamMarketSource,
+  StreamPosition,
   StreamSource,
 } from "./types";
 
@@ -152,7 +153,7 @@ export function marketState(
   const lookbackEnd = m.closesAt + m.lookbackSecs;
   const status: MarketStatus = m.outcome
     ? m.outcome
-    : now < m.opensAt
+    : now < m.closesAt && (now < m.opensAt || m.waitingForOpen)
       ? "opens"
       : now < m.closesAt
         ? "trading"
@@ -175,8 +176,16 @@ export function marketState(
 export const marketSettled = (m: MarketState): boolean =>
   m.status === "yes" || m.status === "no" || m.status === "split";
 
-export function streamPosValue(m: MarketState): number {
-  const pos = m.src.position;
+export function streamPositions(m: StreamMarketSource): StreamPosition[] {
+  return m.positions ?? (m.position ? [m.position] : []);
+}
+
+export function streamClaimable(m: MarketState, pos: StreamPosition): boolean {
+  if (m.status === "yes" || m.status === "no") return pos.side.toLowerCase() === m.status;
+  return m.status === "split" && (!m.src.positions || (pos.side === "NO" && !!m.src.report?.topUp));
+}
+
+export function streamPosValue(m: MarketState, pos = streamPositions(m.src)[0]): number {
   if (!pos) return 0;
   const { side, shares } = pos;
   if (m.status === "yes") return side === "YES" ? shares : 0;
@@ -215,13 +224,11 @@ export function exposure(games: GameState[], streams: StreamState[], whatIf: Rec
       }
     }
   for (const s of streams)
-    for (const m of s.markets) {
-      const pos = m.src.position;
-      if (!pos) continue;
-      const v = streamPosValue(m);
+    for (const m of s.markets) for (const pos of streamPositions(m.src)) {
+      const v = streamPosValue(m, pos);
       demo.value += v;
-      if (marketSettled(m)) demo.claimable += v;
-      else {
+      if (streamClaimable(m, pos)) demo.claimable += v;
+      else if (!marketSettled(m) && pos.cost !== null) {
         demo.maxWin += pos.shares - pos.cost;
         demo.maxLoss += pos.cost;
       }
@@ -239,11 +246,10 @@ export function totals(games: GameState[], streams: StreamState[]) {
       t.real.pl += v - p.cost;
     }
   for (const s of streams)
-    for (const m of s.markets)
-      if (m.src.position) {
-        const v = streamPosValue(m);
+    for (const m of s.markets) for (const pos of streamPositions(m.src)) {
+        const v = streamPosValue(m, pos);
         t.demo.value += v;
-        t.demo.pl += v - m.src.position.cost;
+        if (pos.cost !== null) t.demo.pl += v - pos.cost;
       }
   return t;
 }

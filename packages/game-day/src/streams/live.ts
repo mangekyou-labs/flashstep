@@ -1,17 +1,15 @@
 import { getAddressDecoder } from "@solana/kit";
-import { decodeMarket, LOOKBACK_SECS, phi } from "@flashstep/predict-client";
+import { decodeMarket, isMarketAccount, LOOKBACK_SECS, marketChance } from "@flashstep/predict-client";
 import type { ReadingProgress, ReportSource, StreamMarketSource, StreamSource } from "~/screen-model";
 import type { ChainUpdate } from "~/slate/client";
 import type { BroadcastState, BroadcastStream } from "./broadcast";
 import type { ConsoleStream } from "./console-client";
 import { playerFor } from "./player";
 
-const MARKET = [219, 190, 213, 55, 0, 227, 198, 154];
 const READING = [211, 174, 42, 75, 49, 201, 134, 113];
 const EMPTY_ADDRESS = "11111111111111111111111111111111";
 const addressDecoder = getAddressDecoder();
 const keyAt = (bytes: Uint8Array, offset: number) => addressDecoder.decode(bytes.subarray(offset, offset + 32));
-const u128 = (view: DataView, offset: number) => view.getBigUint64(offset, true) | (view.getBigUint64(offset + 8, true) << 64n);
 
 function decode(update: ChainUpdate, discriminator: number[], minimumLength: number) {
   try {
@@ -41,8 +39,8 @@ function readingData(update: ChainUpdate) {
 }
 
 export function decodeStreamMarket(update: ChainUpdate, now: number) {
-  const bytes = decode(update, MARKET, 379);
-  if (!bytes) return undefined;
+  const bytes = decode(update, [], 379);
+  if (!bytes || !isMarketAccount(bytes)) return undefined;
   const market = decodeMarket(bytes);
   if (market.lZero <= 0n) return undefined;
   const fork = bytes.length >= 600;
@@ -50,9 +48,7 @@ export function decodeStreamMarket(update: ChainUpdate, now: number) {
   const opensAt = fork ? Number(view.getBigInt64(397, true)) : market.startTs;
   const startPinnedAt = fork ? Number(view.getBigInt64(448, true)) : market.startTs;
   const endPinnedAt = fork ? Number(view.getBigInt64(456, true)) : market.endTs + LOOKBACK_SECS;
-  const remaining = Math.max(1, market.endTs - Math.max(now, opensAt));
-  const z = Number(u128(view, 224) - u128(view, 208)) / (Number(market.lZero) * Math.sqrt(remaining));
-  const chance = Math.round(100 * phi(z));
+  const chance = marketChance(bytes, market, Math.max(now, opensAt)) ?? 50;
   const source: StreamMarketSource = {
     id: update.pubkey,
     title: market.name,
@@ -65,6 +61,7 @@ export function decodeStreamMarket(update: ChainUpdate, now: number) {
     history: [chance],
     feeBps: fork ? view.getUint16(405, true) : undefined,
     resolver: market.authority,
+    outcomeMints: fork ? undefined : { YES: market.yesMint, NO: market.noMint },
     outcome: market.resolved ? (["", "yes", "no", "split"] as const)[market.winningSide] || undefined : undefined,
   };
   return {

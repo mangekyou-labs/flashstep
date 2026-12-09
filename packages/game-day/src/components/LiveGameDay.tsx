@@ -4,7 +4,7 @@
  * The Game-day screen with the Games tab on the live Slate service, plus sign-in and the first-trade path.
  * Sign-in is asked only at the first trade, faucet or claim (`routeIntent`).
  */
-import { claimFaucet } from "@flashstep/predict-client";
+import { claimFaucet, DEVNET_MUSDC } from "@flashstep/predict-client";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FAUCET_FAILED, getDemoUsdc } from "~/auth/faucet";
@@ -36,6 +36,7 @@ import { type ConsoleStream, createConsoleClient } from "~/streams/console-clien
 import { isShortMarketId } from "~/streams/broadcast";
 import { useBroadcast } from "~/streams/useBroadcast";
 import { attachSharedMarket, projectLiveStreams } from "~/streams/live";
+import { livePredict, readPredictHoldings, withPredictHoldings } from "~/streams/predict-live";
 import type { OpenTarget } from "~/alerts/alerts";
 import { type DeepLink, openFromLink } from "~/share/deeplink";
 import { inAppBrowser } from "~/share/links";
@@ -70,6 +71,9 @@ const chainEnv = {
 };
 const STREAMER_URL = process.env.NEXT_PUBLIC_STREAMER_URL;
 const PREDICT_URL = process.env.NEXT_PUBLIC_PREDICT_URL;
+const TRUSTED_STREAM_RPC = process.env.NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC;
+const predict = env.devnetRpc && TRUSTED_STREAM_RPC && env.demoMint === DEVNET_MUSDC
+  ? livePredict(env.devnetRpc, TRUSTED_STREAM_RPC) : null;
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 
 export function LiveGameDay(props: { url?: string; tab: TabId; region?: Region; link: DeepLink | null }) {
@@ -136,6 +140,26 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
   }, []);
   // Jupiter suggests Games per wallet; the Slate service keeps them to the Slate.
   const wallet = me?.wallet;
+  const activeWallet = useRef(wallet);
+  activeWallet.current = wallet;
+  const [streamHoldings, setStreamHoldings] = useState<{ wallet: string; balances: Map<string, number> }>();
+  const streamHoldingsRevision = useRef(0);
+  const refreshStreamHoldings = useCallback(async () => {
+    if (!wallet || !env.devnetRpc) return;
+    const revision = ++streamHoldingsRevision.current;
+    try {
+      const balances = await readPredictHoldings(env.devnetRpc, wallet);
+      if (activeWallet.current === wallet && streamHoldingsRevision.current === revision) setStreamHoldings({ wallet, balances });
+    } catch {
+      // A temporary RPC failure leaves the last confirmed balances on screen.
+    }
+  }, [wallet]);
+  useEffect(() => {
+    if (!wallet) return;
+    void refreshStreamHoldings();
+    const timer = setInterval(refreshStreamHoldings, 8_000);
+    return () => clearInterval(timer);
+  }, [wallet, refreshStreamHoldings]);
   const targets = useMemo(() => chainTargets({ ...chainEnv, wallet }), [wallet]);
   const chain = useLiveChain(wallet, targets);
   const { marketResults, setMarketResults, resultRevision, receive, onReady, startFallback } = chain;
@@ -212,9 +236,11 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
   const marketLinkId = link?.kind === "market" && isShortMarketId(link.id) ? link.id : undefined;
   const sharedBroadcast = useBroadcast(marketLinkId ? `/market/${marketLinkId}` : null);
   const sharedMarket = sharedBroadcast.markets[0];
-  const streams = useMemo(() => sharedBroadcast.stream && sharedMarket
+  const listedStreams = useMemo(() => sharedBroadcast.stream && sharedMarket
     ? attachSharedMarket(projected, sharedBroadcast.stream, sharedMarket, parentHost) : projected,
     [projected, sharedBroadcast.stream, sharedMarket, parentHost]);
+  const streams = useMemo(() => streamHoldings && streamHoldings.wallet === wallet
+    ? withPredictHoldings(listedStreams, streamHoldings.balances) : listedStreams, [listedStreams, streamHoldings, wallet]);
   const resolvedUi = useMemo(() => ui.detail?.kind === "market" && ui.detail.id === marketLinkId && sharedMarket
     ? { ...ui, detail: { ...ui.detail, id: sharedMarket.account } }
     : ui, [ui, marketLinkId, sharedMarket]);
@@ -224,6 +250,7 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
     const b = account.balances;
     return {
       ...base,
+      liveDemoTrades: predict ? "configured" : "unavailable",
       now,
       follows,
       teams,
@@ -323,9 +350,31 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
           .catch(e => say(e instanceof GameOrderError && e.reason === "moved" ? `${e.message} Now ${e.priceCents}¢.` : e instanceof Error ? e.message : "The order did not go through."));
         return;
       }
-      if (a.type === "buy" || a.type === "sell") return say("Trading isn't live in this build yet.");
+      if (a.type === "buy" || a.type === "sell" || a.type === "claim-market") {
+        if (!me || !predict || region === "blocked") return say("Demo trading is unavailable.");
+        if (account.noDevnet) return say("Your wallet doesn't support the demo network.");
+        if (a.type !== "claim-market" && !me.acks.stream) return setSheet("first-trade");
+        const id = a.type === "claim-market" ? a.marketId : a.target.id;
+        const source = snapshot.streams.flatMap(stream => stream.markets).find(market => market.id === id);
+        if (!source) return say("This demo market is unavailable.");
+        const detail = resolvedUi.detail;
+        const side = detail?.kind === "market" && detail.id === id ? detail.side : undefined;
+        void predict({
+          source, wallet: me.wallet, type: a.type, side: side ?? source.positions?.[0]?.side ?? "YES",
+          amount: a.type === "claim-market" ? 0 : a.amount, tolerancePct: resolvedUi.slippagePct,
+          sign: async (tx, chain) => {
+            if (activeWallet.current !== me.wallet) throw new Error("The signed-in wallet changed.");
+            const signed = await account.signTransaction(tx, chain);
+            if (activeWallet.current !== me.wallet) throw new Error("The signed-in wallet changed.");
+            return signed;
+          },
+        }).then(async message => {
+          say(message);
+          await Promise.all([refreshStreamHoldings(), account.refreshBalances()]);
+        }).catch(e => say(e instanceof Error ? e.message : "The demo transaction did not go through."));
+      }
     },
-    [snapshot, me, client, account, say, changeLocalFollow, ui.detail, slate, mapped.positions, marketResults, url, refreshPositions],
+    [snapshot, me, client, account, say, changeLocalFollow, ui.detail, slate, mapped.positions, marketResults, url, refreshPositions, refreshStreamHoldings, resolvedUi, region],
   );
 
   const accountSlot = me ? (
@@ -346,7 +395,7 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
     </details>
   ) : null;
 
-  if (url && !slate && !marketLinkId) return <p className="p-6">{down ? "Games are unavailable right now." : "Loading the Slate…"}</p>;
+  if (url && !slate && !marketLinkId && tab === "games") return <p className="p-6">{down ? "Games are unavailable right now." : "Loading the Slate…"}</p>;
   return (
     <>
       <GameDayScreen view={view} dispatch={dispatch} toast={toast} accountSlot={accountSlot} positionsSlot={me && client ? <GameDayRecap key={me.wallet} client={client} wallet={me.wallet} /> : undefined} shared={sharedLink} followToast={followToast} />

@@ -15,7 +15,7 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
   type TransactionSigner,
 } from "@solana/kit";
-import { createAtaIdempotentIx, noMintPda, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda } from "./instructions.ts";
+import { claimWinningsIx, createAtaIdempotentIx, noMintPda, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda } from "./instructions.ts";
 import { DEFAULT_TOLERANCE_BPS, minOutput } from "./rules.ts";
 
 /** How the ticket sees the chain: one read and one simulation. A real adapter is `rpcSimulationPort`. */
@@ -50,7 +50,7 @@ export type PreparedTrade = {
   accountKeys: Address[];
 };
 
-const tokenAmount = (d: Uint8Array | null) => (d && d.length >= 72 ? new DataView(d.buffer, d.byteOffset).getBigUint64(64, true) : 0n);
+export const tokenAmount = (d: Uint8Array | null) => (d && d.length >= 72 ? new DataView(d.buffer, d.byteOffset).getBigUint64(64, true) : 0n);
 
 const reason = (err: unknown, logs: string[]) => {
   const last = [...logs].reverse().find(l => /log:|failed|Error/i.test(l)) ?? "";
@@ -73,26 +73,19 @@ export async function prepareTrade(
   const me = a.signer.address;
   const yes = await yesMintPda(a.market);
   const no = await noMintPda(a.market);
-  const buying = a.direction === "UsdcToYes" || a.direction === "UsdcToNo";
   const outMint = a.direction === "UsdcToYes" ? yes : a.direction === "UsdcToNo" ? no : a.collateralMint;
   const outAta = await tokenAta(me, outMint);
   const before = tokenAmount(await port.getAccountData(outAta));
 
-  const setup: Instruction[] = [setComputeUnitLimitIx(1_400_000), await createAtaIdempotentIx(me, me, yes), await createAtaIdempotentIx(me, me, no)];
-  if (buying) setup.push(await createAtaIdempotentIx(me, me, a.collateralMint));
-  const build = async (min: bigint) => {
-    const ixs = [...setup, await swapIx({ signer: me, market: a.market, direction: a.direction, amountIn: a.amountIn, minOutput: min, creator: a.creator, collateralMint: a.collateralMint })];
-    const tx = compileTransaction(
-      pipe(
-        createTransactionMessage({ version: 0 }),
-        m => setTransactionMessageFeePayer(me, m),
-        m => setTransactionMessageLifetimeUsingBlockhash(a.blockhash as never, m),
-        m => appendTransactionMessageInstructions(ixs, m),
-      ),
-    );
-    const keys = [...new Set(ixs.flatMap(i => [i.programAddress, ...(i.accounts ?? []).map(x => x.address)]))];
-    return { tx, wire: getBase64EncodedWireTransaction(tx), keys };
-  };
+  if (a.amountIn <= 0n || a.amountIn > 0xffff_ffff_ffff_ffffn) throw new Error("Invalid Stream trade amount");
+  if (a.toleranceBps !== undefined && (!Number.isInteger(a.toleranceBps) || a.toleranceBps < 0 || a.toleranceBps > 500)) {
+    throw new Error("Invalid Stream slippage");
+  }
+  const setup = await setupAccounts(me, a.collateralMint, yes, no);
+  const build = async (min: bigint) => buildUnsigned(me, a.blockhash, [
+    ...setup,
+    await swapIx({ signer: me, market: a.market, direction: a.direction, amountIn: a.amountIn, minOutput: min, creator: a.creator, collateralMint: a.collateralMint }),
+  ]);
 
   // 1. a probe with no bound, to learn what the chain would give right now
   const probe = await build(0n);
@@ -107,4 +100,32 @@ export async function prepareTrade(
   const f = await port.simulate(final.wire, [outAta]);
   if (f.err) throw new TradeRefused(`Simulation failed: ${reason(f.err, f.logs)}`, f.err, f.logs);
   return { unsignedWire: final.wire, messageBytes: Uint8Array.from(final.tx.messageBytes), simulatedOutput, minOutput: min, unitsConsumed: f.unitsConsumed, accountKeys: final.keys };
+}
+
+type Blockhash = { blockhash: string; lastValidBlockHeight: bigint };
+
+function buildUnsigned(me: Address, blockhash: Blockhash, ixs: Instruction[]) {
+  const tx = compileTransaction(pipe(
+    createTransactionMessage({ version: 0 }),
+    m => setTransactionMessageFeePayer(me, m),
+    m => setTransactionMessageLifetimeUsingBlockhash(blockhash as never, m),
+    m => appendTransactionMessageInstructions(ixs, m),
+  ));
+  const keys = [...new Set(ixs.flatMap(i => [i.programAddress, ...(i.accounts ?? []).map(x => x.address)]))];
+  return { tx, wire: getBase64EncodedWireTransaction(tx), keys };
+}
+
+async function setupAccounts(me: Address, collateralMint: Address, yes: Address, no: Address): Promise<Instruction[]> {
+  return [setComputeUnitLimitIx(1_400_000), ...await Promise.all([yes, no, collateralMint].map(mint => createAtaIdempotentIx(me, me, mint)))];
+}
+
+export async function prepareClaim(port: SimulationPort, a: { signer: Address; market: Address; collateralMint: Address; blockhash: Blockhash }) {
+  const [yes, no] = await Promise.all([yesMintPda(a.market), noMintPda(a.market)]);
+  const { wire } = buildUnsigned(a.signer, a.blockhash, [
+    ...await setupAccounts(a.signer, a.collateralMint, yes, no),
+    await claimWinningsIx(a),
+  ]);
+  const sim = await port.simulate(wire, [await tokenAta(a.signer, a.collateralMint)]);
+  if (sim.err) throw new TradeRefused(`Simulation failed: ${reason(sim.err, sim.logs)}`, sim.err, sim.logs);
+  return wire;
 }

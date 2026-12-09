@@ -71,6 +71,8 @@ export type StreamMarketSource = {
   resolver?: string;
   position?: { side: Side; shares: number; cost: number };
   liquidity?: { deposit: number; sharePct: number };
+  /** Above a market cap: the Liquidity cap in USD fixed at open. Advisory until phase 2. */
+  liquidityCapUsd?: number;
 };
 
 export type StreamSource = {
@@ -81,6 +83,8 @@ export type StreamSource = {
   viewers: number;
   holdPct?: number; // Streamer holds, disclosed
   markets: StreamMarketSource[];
+  /** Templates the Crank did not open for this coin. */
+  notOffered?: { template: Template; reason: "liquidity" | "ineligible" }[];
 };
 
 /** Sample progress for a market's end Reading, from the Readings program. */

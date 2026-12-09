@@ -107,6 +107,8 @@ export type StreamsView = {
     byline: string;
     nextClose: string | null;
     holdNote: string | null;
+    /** Templates not offered for this coin, with why. */
+    unavailable: string[];
     platform: string;
     viewers: string;
     markets: MarketCardView[];
@@ -167,6 +169,8 @@ export type DetailView =
       ticket: TicketView | null;
       position: { text: string; claim: string | null } | null;
       liquidity: string | null;
+      /** Above a market cap: "Liquidity cap $360, advisory ...". Null for Up or down. */
+      liquidityCap: string | null;
       stream: { byline: string; holdNote: string | null; platform: string };
     };
 

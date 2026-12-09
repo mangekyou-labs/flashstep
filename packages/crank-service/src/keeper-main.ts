@@ -5,6 +5,11 @@
  *   KEEPER_READINGS_RPC      a mainnet RPC: the Readings program is on mainnet
  *   CRANK_PROGRAM_ID         the Readings program id
  *   KEEPER_SCHEDULE          path to a JSON list [{ "marketId": "1", "coin": "$BONK", "startPinnedAt": 1800000000, "windowMin": 5 }]
+ * An entry with "kind": "above" opens Above a market cap as a mirrored pair instead (see config/keeper.example.json):
+ * { "kind": "above", "coin", "lowId", "highId", "openingPinnedAt", "durationSecs", "menuBps", "quoteLamports",
+ *   "priceHistory": [[unix, price], ...], "mayhem": false, "currentBuyPath": true }. The Sampler must file the opening
+ * and end Readings under the LOW market's address. quoteLamports and priceHistory (the coin's last hour in its own pool)
+ * are supplied by whoever schedules the entry: the keeper has no feed for them yet.
  * Per entry: creates the market (at least 300 s before its Cutoff), seeds $50 at 50¢ when the start lookback closes,
  * waits for the end Reading to finalize, then reports the result. The Sampler role (main.ts) writes the Readings,
  * filed under the Predict market's address, so run it for the same schedule.
@@ -30,25 +35,54 @@ const keeper = new MarketKeeper({
   log: e => console.log(JSON.stringify(e)),
 });
 
+let opened: Awaited<ReturnType<typeof keeper.openAbovePair>> | undefined;
 const untilClock = async (unix: number) => {
   while ((await predict.getClockUnix()) < unix) await sleep(1000);
 };
 
-const schedule = JSON.parse(readFileSync(need("KEEPER_SCHEDULE"), "utf8")) as { marketId: string; coin: string; startPinnedAt: number; windowMin: number }[];
+type UpDown = { kind?: "updown"; marketId: string; coin: string; startPinnedAt: number; windowMin: number };
+type Above = { kind: "above"; coin: string; lowId: string; highId: string; openingPinnedAt: number; durationSecs: number; menuBps: number; quoteLamports: string; priceHistory: [number, number][]; mayhem?: boolean; currentBuyPath?: boolean };
+const schedule = JSON.parse(readFileSync(need("KEEPER_SCHEDULE"), "utf8")) as (UpDown | Above)[];
+
+const retryUntilFinalized = async (f: () => Promise<unknown>) => {
+  for (;;) {
+    try {
+      await f();
+      return;
+    } catch (e) {
+      if (!/not finalized|no Reading/.test(String(e))) throw e; // the Sampler is still finalizing: try again
+      await sleep(2000);
+    }
+  }
+};
+
 await Promise.all(
   schedule.map(async s => {
+    if (s.kind === "above") {
+      await untilClock(s.openingPinnedAt);
+      const r = await retryUntilFinalized(async () => {
+        opened = await keeper.openAbovePair({
+          coin: s.coin,
+          marketIds: { low: BigInt(s.lowId), high: BigInt(s.highId) },
+          openingPinnedAt: s.openingPinnedAt,
+          durationSecs: s.durationSecs,
+          menuBps: s.menuBps,
+          quoteLamports: BigInt(s.quoteLamports),
+          priceHistory: s.priceHistory,
+          coinFacts: { isMayhem: s.mayhem ?? false, currentBuyPath: s.currentBuyPath ?? true },
+        });
+      }).then(() => opened);
+      if (!r?.offered) return console.log(JSON.stringify({ event: "not-offered", coin: s.coin, reason: r?.reason, message: r?.message }));
+      await untilClock(r.endPinnedAt);
+      for (const side of [r.low, r.high]) {
+        await retryUntilFinalized(() => keeper.resolveAboveCap({ market: side.market, readingKey: r.readingKey, thresholdLamports: side.thresholdLamports, endPinnedAt: r.endPinnedAt }));
+      }
+      return;
+    }
     const m = await keeper.createUpOrDown({ marketId: BigInt(s.marketId), coin: s.coin, startPinnedAt: s.startPinnedAt, windowMin: s.windowMin });
     await untilClock(s.startPinnedAt);
     await keeper.seed({ market: m.market, startPinnedAt: s.startPinnedAt });
     await untilClock(m.endPinnedAt);
-    for (;;) {
-      try {
-        await keeper.resolve({ market: m.market, startPinnedAt: s.startPinnedAt, endPinnedAt: m.endPinnedAt });
-        break;
-      } catch (e) {
-        if (!/not finalized|no Reading/.test(String(e))) throw e; // the Sampler is still finalizing: try again
-        await sleep(2000);
-      }
-    }
+    await retryUntilFinalized(() => keeper.resolve({ market: m.market, startPinnedAt: s.startPinnedAt, endPinnedAt: m.endPinnedAt }));
   }),
 );

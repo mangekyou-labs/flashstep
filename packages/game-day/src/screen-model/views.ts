@@ -50,6 +50,8 @@ export type WhatIfGameView = {
 export type PositionsView = {
   claim: PositionRowView[];
   next: PositionRowView[];
+  /** Under Ready to claim when a Game win is waiting: Jupiter auto-claims within 24 hours. */
+  claimNote: string | null;
   emptyText: string | null;
   /** The rail (at most 5, `rail: true`) then any other unheld live Stream markets. */
   find: { key: string; title: string; sub: string; open: Target; rail?: boolean }[];
@@ -155,6 +157,8 @@ export type TicketView = {
   };
 };
 
+export type WhoSettles = { title: "Who settles this?"; body: string; worstCase: string };
+
 /** The published evidence for a result, and the Check that recomputes it in the browser. */
 export type ReportView = {
   /** Only on a Split. */
@@ -177,11 +181,13 @@ export type DetailView =
       chip: Chip;
       score: { home: string; mid: string; away: string };
       settleLabel: string;
+      /** "Who settles this?": who decides the result, and the worst case in dollars. */
+      whoSettles: WhoSettles;
       regionNote: string | null;
       results: { result: Result; label: string; price: string; selected: boolean }[] | null;
       sides: { side: Side; selected: boolean }[] | null;
       ticket: TicketView | null;
-      settled: { text: string; claim: string | null } | null;
+      settled: { text: string; claim: string | null; note: string | null } | null;
       follows: { name: string; label: string; followed: boolean }[];
     }
   | {
@@ -194,6 +200,8 @@ export type DetailView =
       history: number[];
       note: string | null;
       settleLabel: string;
+      /** "Who settles this?": who decides the result, and the worst case in dollars. */
+      whoSettles: WhoSettles;
       /** "Resolver key: 8Fq3…vN2k": who reports the result in phase 1. Null until the market names one. */
       resolver: string | null;
       sides: { side: Side; label: string; selected: boolean }[] | null;

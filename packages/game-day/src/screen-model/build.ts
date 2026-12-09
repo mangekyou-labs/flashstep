@@ -117,31 +117,34 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
   const rows: Row[] = [];
   for (const g of games) {
     if (g.held.length === 0) continue;
-    const w = gameWhen(g);
-    if (gameSettled(g)) {
-      const v = g.held.reduce((a, p) => a + gamePosValue(g, p), 0);
-      const cost = g.held.reduce((a, p) => a + p.cost, 0);
+    const w0 = gameWhen(g);
+    if (g.settledHeld.length > 0) {
+      const v = g.settledHeld.reduce((a, p) => a + gamePosValue(g, p), 0);
+      const cost = g.settledHeld.reduce((a, p) => a + p.cost, 0);
       rows.push({
         key: g.id,
         at: -1,
         dot: v > 0 ? "claim" : "idle",
         demo: false,
         title: gameName(g),
-        sub: `${g.held.length} position${g.held.length > 1 ? "s" : ""} · ${v > 0 ? "Won" : "Lost"}`,
+        sub: `${g.settledHeld.length} position${g.settledHeld.length > 1 ? "s" : ""} · ${v > 0 ? "Won" : "Lost"}`,
         value: usd(v),
         pl: signedMoney(v - cost),
         action: {
           label: v > 0 ? "Claim" : "Clear",
           kind: v > 0 ? "claim" : "sell",
-          disabled: false,
+          disabled: !!gamesClosed(snap),
+          ...(gamesClosed(snap) ? { disabledReason: "Jupiter claims this for you within 24 hours" } : {}),
           intent: { type: "claim-game", gameId: g.id },
         },
         open: { kind: "game", id: g.id },
       });
-      continue;
     }
     for (const p of g.held) {
-      const canSell = g.status !== "awaiting" && snap.region !== "blocked";
+      if (g.outcomeOf(p)) continue; // in the claim row above
+      const w = g.status === "claimable" ? { at: g.awaitingLeft, text: "Full time, waiting for Polymarket" } : w0;
+      // Once the match is over the market is closed: nothing to sell until Polymarket reports.
+      const canSell = (g.src.phase === "scheduled" || g.src.phase === "inplay") && !gamesClosed(snap);
       const v = gamePosValue(g, p);
       const prices = g.src.prices;
       rows.push({
@@ -318,6 +321,7 @@ function buildPositions(snap: Snapshot, ui: UiState, games: GameState[], streams
   return {
     claim: claim.map(strip),
     next: next.map(strip),
+    claimNote: claim.some(r => !r.demo) ? AUTO_CLAIM_NOTE : null,
     emptyText: next.length === 0 ? (claim.length ? "Nothing else open." : "Nothing held yet. Pick a market below.") : null,
     find,
     panel: ui.panel,
@@ -371,7 +375,7 @@ function gameCard(snap: Snapshot, ui: UiState, g: GameState, tile: boolean): Gam
     dimmed: g.stale && g.status !== "claimable" && g.status !== "done",
     priceNote: g.stale && g.status !== "claimable" && g.status !== "done" ? `as of ${clockLabel(g.priceAge)}` : null,
     scoreNote: g.status === "upcoming" ? null : SCORE_NOTE,
-    claim: g.status === "claimable" && held ? `Claim ${usd(g.held.reduce((a, p) => a + gamePosValue(g, p), 0))}` : null,
+    claim: g.settledHeld.length > 0 ? `Claim ${usd(g.settledHeld.reduce((a, p) => a + gamePosValue(g, p), 0))}` : null,
     followLabel: snap.follows.includes(key) || snap.follows.includes(g.src.home) ? `Following ${g.src.home}` : `Follow ${g.src.home}`,
     followed,
     followKey: key,
@@ -586,6 +590,11 @@ export const PREDICT_DISCLOSURE = {
   ],
 };
 
+/** Why Games are view-only for this Trader, if they are: the region tier, or the wallet on the OFAC list. */
+const gamesClosed = (snap: Snapshot): "region" | "wallet" | null =>
+  snap.region !== "full" ? "region" : snap.wallet.ofac ? "wallet" : null;
+const closedLine = (why: "region" | "wallet") => (why === "wallet" ? "Games aren't available for this wallet" : "Games aren't available in your region");
+
 const GAME_AMOUNTS = [5, 10, 25, 100];
 const STREAM_AMOUNTS = [5, 10, 50, 250];
 
@@ -630,6 +639,7 @@ function buildTicket(i: TicketInput): TicketView {
       },
       { label: "If it loses", value: usd(-amount) },
       { label: "Network fee", value: isGame ? "about 0.00001 SOL, you pay" : "Free in the demo" },
+      ...(isGame ? [{ label: "What was checked", value: "Only your deposit. The fill happens on Polymarket." }] : []),
     );
   }
 
@@ -641,11 +651,8 @@ function buildTicket(i: TicketInput): TicketView {
       ? none(staleMsg)
       : { label: `Sell for about ${usd(sellValue)}`, kind: "sell", disabled: i.heldValue <= 0, note: null };
   } else if (!i.tradable) button = none("Trading is closed");
-  else if (isGame && snap.region !== "full")
-    button = none(
-      "Games aren't available in your region",
-      snap.region === "readonly" ? "You can still see prices, the score and any position you hold." : null,
-    );
+  else if (isGame && gamesClosed(snap))
+    button = none(closedLine(gamesClosed(snap)!), "You can still see prices, the score and any position you hold.");
   else if (!isGame && w.noDevnet && w.signedIn)
     button = none("Your wallet doesn't support the demo network", "Sign in with email to use the embedded wallet.");
   else if (!w.signedIn) button = { label: "Sign in to trade", kind: "sign-in", disabled: false, note: null };
@@ -687,7 +694,7 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
   const matching = g.held.filter(p => p.kind === "result" && p.result === result && p.side === side);
   const tradable = g.status === "live" || g.status === "upcoming";
   const showTicket = !settled && g.status !== "awaiting";
-  const total = g.held.reduce((a, p) => a + gamePosValue(g, p), 0);
+  const total = g.settledHeld.reduce((a, p) => a + gamePosValue(g, p), 0);
   return {
     kind: "game",
     id: g.id,
@@ -695,11 +702,18 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
     league: g.src.league,
     chip: gameChip(g),
     score: { home: g.src.home, mid: g.status === "upcoming" ? "vs" : `${g.src.score[0]}–${g.src.score[1]}`, away: g.src.away },
-    settleLabel: "Settled by Polymarket (via Jupiter, beta).",
+    settleLabel: "Polymarket market via Jupiter (beta). Settled by Polymarket.",
+    whoSettles: {
+      title: "Who settles this?",
+      body: "Polymarket decides the result, not us. Jupiter places your order on Polymarket and pays out. If Polymarket's market is disputed or voided, you wait for it.",
+      worstCase: `Worst case: you lose ${usd(g.held.reduce((a, p) => a + (gameSettled(g) ? 0 : p.cost), 0) + (showTicket && d.mode === "buy" ? (Number(ui.amountText ?? "10") || 0) : 0))}, what you paid for positions here${showTicket && d.mode === "buy" ? " plus this ticket" : ""}.`,
+    },
     regionNote:
-      snap.region !== "full"
-        ? "Games are read-only in your region. You can see prices, the score and positions you hold."
-        : null,
+      gamesClosed(snap) === "wallet"
+        ? "Games aren't available for this wallet. You can see prices, the score and positions you hold."
+        : gamesClosed(snap)
+          ? "Games are read-only in your region. You can see prices, the score and positions you hold."
+          : null,
     results:
       showTicket && d.mode === "buy"
         ? (["home", "draw", "away"] as Result[]).map(r => ({
@@ -732,7 +746,8 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
     settled: settled
       ? {
           text: g.src.result ? `Result: ${resultLabel(g, g.src.result)}.` : "Result pending.",
-          claim: g.held.length > 0 ? `Claim ${usd(total)}` : null,
+          claim: g.settledHeld.length > 0 ? `Claim ${usd(total)}` : null,
+          note: g.settledHeld.length > 0 ? AUTO_CLAIM_NOTE : null,
         }
       : null,
     follows: (["home", "away"] as const).map(side => {
@@ -745,6 +760,7 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
 
 const READING_RULE =
   "A Reading is the median of the Samples in the 30 seconds before its pin. YES if the end Reading is above the start Reading. A tie, or a Reading with fewer than 20 Samples or an empty 5 s slice, is a Split: every share pays 50¢.";
+export const AUTO_CLAIM_NOTE = "Jupiter's keepers auto-claim a win within 24 hours, so you never lose it by not signing.";
 const UNRESOLVED_NOTE = "If a market is never resolved, the only way out is pair redemption: 1 YES + 1 NO redeems for $1.";
 
 /** 27_958_993_476 (lamports a token times 1e9) as "27.958993476 lamports a token". */
@@ -829,6 +845,11 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     history: settled ? [] : m.src.history,
     note,
     settleLabel: "Demo. Settled by our crank from Readings.",
+    whoSettles: {
+      title: "Who settles this?",
+      body: "Demo. Our crank reports the result from two Readings of the coin's price. Predict can't check it, so every Reading is public.",
+      worstCase: `Worst case: you lose ${usd(m.src.position?.cost ?? 0)} of Demo USDC, what you paid. Demo USDC has no value.`,
+    },
     resolver: m.src.resolver ? `Resolver key: ${shortKey(m.src.resolver)}` : null,
     sides: trading
       ? (["YES", "NO"] as Side[]).map(x => ({
@@ -893,6 +914,7 @@ function buildHeader(snap: Snapshot, games: GameState[], streams: StreamState[])
 function buildBanners(snap: Snapshot, ui: UiState, games: GameState[], streams: StreamState[]): string[] {
   const banners: string[] = [];
   if (snap.region === "readonly") banners.push("Games are read-only in your region. Streams still trade.");
+  else if (snap.region === "full" && snap.wallet.ofac) banners.push("Games aren't available for this wallet. Streams still trade.");
   const watched = games.filter(g => g.status === "live" || g.held.length > 0);
   if (watched.some(g => g.stale)) banners.push("Game prices delayed.");
   if (watched.some(g => g.scoreStale)) banners.push("Scores delayed.");

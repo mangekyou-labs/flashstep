@@ -6,7 +6,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { SlateConfig, TeamRegistry } from "./config.ts";
 import type { JupEvent, JupiterClient } from "./jupiter.ts";
-import { beginAt, gameDay, qualifies, toGame, type SlateGame, type Tracked } from "./slate.ts";
+import { createOrderProxy, type EligibilityLookup } from "./orders.ts";
+import { beginAt, gameDay, isFootball, qualifies, toGame, type SlateGame, type Tracked } from "./slate.ts";
 
 export type SlatePayload = {
   now: number; // server clock, unix s, so browsers can take an offset
@@ -23,6 +24,8 @@ export type SlateServiceOptions = {
   /** Clock in ms. Tests pass a fake one. */
   clock?: () => number;
   allowedOrigin?: string;
+  /** The Game order proxy. Absent: no /game routes. */
+  orders?: { baseUrl?: string; apiKey?: string; eligibility: EligibilityLookup };
 };
 
 const SUGGESTED_TTL_S = 60;
@@ -33,6 +36,8 @@ type Client = { res: ServerResponse; held: Set<string> };
 export class SlateService {
   private readonly o: SlateServiceOptions;
   private readonly tracked = new Map<string, Tracked>();
+  /** Events a browser said it holds that turned out not to be football. Never carried or polled again. */
+  private readonly notFootball = new Set<string>();
   private readonly heldSeen = new Map<string, number>(); // id -> last asked (unix s), from polling clients
   private readonly clients = new Set<Client>();
   private readonly suggestions = new Map<string, { at: number; ids: string[] }>(); // by wallet
@@ -43,9 +48,16 @@ export class SlateService {
   private lastSent = "";
   private lastSentAt = -Infinity;
   private server?: Server;
+  private orderProxy?: ReturnType<typeof createOrderProxy>;
 
   constructor(o: SlateServiceOptions) {
     this.o = o;
+    if (o.orders)
+      this.orderProxy = createOrderProxy({
+        ...o.orders,
+        marketOnSlate: id => this.marketOnSlate(id),
+        now: this.nowS,
+      });
   }
 
   private nowS = (): number => Math.floor((this.o.clock ?? Date.now)() / 1000);
@@ -59,6 +71,7 @@ export class SlateService {
       if (now - at > this.o.config.heldTtlSecs) this.heldSeen.delete(id);
       else ids.add(id);
     }
+    for (const id of this.notFootball) ids.delete(id); // a held position on another sport is not ours to show or poll
     return ids;
   }
 
@@ -174,7 +187,13 @@ export class SlateService {
   private async fetchEvents(ids: string[], now: number) {
     for (const id of ids) {
       try {
-        this.put(await this.o.jupiter.event(id), now);
+        const e = await this.o.jupiter.event(id);
+        if (!isFootball(e)) {
+          this.notFootball.add(id);
+          this.tracked.delete(id);
+          continue;
+        }
+        this.put(e, now);
       } catch {
         /* keep the old copy; its pricesAt stops advancing */
       }
@@ -224,6 +243,12 @@ export class SlateService {
     return hit.ids.filter(id => onSlate.has(id));
   }
 
+  /** A market of a Game on the Slate, with when its price was last fetched. */
+  private marketOnSlate(marketId: string): { pricesAt: number } | undefined {
+    for (const t of this.tracked.values()) if (t.event.markets?.some(m => m.marketId === marketId)) return { pricesAt: t.pricesAt };
+    return undefined;
+  }
+
   /* ---------- HTTP ---------- */
 
   private broadcast(force: boolean) {
@@ -249,6 +274,19 @@ export class SlateService {
       res.writeHead(code, { "content-type": "application/json", ...cors, ...extra });
       res.end(JSON.stringify(body));
     };
+    if (url.pathname.startsWith("/game/") && this.orderProxy) {
+      // Cookies need a named origin, never "*".
+      const ccors = { ...(this.o.allowedOrigin ? { "access-control-allow-origin": this.o.allowedOrigin, "access-control-allow-credentials": "true", vary: "Origin" } : {}) };
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, { ...ccors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" });
+        return void res.end();
+      }
+      const send = (code: number, body: unknown, extra: Record<string, string> = {}) => {
+        res.writeHead(code, { "content-type": "application/json", ...ccors, ...extra });
+        res.end(JSON.stringify(body));
+      };
+      return void this.orderProxy(req, res, url, send).then(done => done || send(404, { error: "not found" }));
+    }
     if (req.method === "OPTIONS") {
       res.writeHead(204, { ...cors, "access-control-allow-methods": "GET" });
       return void res.end();

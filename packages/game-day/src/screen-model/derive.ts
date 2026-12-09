@@ -3,6 +3,7 @@ import type {
   Exposure,
   GamePosition,
   GameStatus,
+  MarketOutcome,
   Line,
   MarketStatus,
   ReadingProgress,
@@ -53,19 +54,40 @@ export type GameState = {
   scoreStale: boolean;
   /** The Trader's unclaimed positions in this Game. */
   held: GamePosition[];
+  /** Held positions whose market has a result, so they can be claimed. */
+  settledHeld: GamePosition[];
+  /** What a held position's market resolved to, or undefined while Polymarket hasn't reported. */
+  outcomeOf: (p: GamePosition) => MarketOutcome | undefined;
 };
 
-export function gameState(g: SlateGame, positions: GamePosition[], now: number): GameState {
+/** Dollars a position pays. A Split pays 50¢ a share to either side; a refund returns the cost. */
+export function payout(o: MarketOutcome, p: GamePosition): number {
+  if (o === "split") return p.contracts / 2;
+  if (o === "refund") return p.cost;
+  return (o === "yes") === (p.side === "YES") ? p.contracts : 0;
+}
+
+/**
+ * Claimable flips from chain: a position with a `marketIdHash` settles only when its `MarketResult` is in
+ * `results`. Fixture positions without a hash fall back to the Slate's resolved result.
+ */
+export function gameState(g: SlateGame, positions: GamePosition[], now: number, results: Record<string, MarketOutcome> = {}): GameState {
   const held = positions.filter(p => p.gameId === g.id && !p.claimed);
+  const outcomeOf = (p: GamePosition): MarketOutcome | undefined => {
+    if (p.marketIdHash !== undefined) return results[p.marketIdHash];
+    if (g.phase !== "resolved" || !g.result) return undefined;
+    return didWin(g, p, g.result) === (p.side === "YES") ? "yes" : "no";
+  };
+  const settledHeld = held.filter(p => outcomeOf(p) !== undefined);
   const status: GameStatus =
-    g.phase === "scheduled"
-      ? "upcoming"
-      : g.phase === "inplay"
-        ? "live"
-        : g.phase === "fulltime"
-          ? "awaiting"
-          : held.length > 0
-            ? "claimable"
+    settledHeld.length > 0
+      ? "claimable"
+      : g.phase === "scheduled"
+        ? "upcoming"
+        : g.phase === "inplay"
+          ? "live"
+          : g.phase === "fulltime" || held.length > 0
+            ? "awaiting"
             : "done";
   const priceAge = Math.max(0, now - g.pricesAt);
   const target = g.pricesTarget ?? LIVE_TARGET_S;
@@ -82,6 +104,8 @@ export function gameState(g: SlateGame, positions: GamePosition[], now: number):
     scoreAge,
     scoreStale: scoreAge !== null && scoreAge > STALE_TARGETS * LIVE_TARGET_S,
     held,
+    settledHeld,
+    outcomeOf,
   };
 }
 
@@ -95,9 +119,9 @@ export function didWin(g: SlateGame, p: GamePosition, result: Result): boolean {
 
 /** Mark now, or payout if settled or hypothetical (What if). */
 export function gamePosValue(g: GameState, p: GamePosition, hypo?: Result): number {
-  const settled = gameSettled(g) ? g.src.result : undefined;
-  const r = hypo ?? settled;
-  if (r && (p.kind === "result" || settled)) return didWin(g.src, p, r) ? p.contracts : 0;
+  if (hypo && p.kind === "result") return didWin(g.src, p, hypo) ? p.contracts : 0;
+  const o = g.outcomeOf(p);
+  if (o) return payout(o, p);
   const yes = p.kind === "result" ? g.src.prices[p.result!] : (p.otherPrice ?? 50);
   return (p.contracts * sideCents(yes, p.side)) / 100;
 }
@@ -167,7 +191,7 @@ export const streamStates = (snap: Snapshot): StreamState[] =>
   snap.streams.map(s => ({ src: s, markets: s.markets.map(m => marketState(m, snap.now, snap.readings, crankStale(snap))) }));
 
 export const gameStates = (snap: Snapshot): GameState[] =>
-  snap.slate.map(g => gameState(g, snap.positions, snap.now));
+  snap.slate.map(g => gameState(g, snap.positions, snap.now, snap.marketResults));
 
 /* ---------- Exposure ---------- */
 
@@ -182,7 +206,7 @@ export function exposure(games: GameState[], streams: StreamState[], whatIf: Rec
       const hypo = p.kind === "result" ? whatIf[g.id] : undefined;
       const v = gamePosValue(g, p, hypo);
       real.value += v;
-      if (gameSettled(g)) real.claimable += v;
+      if (g.outcomeOf(p)) real.claimable += v;
       else if (hypo || g.status === "awaiting") {
         /* a hypothetical or awaited result leaves nothing to win or lose on this position */
       } else {

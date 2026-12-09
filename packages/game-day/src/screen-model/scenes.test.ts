@@ -267,7 +267,7 @@ describe("detail panel and trade preview", () => {
     const d = screen("live", { detail: { kind: "game", id: "ars-che", mode: "buy" } }).detail!;
     if (d.kind !== "game") throw new Error("expected game");
     expect(d.title).toBe("Arsenal v Chelsea");
-    expect(d.settleLabel).toBe("Settled by Polymarket (via Jupiter, beta).");
+    expect(d.settleLabel).toBe("Polymarket market via Jupiter (beta). Settled by Polymarket.");
     expect(d.results!.map(r => [r.label, r.price, r.selected])).toEqual([
       ["Arsenal", "71¢", true],
       ["Draw", "18¢", false],
@@ -287,6 +287,7 @@ describe("detail panel and trade preview", () => {
       { label: "If Arsenal wins", value: "$14.07 (+$4.07)" },
       { label: "If it loses", value: "-$10.00" },
       { label: "Network fee", value: "about 0.00001 SOL, you pay" },
+      { label: "What was checked", value: "Only your deposit. The fill happens on Polymarket." },
     ]);
   });
 
@@ -340,7 +341,7 @@ describe("detail panel and trade preview", () => {
 
   it("claims a settled Game from its detail", () => {
     const d = screen("live", { detail: { kind: "game", id: "liv-new", mode: "buy" } }).detail!;
-    expect(d.kind === "game" && d.settled).toEqual({ text: "Result: Liverpool.", claim: "Claim $40.00" });
+    expect(d.kind === "game" && d.settled).toEqual({ text: "Result: Liverpool.", claim: "Claim $40.00", note: expect.stringContaining("auto-claim") });
   });
 
   it("shows Liquidity on the market and in its own panel, outside Exposure", () => {

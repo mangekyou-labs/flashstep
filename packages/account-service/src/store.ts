@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
-export type Account = { id: string; wallet: string; privyUserId?: string; follows: string[]; createdAt: number };
+export type Account = { id: string; wallet: string; privyUserId?: string; follows: string[]; createdAt: number; ofac?: boolean };
 export type Session = { accountId: string; expiresAt: number };
 export type Ack = { wallet: string; kind: "stream" | "game"; at: number; country: string };
 export type Data = { accounts: Record<string, Account>; sessions: Record<string, Session>; acks: Ack[] };

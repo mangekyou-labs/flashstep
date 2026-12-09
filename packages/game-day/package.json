@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@flashstep/predict-client": "workspace:*",
+    "@flashstep/slate-service": "workspace:*",
     "@privy-io/react-auth": "^3.52.2",
     "@solana-program/system": "^0.16.0",
     "@solana-program/token": "^0.18.0",

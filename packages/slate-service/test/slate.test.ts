@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SlateConfig, TeamRegistry } from "../src/config.ts";
 import { JupiterClient, type JupEvent } from "../src/jupiter.ts";
 import { SlateService, type SlatePayload } from "../src/service.ts";
-import { ev, FakeJupiter } from "./fake-jupiter.ts";
+import { basketball, ev, FakeJupiter } from "./fake-jupiter.ts";
 
 const T0 = 1_796_724_000; // 2026-12-08T10:00:00Z; the game day runs 06:00 to 06:00
 const DAY_START = 1_796_709_600;
@@ -134,6 +134,19 @@ describe("Slate building", () => {
     await advance(5);
     const g = (await slate(port, "held")).games[0];
     expect(g).toMatchObject({ id: "held", phase: "resolved", result: "away" });
+  });
+
+  it("carries only football for a held event: a held non-football event is never on the Slate or polled again", async () => {
+    fake.events = [basketball("nba1", DAY_START - 7200)];
+    const port = await svc.listen(0);
+    await svc.tick();
+    await slate(port, "nba1");
+    await advance(5);
+    expect(ids(await slate(port, "nba1"))).toEqual([]);
+    const n = fake.count("/events/nba1");
+    await advance(20);
+    await slate(port, "nba1");
+    expect(fake.count("/events/nba1")).toBe(n);
   });
 
   it("reads minute and score for a live Game", async () => {

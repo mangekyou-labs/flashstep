@@ -17,6 +17,14 @@ export class FakeJupiter {
   suggestedDown = false;
   /** Every request path (with query) in arrival order. */
   calls: string[] = [];
+  /** Order-building requests that reached Jupiter: method, path, x-api-key and JSON body. */
+  built: { method: string; path: string; apiKey?: string; body: Record<string, unknown> }[] = [];
+  /** Positions by owner for `GET /positions`. */
+  positions: Record<string, unknown[]> = {};
+  /** Overrides for a market's live quote (micro USD) and status, by marketId. Default: the event's own pricing. */
+  quotes: Record<string, { buyYesPriceUsd?: number; buyNoPriceUsd?: number; status?: string }> = {};
+  /** Override the answer to `POST /positions/{pk}/claim`, by position pubkey. */
+  claimBody: Record<string, { status?: number; json: unknown }> = {};
   private server!: Server;
   url = "";
 
@@ -51,6 +59,45 @@ export class FakeJupiter {
         const start = Number(u.searchParams.get("start") ?? 0);
         const end = Number(u.searchParams.get("end") ?? 10);
         return send({ data: list.slice(start, end), pagination: { start, end, hasNext: end < list.length } });
+      }
+      const body = await new Promise<string>(r => {
+        const c: Buffer[] = [];
+        req.on("data", d => c.push(d));
+        req.on("end", () => r(Buffer.concat(c).toString("utf8")));
+      });
+      const mq = /^\/markets\/([^/]+)$/.exec(u.pathname);
+      if (mq && req.method === "GET") {
+        const m = this.events.flatMap(e => e.markets ?? []).find(x => x.marketId === mq[1]);
+        if (!m) {
+          res.writeHead(404);
+          return void res.end("{}");
+        }
+        const q = this.quotes[m.marketId] ?? {};
+        const yes = q.buyYesPriceUsd ?? m.pricing?.buyYesPriceUsd ?? 0;
+        return send({ marketId: m.marketId, status: q.status ?? m.status, pricing: { buyYesPriceUsd: yes, buyNoPriceUsd: q.buyNoPriceUsd ?? 1_000_000 - yes } });
+      }
+      if (u.pathname === "/orders" && req.method === "POST") {
+        this.built.push({ method: "POST", path: "/orders", apiKey: String(req.headers["x-api-key"] ?? ""), body: JSON.parse(body) });
+        return send({ transaction: "dHg=", txMeta: { blockhash: "b", lastValidBlockHeight: 1 }, execution: { context: { ownerPubkey: JSON.parse(body).ownerPubkey } }, order: { orderPubkey: "ord1", positionPubkey: "pos1" } });
+      }
+      const del = /^\/positions\/([^/]+)$/.exec(u.pathname);
+      if (del && req.method === "DELETE") {
+        this.built.push({ method: "DELETE", path: u.pathname, apiKey: String(req.headers["x-api-key"] ?? ""), body: body ? JSON.parse(body) : {} });
+        return send({ transaction: "c2VsbA==", execution: { context: { sell: true } }, order: { orderPubkey: "ord2" } });
+      }
+      const claim = /^\/positions\/([^/]+)\/claim$/.exec(u.pathname);
+      if (claim && req.method === "POST") {
+        this.built.push({ method: "POST", path: u.pathname, apiKey: String(req.headers["x-api-key"] ?? ""), body: JSON.parse(body) });
+        const b = this.claimBody[claim[1]];
+        res.writeHead(b?.status ?? 200, { "content-type": "application/json" });
+        return void res.end(JSON.stringify(b?.json ?? { transaction: "Y2xhaW0=", position: { positionPubkey: claim[1], payoutAmountUsd: "10000000" } }));
+      }
+      if (u.pathname === "/execute" && req.method === "POST") {
+        this.built.push({ method: "POST", path: "/execute", apiKey: String(req.headers["x-api-key"] ?? ""), body: JSON.parse(body) });
+        return send({ status: "Success", signature: "sig1" });
+      }
+      if (u.pathname === "/positions" && req.method === "GET") {
+        return send({ data: this.positions[u.searchParams.get("ownerPubkey") ?? ""] ?? [], pagination: { hasNext: false } });
       }
       const sg = /^\/events\/suggested\/([^/]+)$/.exec(u.pathname);
       if (sg) {
@@ -101,6 +148,12 @@ type EvOpts = {
 };
 
 /** Same shape as the recorded Jupiter response (test/recorded/events-upcoming.json). */
+/** A non-football event: a two-way moneyline with no Draw. */
+export function basketball(id: string, beginAt: number): JupEvent {
+  const e = ev({ id, slug: "nba", home: "Lakers", away: "Celtics", beginAt });
+  return { ...e, tags: ["sports", "games", "basketball", "nba"], markets: [e.markets![0], e.markets![2]] };
+}
+
 export function ev(o: EvOpts): JupEvent {
   const vol = o.volume ?? 50_000;
   const p = o.prices ?? [45, 27, 28];

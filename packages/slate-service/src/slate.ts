@@ -51,6 +51,9 @@ export const splitTitle = (title: string): { home: string; away: string } | null
   return m.length === 2 ? { home: m[0].trim(), away: m[1].trim() } : null;
 };
 
+/** Football has a Draw in its moneyline; the other sports Jupiter lists have two ways. */
+export const isFootball = (e: JupEvent): boolean => moneyline(e).some(m => /^draw$/i.test(m.title));
+
 export const beginAt = (e: JupEvent): number => Number(e.beginAt);
 
 export function qualifies(e: JupEvent, cfg: SlateConfig): boolean {

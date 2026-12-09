@@ -93,7 +93,7 @@ function marketChip(m: MarketState): Chip {
   if (m.openingPaused) return { label: "Opening paused", tone: "warn" };
   if (m.status === "opens") return { label: `Opens in ${untilLabel(m.opensIn)}`, tone: "ink" };
   if (m.status === "trading")
-    return { label: `Closes in ${untilLabel(m.closesIn)}`, tone: m.closesIn < 60 ? "warn" : "live" };
+    return { label: `Cutoff in ${untilLabel(m.closesIn)}`, tone: m.closesIn < 60 ? "warn" : "live" };
   if (m.status === "closed") {
     if (m.late) return { label: `Late by ${clockLabel(m.lateFor)}`, tone: "warn" };
     if (m.lookbackLeft > 0 && m.reading)
@@ -883,7 +883,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     id: m.id,
     title,
     share: streamShareOptions(title, m.src),
-    badges: [...(isFork ? [] : ["Demo"]), `${m.src.windowMin} min window`, ...(trading ? [`Closes in ${untilLabel(m.closesIn)}`] : [])],
+    badges: [...(isFork ? [] : ["Demo"]), `${m.src.windowMin} min window`, ...(trading ? [`Cutoff in ${untilLabel(m.closesIn)}`] : [])],
     chance: m.status === "opens" ? "50¢" : settled ? (m.status === "split" ? "Split" : m.status.toUpperCase()) : cents(m.src.chance),
     chanceLabel: settled ? "" : "chance YES",
     history: settled ? [] : m.src.history,

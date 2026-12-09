@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -22,9 +22,13 @@ describe("the shared jobs file", () => {
     JSON.parse(await readFile(path, "utf8"));
   });
 
-  it("reads a half-written or corrupt file as no new jobs rather than crashing a host", async () => {
+  it("refuses to replace a malformed or invalid persisted job list", async () => {
     const path = join(await mkdtemp(join(tmpdir(), "jobs-")), "jobs.json");
-    await (await import("node:fs/promises")).writeFile(path, "[{");
-    expect(await readJobs(path)).toEqual([]);
+    for (const contents of ["[{", "{}", "[{}]"]) {
+      await writeFile(path, contents);
+      await expect(readJobs(path)).rejects.toThrow();
+      await expect(appendJob(path, planned("1"))).rejects.toThrow();
+      expect(await readFile(path, "utf8")).toBe(contents);
+    }
   });
 });

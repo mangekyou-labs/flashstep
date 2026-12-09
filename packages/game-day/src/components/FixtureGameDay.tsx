@@ -15,6 +15,8 @@ import {
   sceneSnapshot,
   type TabId,
 } from "~/screen-model";
+import { loadCheckerFromApp } from "~/check/check";
+import { fixtureSamples, runCheck } from "~/check/run";
 import { GameDayScreen } from "./GameDayScreen";
 import { LiveGameDay } from "./LiveGameDay";
 
@@ -36,6 +38,17 @@ function Inner({ scene, tab }: { scene: Scene; tab: TabId }) {
   const view = useMemo(() => buildScreen(snapshot, ui), [snapshot, ui]);
   const dispatch = useCallback((a: Action) => {
     if (isUiAction(a)) return setUi(u => reduceUi(u, a));
+    if (a.type === "check") {
+      const report = snapshot.streams.flatMap(s => s.markets).find(m => m.id === a.marketId)?.report;
+      if (!report) return;
+      setUi(u => reduceUi(u, { type: "check-running", marketId: a.marketId }));
+      // Fixture mode has no chain: the Samples are synthesised from each Reading's own numbers.
+      void loadCheckerFromApp()
+        .then(c => runCheck(c, report, fixtureSamples(report)))
+        .catch(e => ({ error: String(e) }))
+        .then(result => setUi(u => reduceUi(u, { type: "check-result", marketId: a.marketId, result })));
+      return;
+    }
     const r = applyIntentToFixture(snapshot, a);
     setSnapshot(r.snapshot);
     setToast(r.toast);

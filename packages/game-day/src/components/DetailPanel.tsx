@@ -74,6 +74,33 @@ function Ticket({ t, target, dispatch }: { t: TicketView; target: TicketTarget; 
   );
 }
 
+function Report({ r, marketId, dispatch }: { r: NonNullable<Extract<Detail, { kind: "market" }>["report"]>; marketId: string; dispatch: Dispatch }) {
+  return (
+    <section className={`${card} mt-3 p-3 text-xs`} aria-label="Report and Readings">
+      {r.splitLabel && <p className="mb-1 text-sm font-semibold">{r.splitLabel}</p>}
+      {r.payLine && <p className="mb-2">{r.payLine}</p>}
+      <ul className="space-y-1">
+        {r.readings.map((x, i) => (
+          <li key={x.label}>
+            <a className="underline" href={r.links[i].href} target="_blank" rel="noreferrer">{x.label}</a>
+            {": "}<span className={num}>{x.sampleCount}, median {x.median}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 opacity-80">{r.rule}</p>
+      {r.topUp && (
+        <div className="mt-2">
+          <p className="font-medium">{r.topUp.summary}</p>
+          <ul className="list-disc pl-4">{r.topUp.holders.map(h => <li key={h} className={num}>{h}</li>)}</ul>
+        </div>
+      )}
+      <button type="button" disabled={r.check.state === "running"} onClick={() => dispatch({ type: "check", marketId })} className={`${ghostButton} mt-2 w-full`}>{r.check.label}</button>
+      {r.check.message && <p role="status" className="mt-1 font-medium" style={r.check.state === "disagrees" ? { color: NO_COLOR } : undefined}>{r.check.message}</p>}
+      <p className="mt-2 opacity-70">{r.unresolvedNote}</p>
+    </section>
+  );
+}
+
 export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) {
   const close = () => dispatch({ type: "close-detail" });
   if (d.kind === "game") {
@@ -145,6 +172,7 @@ export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) 
         </div>
       )}
       {d.liquidity && <p className="mt-2 rounded-[6px] border p-2 text-xs">{d.liquidity}</p>}
+      {d.report && <Report r={d.report} marketId={d.id} dispatch={dispatch} />}
       <div className={`${card} mt-3 p-3 text-xs`}>
         <p className="font-medium">{d.stream.byline}</p>
         {d.stream.holdNote && <p className="mt-1 opacity-70">{d.stream.holdNote}</p>}

@@ -5,6 +5,7 @@
 //! price keeps precision. A Reading is the median of the Samples in its lookback.
 
 pub mod above_cap;
+pub mod check;
 
 /// Share price in cents for a chance expressed as parts per 10_000, rounded to the nearest cent.
 pub fn cents_from_bps(bps: u32) -> u32 {

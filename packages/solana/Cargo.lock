@@ -1424,6 +1424,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-day-check"
+version = "0.1.0"
+dependencies = [
+ "game-day-math",
+]
+
+[[package]]
 name = "game-day-math"
 version = "0.1.0"
 dependencies = [

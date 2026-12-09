@@ -29,6 +29,8 @@ import {
   PROTOCOL_DAO,
   resolveMarketIx,
   setComputeUnitLimitIx,
+  tokenAta,
+  tokenTransferIx,
   winningSideFor,
 } from "@flashstep/predict-client";
 import type { Address, Instruction } from "@solana/kit";
@@ -55,10 +57,39 @@ export type KeeperConfig = {
   readingsChain?: Pick<KeeperChain, "getAccountData">;
   /** Signs with the resolver key, sends and waits for the transaction to land. */
   send(ixs: Instruction[]): Promise<void>;
+  /** Splits: where YES holders are read, and where the snapshot is kept and published. Absent = a Split just resolves No. */
+  topUp?: TopUpConfig;
   /** False while the Crank heartbeat is stale ("Crank delayed"): no new market opens then. */
   canOpenMarkets?: () => Promise<boolean>;
   log(e: Record<string, unknown>): void;
 };
+
+export type Holder = { owner: Address; amount: bigint };
+export type TopUpConfig = {
+  /** Every YES token account's owner and balance as of now (a slot no earlier than the resolve). */
+  yesHolders(yesMint: Address): Promise<Holder[]>;
+  getSlot(): Promise<number>;
+  store: TopUpStore;
+  /** Holders paid per transaction (each also gets a token account made): default 6. */
+  batchSize?: number;
+  /** Owners whose YES is not a Trader's, besides the market itself (the pool). */
+  excludeOwners?: Address[];
+};
+/** The published top-up: who held YES at `slot`, what each is owed and whether it has been sent. `slot` is null until taken. Shares and amounts are in base units (6 decimals). */
+export type TopUpSnapshot = {
+  market: Address;
+  why: "tie" | "thin";
+  slot: number | null;
+  yesMint: Address | null;
+  holders: { owner: Address; shares: bigint; paid: bigint; done: boolean }[];
+};
+export type TopUpStore = { load(market: Address): Promise<TopUpSnapshot | null>; save(s: TopUpSnapshot): Promise<void> };
+export function memoryTopUpStore(): TopUpStore {
+  const m = new Map<string, TopUpSnapshot>();
+  return { load: async a => m.get(a) ?? null, save: async s => void m.set(s.market, structuredClone(s)) };
+}
+/** 0.5 Demo USDC a share. Shares and Demo USDC both have 6 decimals, so it is half the shares, rounded down. The Check uses `game-day-math`'s `topup_units`, which does the same. */
+export const topUpUnits = (sharesUnits: bigint) => sharesUnits / 2n;
 
 export type SeedResult = { seeded: true } | { seeded: false; reason: "lookback-open" | "early-seed" | "thin-start" };
 
@@ -132,6 +163,53 @@ export class MarketKeeper {
     this.#c.log({ event: "resolved", market, outcome });
   }
 
+  /**
+   * A Split resolves No on Predict, so YES holders are made whole here: snapshot them at a slot no
+   * earlier than the resolve (the pool's own YES left out), then send 0.5 Demo USDC a share in batches,
+   * creating token accounts as needed. The snapshot is saved before anything is sent and each batch
+   * is marked done, so a rerun on either host resumes and never pays twice.
+   */
+  async #topUp(market: Address, why: "tie" | "thin") {
+    const t = this.#c.topUp;
+    if (!t) return;
+    let snap = await t.store.load(market);
+    if (!snap) snap = { market, why, slot: null, yesMint: null, holders: [] };
+    if (snap.slot === null) {
+      const data = await this.#c.chain.getAccountData(market);
+      if (!data) throw new Error("market account not found");
+      const yesMint = decodeMarket(data).yesMint;
+      const slot = await t.getSlot(); // the resolve has landed, so this is no earlier than it
+      const skip = new Set<string>([market, ...(t.excludeOwners ?? [])]);
+      const total = new Map<string, bigint>();
+      for (const h of await t.yesHolders(yesMint)) if (!skip.has(h.owner) && h.amount > 0n) total.set(h.owner, (total.get(h.owner) ?? 0n) + h.amount);
+      const holders = [...total].map(([owner, shares]) => ({ owner: owner as Address, shares, paid: topUpUnits(shares), done: false }));
+      snap = { market, why: snap.why, slot, yesMint, holders };
+      await t.store.save(snap);
+      this.#c.log({ event: "topup-snapshot", market, slot, holders: holders.length });
+    }
+    const todo = snap.holders.filter(h => !h.done && h.paid > 0n);
+    const source = await tokenAta(this.#c.resolver.address, this.#mint);
+    const size = t.batchSize ?? 6;
+    for (let i = 0; i < todo.length; i += size) {
+      const batch = todo.slice(i, i + size);
+      const ixs: Instruction[] = [];
+      for (const h of batch) {
+        ixs.push(await createAtaIdempotentIx(this.#c.resolver.address, h.owner, this.#mint));
+        ixs.push(tokenTransferIx({ source, destination: await tokenAta(h.owner, this.#mint), owner: this.#c.resolver.address, amount: h.paid }));
+      }
+      await this.#c.send(ixs);
+      for (const h of batch) h.done = true;
+      await t.store.save(snap);
+    }
+    this.#c.log({ event: "topup-done", market, holders: snap.holders.length });
+  }
+
+  /** Finishes a Split top-up that was cut short (a crash or an RPC error). Does nothing if there is none. */
+  async resumeTopUp(market: Address): Promise<void> {
+    const snap = await this.#c.topUp?.store.load(market);
+    if (snap) await this.#topUp(market, snap.why);
+  }
+
   async #resolvable(marketAddr: Address) {
     const bytes = await this.#c.chain.getAccountData(marketAddr);
     if (!bytes) throw new Error("market account not found");
@@ -152,7 +230,10 @@ export class MarketKeeper {
   async resolve(a: { market: Address; startPinnedAt: number; endPinnedAt: number }): Promise<Outcome> {
     await this.#resolvable(a.market);
     const outcome = decideUpOrDown(await this.#readReading(a.market, a.startPinnedAt), await this.#readReading(a.market, a.endPinnedAt));
+    if (outcome.outcome === "split" && this.#c.topUp && !(await this.#c.topUp.store.load(a.market)))
+      await this.#c.topUp.store.save({ market: a.market, why: outcome.why, slot: null, yesMint: null, holders: [] });
     await this.#report(a.market, outcome);
+    if (outcome.outcome === "split") await this.#topUp(a.market, outcome.why);
     return outcome;
   }
 

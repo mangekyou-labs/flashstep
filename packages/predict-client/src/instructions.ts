@@ -79,6 +79,11 @@ export async function createAtaIdempotentIx(payer: Address, owner: Address, mint
   };
 }
 
+/** SPL Token `Transfer` (no decimals check) of `amount` base units from one token account to another. */
+export function tokenTransferIx(a: { source: Address; destination: Address; owner: Address; amount: bigint }): Instruction {
+  return { programAddress: TOKEN_PROGRAM, accounts: [meta(a.source, W), meta(a.destination, W), meta(a.owner, RS)], data: bytes([3], u64.encode(a.amount) as Uint8Array) };
+}
+
 export function setComputeUnitLimitIx(units: number): Instruction {
   return { programAddress: COMPUTE_BUDGET, accounts: [], data: bytes([2], u32(units)) };
 }

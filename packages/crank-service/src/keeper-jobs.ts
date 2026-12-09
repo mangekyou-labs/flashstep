@@ -16,7 +16,7 @@ export async function advanceMarket(keeper: MarketKeeper, role: Role, j: MarketJ
     await keeper.createUpOrDown(j);
     return;
   }
-  if (state === "resolved") return;
+  if (state === "resolved") return keeper.resumeTopUp(market); // finishes a Split top-up a crash cut short
   await keeper.seed({ market, startPinnedAt: j.startPinnedAt });
   try {
     await keeper.resolve({ market, startPinnedAt: j.startPinnedAt, endPinnedAt: endPinnedAt(j) });

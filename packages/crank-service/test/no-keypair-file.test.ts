@@ -13,6 +13,7 @@ describe("no keypair file sits on the host", () => {
       if (f === "main.ts") expect(reads).toEqual(['need("CRANK_SCHEDULE"']);
       else if (f === "host-main.ts") expect(reads).toEqual(['need("CRANK_SCHEDULE"', 'need("KEEPER_SCHEDULE"']);
       else if (f === "keeper-main.ts") expect(reads).toEqual(['need("KEEPER_SCHEDULE"']);
+      else if (f === "topup.ts") expect(reads).toEqual(["f(m"]); // the published Split snapshots, never a key
       else expect(reads, f).toEqual([]);
     }
   });

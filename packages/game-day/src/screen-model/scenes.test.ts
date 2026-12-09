@@ -107,7 +107,7 @@ describe("scene: live", () => {
     expect(cap.state).toEqual({ label: "Closed, reading 4 of 6 Samples", tone: "ink" });
     expect(cap.chance).toBe("63¢");
     expect(thin.state).toEqual({ label: "Split, 50¢ a share", tone: "ink" });
-    expect(thin.note).toBe("Thin data, so every share pays 50¢.");
+    expect(thin.note).toBe("Too few Samples, so every share pays 50¢.");
     expect(thin.position!.action).toEqual({ label: "Claim", intent: { type: "claim-market", marketId: "pnut2-thin" } });
     const bonker = screen("live", { tab: "streams" }).streams.stream!;
     expect(bonker.holdNote).toBe("Streamer holds 4.2% of supply. Above-cap markets open as a pair, never one side.");

@@ -6,6 +6,9 @@ export type DetailState =
   | { kind: "game"; id: string; result?: Result; side?: Side; mode: "buy" | "sell" }
   | { kind: "market"; id: string; side?: Side; mode: "buy" | "sell" };
 
+/** The Check on a market's report: absent = not run. */
+export type CheckState = "running" | { ok: true } | { ok: false; why: string } | { error: string };
+
 export type Panel = null | "whatif" | "details" | "liquidity";
 
 export type UiState = {
@@ -18,6 +21,7 @@ export type UiState = {
   amountText: string | null; // null means the default for the market kind
   slippagePct: number;
   nudgeDismissed: boolean;
+  checks: Record<string, CheckState>;
   /** Typed in the Team search. */
   teamQuery: string;
   /** Followed Games shown as one-line rows that the Trader has expanded. */
@@ -34,6 +38,7 @@ export const initialUi = (over: Partial<UiState> = {}): UiState => ({
   amountText: null,
   slippagePct: 2,
   nudgeDismissed: false,
+  checks: {},
   teamQuery: "",
   expanded: [],
   ...over,
@@ -55,6 +60,8 @@ export type UiAction =
   | { type: "amount"; text: string }
   | { type: "slippage"; pct: number }
   | { type: "dismiss-nudge" }
+  | { type: "check-running"; marketId: string }
+  | { type: "check-result"; marketId: string; result: Exclude<CheckState, "running"> }
   | { type: "team-query"; text: string }
   | { type: "toggle-row"; id: string };
 
@@ -69,6 +76,7 @@ export type Intent =
   | { type: "sell-game-position"; gameId: string; positionId: string }
   | { type: "toggle-follow"; name: string }
   | { type: "buy" | "sell"; target: { kind: "game" | "market"; id: string }; amount: number }
+  | { type: "check"; marketId: string }
   | { type: "about" };
 
 export type Action = UiAction | Intent;
@@ -89,6 +97,8 @@ export const isUiAction = (a: Action): a is UiAction =>
     "amount",
     "slippage",
     "dismiss-nudge",
+    "check-running",
+    "check-result",
     "team-query",
     "toggle-row",
   ].includes(a.type);
@@ -127,6 +137,10 @@ export function reduceUi(ui: UiState, a: UiAction): UiState {
       return { ...ui, slippagePct: a.pct };
     case "dismiss-nudge":
       return { ...ui, nudgeDismissed: true };
+    case "check-running":
+      return { ...ui, checks: { ...ui.checks, [a.marketId]: "running" } };
+    case "check-result":
+      return { ...ui, checks: { ...ui.checks, [a.marketId]: a.result } }
     case "team-query":
       return { ...ui, teamQuery: a.text.slice(0, 40) };
     case "toggle-row":

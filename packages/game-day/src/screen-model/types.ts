@@ -74,10 +74,19 @@ export type StreamMarketSource = {
   outcome?: "yes" | "no" | "split"; // present once the result is reported
   /** Phase 1: the key that reports the result, which is `market.authority` on Predict. */
   resolver?: string;
+  /** Why a Split: a Tie, or a thin Reading at either end. */
+  splitWhy?: "tie" | "thin";
+  report?: ReportSource;
   position?: { side: Side; shares: number; cost: number };
   liquidity?: { deposit: number; sharePct: number };
   /** Above a market cap: the Liquidity cap in USD fixed at open. Advisory until phase 2. */
   liquidityCapUsd?: number;
+};
+
+/** What the Crank published about a result: the two Readings and, on a Split, who was topped up. Amounts are base units (6 decimals). */
+export type ReportSource = {
+  readings: { label: "Start Reading" | "End Reading"; address: string; pinnedAt: number; sampleCount: number; emptySlices: number; medianPrice: bigint; thin: boolean }[];
+  topUp?: { slot: number; holders: { owner: string; shares: bigint; paid: bigint }[] };
 };
 
 export type StreamSource = {

@@ -16,6 +16,7 @@ import { httpHeartbeatStore } from "./heartbeat-http.ts";
 import { advanceMarket, endPinnedAt, type MarketJob } from "./keeper-jobs.ts";
 import { rpcSender } from "./keeper-send.ts";
 import { MarketKeeper } from "./keeper.ts";
+import { fileTopUpStore, rpcYesHolders } from "./topup.ts";
 import { sponsoredFeedSource } from "./pyth.ts";
 import { Sampler } from "./sampler.ts";
 import { loadSigner } from "./signer.ts";
@@ -63,6 +64,7 @@ const keeper = new MarketKeeper({
   send: rpcSender(need("KEEPER_PREDICT_RPC"), signer as never),
   canOpenMarkets: () => coordinator.canOpenMarkets(),
   log,
+  topUp: { yesHolders: rpcYesHolders(need("KEEPER_PREDICT_RPC")), getSlot: predict.getSlot, store: fileTopUpStore(process.env.TOPUP_DIR ?? "./topups") },
 });
 const jobs = (JSON.parse(readFileSync(need("KEEPER_SCHEDULE"), "utf8")) as { marketId: string; coin: string; startPinnedAt: number; windowMin: number }[])
   .map((s): MarketJob => ({ ...s, marketId: BigInt(s.marketId) }));

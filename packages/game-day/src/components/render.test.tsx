@@ -56,3 +56,15 @@ describe("GameDayScreen", () => {
     expect(html("blocked")).toContain("Not available in your region");
   });
 });
+
+describe("the report on a Split", () => {
+  it("renders the Reading links, the top-up and the Check button", () => {
+    const html = renderToString(
+      <GameDayScreen view={buildScreen(sceneSnapshot("live"), initialUi({ tab: "streams", detail: { kind: "market", id: "pnut2-thin", mode: "buy" } }))} dispatch={() => {}} toast={null} />,
+    );
+    expect(html).toContain("Split: too few Samples");
+    expect(html).toContain("Top-up snapshot at slot 412,000,100");
+    expect(html).toContain(">Check</button>");
+    expect(html).toContain("pair redemption");
+  });
+});

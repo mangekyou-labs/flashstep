@@ -216,10 +216,17 @@ describe("SSE and the polling fallback", () => {
     const dec = new TextDecoder();
     let buf = "";
     const next = async (): Promise<SlatePayload> => {
-      while (!/\n\n/.test(buf)) buf += dec.decode((await reader.read()).value);
-      const [msg, ...rest] = buf.split("\n\n");
-      buf = rest.join("\n\n");
-      return JSON.parse(msg.split("data: ")[1]) as SlatePayload;
+      for (;;) {
+        while (!buf.includes("\n\n")) {
+          const part = await reader.read();
+          if (part.done) throw new Error("SSE ended before the Slate arrived");
+          buf += dec.decode(part.value, { stream: true });
+        }
+        const end = buf.indexOf("\n\n");
+        const msg = buf.slice(0, end);
+        buf = buf.slice(end + 2);
+        if (msg.startsWith("event: slate\n")) return JSON.parse(msg.split("data: ")[1]) as SlatePayload;
+      }
     };
     expect((await next()).games[0].prices.home).toBe(50);
     fake.events = [ev({ id: "l", slug: "epl", home: "Arsenal", away: "Chelsea", beginAt: T0 - 1800, isLive: true, prices: [55, 22, 23] })];

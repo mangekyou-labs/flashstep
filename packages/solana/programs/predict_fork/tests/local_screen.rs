@@ -1,5 +1,7 @@
 //! Export a disposable, seeded market for the Game-day loopback validator.
 mod common;
+use anchor_lang::solana_program::{program_option::COption, program_pack::Pack};
+use anchor_spl::token::spl_token::state::Account as TokenAccount;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use common::*;
 use serde_json::json;
@@ -24,13 +26,16 @@ fn export_local_screen() {
         .as_secs() as i64;
     let mut f = Fx::bare();
     let mut t = terms(&f);
-    t.open_ts = now - 10;
-    t.start_pinned_at = now - 10;
+    let settled = std::env::var_os("FORK_LOCAL_BOOTSTRAP_SETTLED").is_some();
+    let trading_at = if settled { now - 600 } else { now };
+    t.open_ts = trading_at - 10;
+    t.start_pinned_at = t.open_ts;
     t.end_pinned_at = t.start_pinned_at + 330;
     f.at(t.open_ts - 1);
+    let (start, end) = (t.start_pinned_at, t.end_pinned_at);
     f.try_create(t).unwrap();
     let lp = f.user(1_000 * USDC);
-    f.at(now);
+    f.at(trading_at);
     f.deposit(&lp, 1_000 * USDC).unwrap();
 
     let trader = Keypair::new();
@@ -41,15 +46,15 @@ fn export_local_screen() {
     let token: Pk = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         .parse()
         .unwrap();
-    let ata = |owner: Pk| {
+    let ata = |owner: Pk, mint: Pk| {
         Pk::find_program_address(
-            &[owner.as_ref(), token.as_ref(), f.collateral.as_ref()],
+            &[owner.as_ref(), token.as_ref(), mint.as_ref()],
             &associated,
         )
         .0
     };
-    let trader_usdc = ata(trader.pubkey());
-    let sponsor_usdc = ata(sponsor.pubkey());
+    let trader_usdc = ata(trader.pubkey(), f.collateral);
+    let sponsor_usdc = ata(sponsor.pubkey(), f.collateral);
     f.svm
         .set_account(
             trader_usdc,
@@ -63,20 +68,51 @@ fn export_local_screen() {
         )
         .unwrap();
     // The Trader starts with enough SOL to exist, and the sponsor pays all fees and rent.
-    f.svm.airdrop(&trader.pubkey(), 1_000_000).unwrap();
+    let trader_address = trader.pubkey();
+    f.svm.airdrop(&trader_address, 1_000_000).unwrap();
     f.svm.airdrop(&sponsor.pubkey(), 1_000_000_000).unwrap();
-    for key in [
+    let mut keys = vec![
         f.market,
         f.collateral,
         f.yes_mint,
         f.no_mint,
         f.vault,
         f.fee_vault,
-        trader.pubkey(),
+        trader_address,
         sponsor.pubkey(),
         trader_usdc,
         sponsor_usdc,
-    ] {
+    ];
+    let trader = if settled {
+        let user = User {
+            kp: trader,
+            usdc: trader_usdc,
+            yes: ata(trader_address, f.yes_mint),
+            no: ata(trader_address, f.no_mint),
+        };
+        for (key, mint) in [(user.yes, f.yes_mint), (user.no, f.no_mint)] {
+            let mut account = token_account(mint, trader_address, 0);
+            let mut data = TokenAccount::unpack(&account.data).unwrap();
+            data.close_authority = COption::Some(sponsor.pubkey());
+            TokenAccount::pack(data, &mut account.data).unwrap();
+            let mut payer = f.svm.get_account(&sponsor.pubkey()).unwrap();
+            payer.lamports -= account.lamports;
+            f.svm.set_account(sponsor.pubkey(), payer).unwrap();
+            f.svm.set_account(key, account).unwrap();
+            keys.push(key);
+        }
+        f.swap(&user, SwapDirection::UsdcToYes, 5 * USDC, 1)
+            .unwrap();
+        let s = f.put_reading(f.reading_market, start, 100, Some(1), false, true);
+        let e = f.put_reading(f.reading_market, end, 110, Some(1), false, true);
+        f.at(end);
+        f.settle_with(&sponsor, s, e).unwrap();
+        keys.extend([s, e]);
+        user.kp
+    } else {
+        trader
+    };
+    for key in keys {
         let a = f.svm.get_account(&key).unwrap();
         let value = json!({ "pubkey": key.to_string(), "account": {
             "lamports": a.lamports, "data": [STANDARD.encode(&a.data), "base64"], "owner": a.owner.to_string(),

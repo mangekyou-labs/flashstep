@@ -106,7 +106,7 @@ export async function submitLocalFork(env: NodeJS.ProcessEnv, order: ForkLocalOr
   let wire = await buildForkTradeTransaction({ ...common, action });
   const watched = buying ? isYes ? yesKey : noKey : usdcKey;
   const { value: simulated } = await rpc.simulateTransaction(wire as never, { commitment: "confirmed", encoding: "base64", sigVerify: false, accounts: { addresses: [watched], encoding: "base64" } }).send(abort());
-  if (simulated.err) throw new Error(JSON.stringify({ err: simulated.err, logs: simulated.logs }, (_, v) => typeof v === "bigint" ? v.toString() : v));
+  if (simulated.err) throw new Error("The local validator rejected the order during simulation.");
   if (action.type === "swap") {
     const after = simulated.accounts?.[0];
     const out = balance(after ? Buffer.from(after.data[0], "base64") : null) - (buying ? holding : usdc - FEE);

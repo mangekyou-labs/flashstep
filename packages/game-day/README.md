@@ -6,7 +6,7 @@ Build `predict_fork.so` from `packages/solana`, then export a fresh, five-minute
 
 ```sh
 cd packages/solana
-NO_DNA=1 anchor build --program-name predict_fork --ignore-keys
+NO_DNA=1 anchor build --program-name predict_fork --ignore-keys --arch v0
 export FORK_LOCAL_BOOTSTRAP_DIR=$(mktemp -d)
 cargo test -p predict-fork --test local_screen export_local_screen -- --ignored
 solana-test-validator --bind-address 127.0.0.1 \
@@ -24,6 +24,6 @@ export FORK_LOCAL_GENESIS=$(solana genesis-hash --url "$FORK_LOCAL_RPC")
 yarn workspace @flashstep/game-day dev --hostname 127.0.0.1
 ```
 
-Open `http://127.0.0.1:3100/?scene=fork-local`. For claims, use a market that has settled on the validator. The bootstrap provides an open market without a Reading feed or Vault position. The local view does not have position cost history.
+Open `http://127.0.0.1:3100/?scene=fork-local`. To try a claim, run the export with `FORK_LOCAL_BOOTSTRAP_SETTLED=1` in a fresh bootstrap directory and start a fresh validator ledger. That fixture uses two synthetic Readings to settle a market with a winning Trader position. The local view excludes Vault positions and position cost history.
 
 Hosted Kora still needs its USDC payment and sponsorship policy configured and tested with the fork transaction. The real-money launch remains gated on counsel's opinion, audit and approved eligibility.

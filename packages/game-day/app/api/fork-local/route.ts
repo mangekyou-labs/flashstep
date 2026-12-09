@@ -28,8 +28,7 @@ export async function POST(req: Request) {
   try {
     const body = await req.json() as ForkLocalOrder;
     return Response.json(await submitLocalFork(process.env, body));
-  } catch (err) {
-    console.error(err);
+  } catch {
     return Response.json({ error: "The local order did not go through. Check your test balance and the market state." }, { status: 400 });
   } finally {
     submitting = false;

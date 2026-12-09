@@ -78,6 +78,7 @@ export function PositionsTab({ v, discover, dispatch }: { v: PositionsView; disc
         <section aria-label="Ready to claim">
           <H2>Ready to claim</H2>
           <ul className={`${card} px-3`}>{v.claim.map(r => <Row key={r.key} r={r} dispatch={dispatch} />)}</ul>
+          {v.claimNote && <p className="mt-1 px-1 text-xs opacity-70">{v.claimNote}</p>}
         </section>
       )}
       <section aria-label="Your positions">

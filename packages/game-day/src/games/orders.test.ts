@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GameOrderError, runGameOrder } from "./orders";
+import { GameOrderError, runGameClaim, runGameOrder } from "./orders";
 
 const b64 = (s: string) => btoa(s);
 
@@ -10,6 +10,7 @@ function harness(opts: { build?: { status: number; body: unknown }; simErr?: unk
     calls.push({ url, init });
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
     if (url.endsWith("/game/orders")) return json(opts.build?.status ?? 200, opts.build?.body ?? { transaction: b64("tx"), execution: { context: { ownerPubkey: "W" } }, order: { orderPubkey: "ord" } });
+    if (url === "https://rpc.test" && String(init?.body).includes("sendTransaction")) return json(200, { result: "claimsig" });
     if (url === "https://rpc.test") return json(200, { result: { value: { err: opts.simErr ?? null } } });
     if (url.endsWith("/game/execute")) return json(opts.exec?.status ?? 200, opts.exec?.body ?? { status: "Success", signature: "sig" });
     return json(404, {});
@@ -58,5 +59,30 @@ describe("running a Game order", () => {
     const h = harness();
     await runGameOrder({ ...base, order: { kind: "sell", positionPubkey: "P" }, sign: h.sign, fetchFn: h.fetchFn });
     expect(JSON.parse(h.calls[0].init!.body as string)).toEqual({ kind: "sell", positionPubkey: "P" });
+  });
+});
+
+describe("claiming a position", () => {
+  it("builds the claim, simulates, signs, and sends it from the Trader's own connection", async () => {
+    const h = harness();
+    const r = await runGameClaim({ ...base, positionPubkey: "P", sign: h.sign, fetchFn: h.fetchFn });
+    expect(r).toEqual({ signature: "claimsig" });
+    expect(JSON.parse(h.calls[0].init!.body as string)).toEqual({ kind: "claim", positionPubkey: "P" });
+    expect(h.calls.map(c => c.url)).toEqual(["https://slate.test/game/orders", "https://rpc.test", "https://rpc.test"]);
+    expect(JSON.parse(h.calls[2].init!.body as string)).toMatchObject({ method: "sendTransaction", params: [b64("tx"), { encoding: "base64", preflightCommitment: "confirmed" }] });
+  });
+
+  it("says the claim is automatic when Jupiter returns no transaction", async () => {
+    const h = harness({ build: { status: 200, body: { message: "No claim required" } } });
+    expect(await runGameClaim({ ...base, positionPubkey: "P", sign: h.sign, fetchFn: h.fetchFn })).toEqual({ signature: null });
+    expect(h.wasSigned()).toBe(false);
+  });
+
+  it("surfaces 'not settled yet' and refuses to sign when the simulation fails", async () => {
+    const early = harness({ build: { status: 409, body: { reason: "not-settled", error: "Polymarket hasn't settled this yet" } } });
+    await expect(runGameClaim({ ...base, positionPubkey: "P", sign: early.sign, fetchFn: early.fetchFn })).rejects.toMatchObject({ reason: "not-settled" });
+    const bad = harness({ simErr: { InstructionError: [0, "Custom"] } });
+    await expect(runGameClaim({ ...base, positionPubkey: "P", sign: bad.sign, fetchFn: bad.fetchFn })).rejects.toThrow(/won't ask your wallet to sign/);
+    expect(bad.wasSigned()).toBe(false);
   });
 });

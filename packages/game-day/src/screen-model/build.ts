@@ -133,7 +133,8 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
         action: {
           label: v > 0 ? "Claim" : "Clear",
           kind: v > 0 ? "claim" : "sell",
-          disabled: false,
+          disabled: !!gamesClosed(snap),
+          ...(gamesClosed(snap) ? { disabledReason: "Jupiter claims this for you within 24 hours" } : {}),
           intent: { type: "claim-game", gameId: g.id },
         },
         open: { kind: "game", id: g.id },

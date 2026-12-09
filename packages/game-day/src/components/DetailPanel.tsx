@@ -146,6 +146,7 @@ export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) 
         {d.settled && (
           <div className="my-2 rounded-[6px] border p-2 text-sm">
             <p>{d.settled.text}</p>
+            {d.settled.note && <p className="mt-1 text-xs opacity-70">{d.settled.note}</p>}
             {d.settled.claim && <button type="button" className={`${inkButton} mt-2 w-full`} onClick={() => dispatch({ type: "claim-game", gameId: d.id })}>{d.settled.claim}</button>}
           </div>
         )}

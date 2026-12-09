@@ -119,6 +119,15 @@ describe("a held Game stays until claimed", () => {
   });
 });
 
+describe("claiming below the Full tier", () => {
+  it("leaves the Claim button off, since the proxy builds none, and points at the auto-claim", () => {
+    for (const tweak of [(s: Snapshot) => (s.region = "readonly"), (s: Snapshot) => (s.wallet.ofac = true)]) {
+      const s = snapWith("fulltime", [pos({ id: "a", side: "YES" })], { [H1]: "yes" }, tweak);
+      expect(gameClaims(s)[0].action).toMatchObject({ label: "Claim", disabled: true, disabledReason: "Jupiter claims this for you within 24 hours" });
+    }
+  });
+});
+
 describe("auto-claim", () => {
   it("notes that Jupiter's keepers auto-claim a win within 24 hours, on a claimable Game", () => {
     const s = snapWith("fulltime", [pos({ id: "a", side: "YES" })], { [H1]: "yes" });

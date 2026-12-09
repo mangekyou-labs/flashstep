@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GamePosition, SlateGame } from "~/screen-model";
-import { planGameTrade } from "./plan";
+import { planGameClaims, planGameTrade } from "./plan";
 
 const slate = [
   {
@@ -34,5 +34,24 @@ describe("planning a Game trade from the ticket", () => {
   it("says so when there is nothing to sell or the Game isn't on the Slate", () => {
     expect(planGameTrade({ type: "sell", target: { kind: "game", id: "g1" }, amount: 0 }, detail({ mode: "sell", result: "home", side: "YES" }), slate, held)).toEqual({ error: "You don't hold that." });
     expect(planGameTrade({ type: "buy", target: { kind: "game", id: "nope" }, amount: 5 }, detail({}), slate, held)).toEqual({ error: "That Game isn't on the Slate." });
+  });
+});
+
+describe("planning a claim from the Claim button", () => {
+  const mk = (id: string, hash: string, over: Partial<GamePosition> = {}): GamePosition => ({ id, gameId: "g1", label: "x", kind: "result", result: "home", side: "YES", contracts: 1, cost: 1, marketIdHash: hash, ...over });
+  const positions = [mk("A", "ha"), mk("B", "hb"), mk("C", "hc", { claimed: true }), mk("D", "hd", { gameId: "g2" })];
+  const results = { ha: "yes", hb: "no", hc: "yes", hd: "yes" } as const;
+
+  it("claims every winning, unclaimed position of the Game, and nothing from another Game or a lost one", () => {
+    expect(planGameClaims({ type: "claim-game", gameId: "g1" }, positions, results)).toEqual(["A"]);
+  });
+  it("skips a position whose MarketResult isn't on chain yet", () => {
+    expect(planGameClaims({ type: "claim-game", gameId: "g1" }, positions, { ha: "yes" })).toEqual(["A"]);
+  });
+  it("pays a Split to either side", () => {
+    expect(planGameClaims({ type: "claim-game", gameId: "g1" }, positions, { ha: "split", hb: "split" })).toEqual(["A", "B"]);
+  });
+  it("is empty when nothing is settled", () => {
+    expect(planGameClaims({ type: "claim-game", gameId: "g1" }, positions, {})).toEqual([]);
   });
 });

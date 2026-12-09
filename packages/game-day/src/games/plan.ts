@@ -1,5 +1,6 @@
 /** Turns a ticket intent into the order the Slate service will build. Pure. */
-import type { Action, DetailState, GamePosition, SlateGame } from "~/screen-model";
+import { payout } from "~/screen-model/derive";
+import type { Action, DetailState, GamePosition, MarketOutcome, SlateGame } from "~/screen-model";
 import type { GameOrder } from "./orders";
 
 type SlateWithMarkets = SlateGame & { marketIds?: Record<string, string | null> };
@@ -22,4 +23,9 @@ export function planGameTrade(a: Action, detail: DetailState | null, slate: Slat
   if (!marketId) return { error: "That result can't be traded right now." };
   const yes = game.prices[result];
   return { kind: "buy", marketId, isYes: side === "YES", usd: a.amount, expectedPriceCents: side === "YES" ? yes : 100 - yes };
+}
+
+/** The positions a Claim button claims: this Game's unclaimed ones whose `MarketResult` is on chain and that pay something. A lost position has nothing to claim; Jupiter closes it. */
+export function planGameClaims(a: Extract<Action, { type: "claim-game" }>, held: GamePosition[], results: Record<string, MarketOutcome>): string[] {
+  return held.filter(p => p.gameId === a.gameId && !p.claimed && p.marketIdHash !== undefined && results[p.marketIdHash] !== undefined && payout(results[p.marketIdHash], p) > 0).map(p => p.id);
 }

@@ -149,3 +149,32 @@ describe("acknowledgements", () => {
     expect(svc.acksFor(r.account.id)).toEqual({ stream: true, game: true });
   });
 });
+
+describe("OFAC screening at sign-in", () => {
+  it("flags a listed wallet silently: sign-in works, Games eligibility says no", async () => {
+    const w = wallet();
+    const store = createMemoryStore();
+    const svc = new AccountService({ store, domain: "game.example", secret: "s", sanctioned: a => a === w.address });
+    const r = await signInWith(svc, w);
+    expect(r.account.wallet).toBe(w.address);
+    expect(svc.eligibility(r.account.id)).toMatchObject({ wallet: w.address, ofac: true });
+  });
+  it("re-screens on every sign-in, so a list update reaches a returning wallet", async () => {
+    const w = wallet();
+    let listed = false;
+    const svc = new AccountService({ store: createMemoryStore(), domain: "game.example", secret: "s", sanctioned: () => listed });
+    const first = await signInWith(svc, w);
+    expect(svc.eligibility(first.account.id).ofac).toBe(false);
+    listed = true;
+    const again = await signInWith(svc, w);
+    expect(svc.eligibility(again.account.id).ofac).toBe(true);
+  });
+  it("reports the Game self-declaration and how the wallet signed in", async () => {
+    const { svc } = setup();
+    const w = wallet();
+    const r = await signInWith(svc, w);
+    expect(svc.eligibility(r.account.id)).toEqual({ wallet: w.address, via: "wallet", ofac: false, gameAck: false });
+    svc.acknowledge(r.account.id, "game", "GB");
+    expect(svc.eligibility(r.account.id).gameAck).toBe(true);
+  });
+});

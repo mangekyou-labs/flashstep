@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { AccountService } from "./account.ts";
 import { createSwapProxy } from "./swap-proxy.ts";
 import { privyVerifier, type PrivyLike } from "./privy.ts";
+import { loadSanctionedSolana } from "./ofac.ts";
 import { createFileStore, createMemoryStore } from "./store.ts";
 
 export type ServerDeps = { service: AccountService; allowedOrigin?: string; swap?: ReturnType<typeof createSwapProxy> };
@@ -62,7 +63,8 @@ export function createAccountServer({ service, allowedOrigin, swap }: ServerDeps
       if (!s) return send(401, { error: "Sign in first" });
       const roll = s.setCookie;
       if (req.method === "GET" && path === "/me")
-        return send(200, { wallet: s.account.wallet, via: s.account.privyUserId ? "email" : "wallet", follows: s.account.follows, acks: service.acksFor(s.account.id) }, roll);
+        return send(200, { wallet: s.account.wallet, via: s.account.privyUserId ? "email" : "wallet", follows: s.account.follows, acks: service.acksFor(s.account.id), ofac: s.account.ofac === true }, roll);
+      if (req.method === "GET" && path === "/eligibility") return send(200, service.eligibility(s.account.id), roll);
       if (req.method === "POST" && path === "/follows/merge") {
         const { follows } = await readJson(req);
         const list = Array.isArray(follows) ? follows.filter((x): x is string => typeof x === "string") : [];
@@ -98,6 +100,7 @@ export async function main() {
     domain: process.env.SIGN_IN_DOMAIN ?? "localhost:3100",
     secret,
     privy,
+    sanctioned: loadSanctionedSolana(),
     secureCookie: process.env.INSECURE_COOKIE !== "1",
   });
   const port = Number(process.env.PORT ?? 3400);

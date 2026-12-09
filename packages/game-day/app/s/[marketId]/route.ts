@@ -1,8 +1,10 @@
 import { tierFromHeaders } from "@flashstep/slate-service/src/region.ts";
 
+import { isShortMarketId } from "~/streams/broadcast";
+
 export async function GET(request: Request, { params }: { params: Promise<{ marketId: string }> }) {
   const { marketId } = await params;
-  if (!/^(0|[1-9]\d{0,19})$/.test(marketId)) return new Response("Unknown market", { status: 404 });
+  if (!isShortMarketId(marketId)) return new Response("Unknown market", { status: 404 });
   const tier = tierFromHeaders(Object.fromEntries(request.headers.entries()));
   const account = process.env.NEXT_PUBLIC_ACCOUNT_URL;
   // Visit the account host so the first-touch cookie belongs to the same origin as both sign-in endpoints.

@@ -64,6 +64,8 @@ export function watchBroadcastMarket({
   });
 }
 
+export const isShortMarketId = (id: string) => /^(0|[1-9]\d{0,19})$/.test(id);
+
 export const broadcastUrl = (origin: string, streamId: string) => `${origin}/overlay/${encodeURIComponent(streamId)}`;
 export const shortMarketUrl = (origin: string, marketId: string) => `${origin}/s/${marketId}`;
 

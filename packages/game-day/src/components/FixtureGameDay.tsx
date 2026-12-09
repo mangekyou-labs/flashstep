@@ -23,6 +23,7 @@ import { useFollowLink } from "./useFollowLink";
 import { loadCheckerFromApp } from "~/check/check";
 import { fixtureSamples, runCheck } from "~/check/run";
 import { GameDayScreen } from "./GameDayScreen";
+import { isShortMarketId } from "~/streams/broadcast";
 import { LiveGameDay } from "./LiveGameDay";
 
 export function FixtureGameDay({ region = "full", link = null }: { region?: Region; link?: DeepLink | null }) {
@@ -33,7 +34,10 @@ export function FixtureGameDay({ region = "full", link = null }: { region?: Regi
   const targetTab = sp.get("tab");
   const tab = targetTab === "games" || targetTab === "streams" ? targetTab : undefined;
   const followLink = link?.kind === "team" || link?.kind === "league";
-  if (slateUrl && raw === null) return <LiveGameDay url={slateUrl} region={region} tab={followLink ? "games" : tab ?? "games"} link={link} />;
+  const sharedBroadcast = !!process.env.NEXT_PUBLIC_STREAMER_URL && link?.kind === "market" && isShortMarketId(link.id);
+  if ((slateUrl || sharedBroadcast) && raw === null) {
+    return <LiveGameDay url={slateUrl} region={region} tab={followLink ? "games" : tab ?? (sharedBroadcast ? "streams" : "games")} link={link} />;
+  }
   const scene = isScene(raw) ? raw : "live";
   return <Inner key={scene} scene={scene} tab={followLink ? "games" : tab ?? "positions"} region={region} link={link} />;
 }

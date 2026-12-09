@@ -16,7 +16,12 @@ export function StreamerBroadcast({ streamId, overlay = false }: { streamId: str
 
   const visible = useMemo(() => {
     const settled = markets.filter(m => m.outcome).sort((a, b) => b.closesAt - a.closesAt);
-    return [...markets.filter(m => !m.outcome), ...settled.slice(0, settled[0]?.windowMin ? 1 : 2)];
+    const upDown = settled.find(m => m.windowMin);
+    const pairCutoff = settled.find(m => !m.windowMin)?.closesAt;
+    return [
+      ...markets.filter(m => !m.outcome),
+      ...settled.filter(m => m === upDown || (!m.windowMin && m.closesAt === pairCutoff)),
+    ];
   }, [markets]);
   const ids = visible.map(m => m.id).join(",");
   useEffect(() => {

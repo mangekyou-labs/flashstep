@@ -157,6 +157,46 @@ describe("selling and executing", () => {
   });
 });
 
+describe("claiming", () => {
+  const PK = "PosMinezzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz";
+  beforeEach(() => {
+    fake.positions[WALLET] = [{ pubkey: PK, ownerPubkey: WALLET }];
+  });
+
+  it("builds a claim for a position the session wallet owns, with the key kept server-side", async () => {
+    const r = await post("/game/orders", { kind: "claim", positionPubkey: PK });
+    expect(r.status).toBe(200);
+    const text = await r.text();
+    expect(text).not.toContain(KEY);
+    expect(JSON.parse(text).transaction).toBeTruthy();
+    expect(fake.built[0]).toMatchObject({ method: "POST", path: `/positions/${PK}/claim`, apiKey: KEY, body: { ownerPubkey: WALLET } });
+  });
+
+  it("refuses a position that isn't the wallet's, and anything below Full, without calling Jupiter", async () => {
+    expect((await post("/game/orders", { kind: "claim", positionPubkey: "PosAnotherrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr" })).status).toBe(404);
+    expect((await post("/game/orders", { kind: "claim", positionPubkey: PK }, "US")).status).toBe(403);
+    elig = { wallet: WALLET, via: "wallet", ofac: true, gameAck: true };
+    expect((await post("/game/orders", { kind: "claim", positionPubkey: PK })).status).toBe(403);
+    elig = null;
+    expect((await post("/game/orders", { kind: "claim", positionPubkey: PK })).status).toBe(401);
+    expect(fake.built).toHaveLength(0);
+  });
+
+  it("passes Jupiter's 'not settled yet' through as a 409 the screen can show", async () => {
+    fake.claimBody[PK] = { status: 400, json: { error: "Market not settled yet" } };
+    const r = await post("/game/orders", { kind: "claim", positionPubkey: PK });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ reason: "not-settled" });
+  });
+
+  it("passes a 'no claim required' answer through with no transaction", async () => {
+    fake.claimBody[PK] = { json: { message: "No claim required for this position" } };
+    const r = await post("/game/orders", { kind: "claim", positionPubkey: PK });
+    expect(r.status).toBe(200);
+    expect((await r.json()) as object).not.toHaveProperty("transaction");
+  });
+});
+
 describe("positions through the proxy", () => {
   const get = (country: string, owner = WALLET) => fetch(`http://127.0.0.1:${port}/game/positions?ownerPubkey=${owner}`, { headers: { "cf-ipcountry": country } });
   it("serves held positions in every tier but Nothing, without the key", async () => {

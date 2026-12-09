@@ -108,6 +108,18 @@ export function createOrderProxy(o: OrderProxyOptions) {
     return { status: r.status, body: r.json };
   }
 
+  async function buildClaim(elig: Eligibility, b: Record<string, any>) {
+    const pk = String(b.positionPubkey ?? "");
+    if (!PUBKEY.test(pk)) throw new Refuse(400, "bad-request", "positionPubkey is required");
+    const mine = await jup("GET", `/positions?ownerPubkey=${encodeURIComponent(elig.wallet)}`);
+    const list = (mine.json.data ?? []) as { pubkey?: string }[];
+    if (!mine.ok || !list.some(p => p.pubkey === pk)) throw new Refuse(404, "not-yours", "No such position for this wallet");
+    const r = await jup("POST", `/positions/${pk}/claim`, { ownerPubkey: elig.wallet });
+    // Before the market settles Jupiter answers 400 "Market not settled yet": the screen shows that, not a failure.
+    if (r.status === 400 && /not settled/i.test(String(r.json.error ?? r.json.message ?? ""))) throw new Refuse(409, "not-settled", "Polymarket hasn't settled this yet");
+    return { status: r.status, body: r.json };
+  }
+
   async function readJson(req: IncomingMessage): Promise<Record<string, any>> {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -125,7 +137,7 @@ export function createOrderProxy(o: OrderProxyOptions) {
       if (post && url.pathname === "/game/orders") {
         const { elig } = await gate(req);
         const b = await readJson(req);
-        const r = b.kind === "sell" ? await buildSell(elig, b) : b.kind === "buy" ? await buildBuy(elig, b) : (() => { throw new Refuse(400, "bad-request", "kind must be buy or sell"); })();
+        const r = b.kind === "sell" ? await buildSell(elig, b) : b.kind === "claim" ? await buildClaim(elig, b) : b.kind === "buy" ? await buildBuy(elig, b) : (() => { throw new Refuse(400, "bad-request", "kind must be buy, sell or claim"); })();
         send(r.status, r.body, { "cache-control": "no-store" });
         return true;
       }

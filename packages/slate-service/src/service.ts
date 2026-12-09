@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { SlateConfig, TeamRegistry } from "./config.ts";
 import type { JupEvent, JupiterClient } from "./jupiter.ts";
 import { createOrderProxy, type EligibilityLookup } from "./orders.ts";
-import { beginAt, gameDay, qualifies, toGame, type SlateGame, type Tracked } from "./slate.ts";
+import { beginAt, gameDay, isFootball, qualifies, toGame, type SlateGame, type Tracked } from "./slate.ts";
 
 export type SlatePayload = {
   now: number; // server clock, unix s, so browsers can take an offset
@@ -36,6 +36,8 @@ type Client = { res: ServerResponse; held: Set<string> };
 export class SlateService {
   private readonly o: SlateServiceOptions;
   private readonly tracked = new Map<string, Tracked>();
+  /** Events a browser said it holds that turned out not to be football. Never carried or polled again. */
+  private readonly notFootball = new Set<string>();
   private readonly heldSeen = new Map<string, number>(); // id -> last asked (unix s), from polling clients
   private readonly clients = new Set<Client>();
   private readonly suggestions = new Map<string, { at: number; ids: string[] }>(); // by wallet
@@ -69,6 +71,7 @@ export class SlateService {
       if (now - at > this.o.config.heldTtlSecs) this.heldSeen.delete(id);
       else ids.add(id);
     }
+    for (const id of this.notFootball) ids.delete(id); // a held position on another sport is not ours to show or poll
     return ids;
   }
 
@@ -184,7 +187,13 @@ export class SlateService {
   private async fetchEvents(ids: string[], now: number) {
     for (const id of ids) {
       try {
-        this.put(await this.o.jupiter.event(id), now);
+        const e = await this.o.jupiter.event(id);
+        if (!isFootball(e)) {
+          this.notFootball.add(id);
+          this.tracked.delete(id);
+          continue;
+        }
+        this.put(e, now);
       } catch {
         /* keep the old copy; its pricesAt stops advancing */
       }

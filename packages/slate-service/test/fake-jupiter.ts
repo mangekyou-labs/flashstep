@@ -23,6 +23,8 @@ export class FakeJupiter {
   positions: Record<string, unknown[]> = {};
   /** Overrides for a market's live quote (micro USD) and status, by marketId. Default: the event's own pricing. */
   quotes: Record<string, { buyYesPriceUsd?: number; buyNoPriceUsd?: number; status?: string }> = {};
+  /** Override the answer to `POST /positions/{pk}/claim`, by position pubkey. */
+  claimBody: Record<string, { status?: number; json: unknown }> = {};
   private server!: Server;
   url = "";
 
@@ -83,6 +85,13 @@ export class FakeJupiter {
         this.built.push({ method: "DELETE", path: u.pathname, apiKey: String(req.headers["x-api-key"] ?? ""), body: body ? JSON.parse(body) : {} });
         return send({ transaction: "c2VsbA==", execution: { context: { sell: true } }, order: { orderPubkey: "ord2" } });
       }
+      const claim = /^\/positions\/([^/]+)\/claim$/.exec(u.pathname);
+      if (claim && req.method === "POST") {
+        this.built.push({ method: "POST", path: u.pathname, apiKey: String(req.headers["x-api-key"] ?? ""), body: JSON.parse(body) });
+        const b = this.claimBody[claim[1]];
+        res.writeHead(b?.status ?? 200, { "content-type": "application/json" });
+        return void res.end(JSON.stringify(b?.json ?? { transaction: "Y2xhaW0=", position: { positionPubkey: claim[1], payoutAmountUsd: "10000000" } }));
+      }
       if (u.pathname === "/execute" && req.method === "POST") {
         this.built.push({ method: "POST", path: "/execute", apiKey: String(req.headers["x-api-key"] ?? ""), body: JSON.parse(body) });
         return send({ status: "Success", signature: "sig1" });
@@ -139,6 +148,12 @@ type EvOpts = {
 };
 
 /** Same shape as the recorded Jupiter response (test/recorded/events-upcoming.json). */
+/** A non-football event: a two-way moneyline with no Draw. */
+export function basketball(id: string, beginAt: number): JupEvent {
+  const e = ev({ id, slug: "nba", home: "Lakers", away: "Celtics", beginAt });
+  return { ...e, tags: ["sports", "games", "basketball", "nba"], markets: [e.markets![0], e.markets![2]] };
+}
+
 export function ev(o: EvOpts): JupEvent {
   const vol = o.volume ?? 50_000;
   const p = o.prices ?? [45, 27, 28];

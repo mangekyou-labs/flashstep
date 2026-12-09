@@ -27,6 +27,34 @@ describe("Slate client", () => {
     expect(got).toEqual([7]);
   });
 
+  it("switches to browser subscriptions only when the Slate chain feed drops", () => {
+    const updates = vi.fn();
+    const stopFallback = vi.fn();
+    const fallback = vi.fn(() => stopFallback);
+    const stop = connectSlate({
+      url: "http://s",
+      wallet: "Trader1",
+      onChain: updates,
+      startChainFallback: fallback,
+      onPayload: () => {},
+      onDown: () => {},
+      EventSourceCtor: FakeES as never,
+    });
+    const source = FakeES.last;
+    expect(source.url).toBe("http://s/stream?wallet=Trader1");
+    expect(fallback).not.toHaveBeenCalled();
+    source.listeners.chain({ data: '{"up":true}' });
+    source.listeners.position({ data: '{"pubkey":"POS","slot":75,"data":"AQID"}' });
+    expect(updates).toHaveBeenCalledWith({ kind: "position", pubkey: "POS", slot: 75, data: "AQID" });
+    source.listeners.chain({ data: '{"up":false}' });
+    source.listeners.chain({ data: '{"up":false}' });
+    expect(fallback).toHaveBeenCalledTimes(1);
+    source.listeners.chain({ data: '{"up":true}' });
+    expect(stopFallback).toHaveBeenCalledTimes(1);
+    stop();
+    expect(stopFallback).toHaveBeenCalledTimes(1);
+  });
+
   it("falls back to polling the cached JSON every 5 s when the stream fails, and says it is down on error", async () => {
     vi.useFakeTimers();
     const got: number[] = [];

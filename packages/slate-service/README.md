@@ -1,0 +1,11 @@
+# Live chain data
+
+Set `SLATE_JUPITER_WS` to a mainnet Solana RPC WebSocket URL. Set `SLATE_PREDICT_WS`, `SLATE_PREDICT_PROGRAM`, `SLATE_READINGS_WS`, and `SLATE_READINGS_PROGRAM` for the clusters that host Predict and Readings. Use server credentials for these URLs. Slate runs one confirmed subscription for each program and sends chain notifications on its existing `/stream` endpoint. Wallet addresses in the stream query select public Position updates by owner.
+
+For browser recovery, configure `NEXT_PUBLIC_MAINNET_RPC`, `NEXT_PUBLIC_DEVNET_RPC`, `NEXT_PUBLIC_PREDICT_PROGRAM`, and `NEXT_PUBLIC_READINGS_PROGRAM` with the corresponding programs and browser-restricted RPC URLs. The browser derives WebSocket URLs from its RPC URLs by default. Set `NEXT_PUBLIC_MAINNET_WS`, `NEXT_PUBLIC_DEVNET_WS`, `NEXT_PUBLIC_PREDICT_WS`, `NEXT_PUBLIC_READINGS_WS`, or `NEXT_PUBLIC_READINGS_RPC` when an endpoint differs. Set `NEXT_PUBLIC_STREAMER_URL` for the Stream catalog. The browser uses Solana HTTP to seed account state on startup and to catch up after an interruption.
+
+## LaserStream decision
+
+Keep standard WebSockets for now. The local test sends simulated confirmed Market, Reading and Position notifications through Slate to 1,000 SSE clients and checks delivery within 400 ms. The test records equal Jupiter API usage with 10 and 1,000 connected watchers and zero additional Jupiter calls from notification delivery. The browser still fetches personalized suggestions and existing Position metadata on wallet sign-in, and refreshes Position metadata after an explicit trade or claim.
+
+The load test starts at Slate's upstream callback. Measure notification delay and reconnect gaps with the configured production RPC provider before using the local result as an end-to-end freshness guarantee. Revisit LaserStream if provider delay or replay requirements exceed what WebSockets and HTTP catch-up can cover.

@@ -1,0 +1,17 @@
+{
+  "name": "@flashstep/account-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Account service: sign-in (Privy token or wallet signature), 30-day rolling session, Follows merge, per-wallet acknowledgements",
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "vitest run",
+    "check-types": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "~20.19.0",
+    "typescript": "~5.9.0",
+    "vitest": "~3.2.0"
+  }
+}

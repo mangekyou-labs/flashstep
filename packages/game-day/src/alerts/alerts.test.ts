@@ -12,7 +12,7 @@ const held = (over: Partial<GamePosition> = {}): GamePosition => ({
 });
 const stream = (outcome?: "yes" | "no" | "split", chance = 50): StreamSource => ({
   id: "s1", coin: "$DOG", streamer: "kay", platform: "Pump.fun", viewers: 1,
-  markets: [{ id: "m1", template: "updown", title: "$DOG up in 5 min", windowMin: 5, opensAt: 0, closesAt: 900, lookbackSecs: 60, chance, history: [], outcome, position: { side: "YES", shares: 4, cost: 2 } }],
+  markets: [{ id: "m1", template: "updown", title: "$DOG up in 5 min", windowMin: 5, opensAt: 0, closesAt: 2000, lookbackSecs: 60, chance, history: [], outcome, position: { side: "YES", shares: 4, cost: 2 } }],
 });
 const snap = (over: Partial<Snapshot>): Snapshot => ({ ...sceneSnapshot("new"), now: 1000, slate: [], positions: [], streams: [], marketResults: {}, readings: {}, ...over });
 const on: AlertPrefs = { settle: true, prices: [] };

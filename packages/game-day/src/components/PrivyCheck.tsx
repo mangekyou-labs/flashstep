@@ -8,44 +8,28 @@
  *     address as fee payer, has the Privy wallet sign it, then calls Kora's `signTransaction`.
  * Env: NEXT_PUBLIC_PRIVY_APP_ID, NEXT_PUBLIC_KORA_RPC (Kora JSON-RPC URL), NEXT_PUBLIC_DEVNET_RPC.
  */
-import {
-  address,
-  appendTransactionMessageInstruction,
-  compileTransaction,
-  createSolanaRpc,
-  createTransactionMessage,
-  getTransactionEncoder,
-  pipe,
-  setTransactionMessageFeePayer,
-  setTransactionMessageLifetimeUsingBlockhash,
-} from "@solana/kit";
+import { createSolanaRpc } from "@solana/kit";
 import { getWallets } from "@wallet-standard/app";
 import dynamic from "next/dynamic";
 import { useState } from "react";
+import { checkKoraCosign } from "~/auth/kora-check";
 import { type PrivyApi, usePrivyApi } from "./privy-context";
 
 const PrivyRoot = dynamic(() => import("./PrivyBridge"), { ssr: false });
-const MEMO = address("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 
 async function koraCheck(privy: PrivyApi, log: (s: string) => void) {
-  const koraRpc = process.env.NEXT_PUBLIC_KORA_RPC!;
-  const devnet = createSolanaRpc(process.env.NEXT_PUBLIC_DEVNET_RPC!);
-  const payer = (await (await fetch(koraRpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getPayerSigner", params: [] }) })).json()).result.signer_address as string;
-  log(`Kora fee payer ${payer}`);
-  const { value: blockhash } = await devnet.getLatestBlockhash().send();
-  const userAddress = address(privy.address!);
-  const msg = pipe(
-    createTransactionMessage({ version: 0 }),
-    m => setTransactionMessageFeePayer(address(payer), m),
-    m => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
-    m => appendTransactionMessageInstruction({ programAddress: MEMO, accounts: [{ address: userAddress, role: 3 }], data: new TextEncoder().encode("privy+kora check") }, m),
-  );
-  const unsigned = getTransactionEncoder().encode(compileTransaction(msg));
-  const signed = await privy.signTransaction!(Uint8Array.from(unsigned), "solana:devnet");
-  log("Privy signed the v0 transaction");
-  const b64 = btoa(String.fromCharCode(...signed));
-  const r = await (await fetch(koraRpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "signTransaction", params: [{ transaction: b64 }] }) })).json();
-  log(r.error ? `Kora refused: ${JSON.stringify(r.error)}` : "Kora co-signed. PASS");
+  const koraUrl = process.env.NEXT_PUBLIC_KORA_RPC;
+  const devnetUrl = process.env.NEXT_PUBLIC_DEVNET_RPC;
+  if (!koraUrl || !devnetUrl) throw new Error("Set NEXT_PUBLIC_KORA_RPC and NEXT_PUBLIC_DEVNET_RPC.");
+  if (!privy.address || !privy.signTransaction) throw new Error("Sign in with a Privy wallet first.");
+  const devnet = createSolanaRpc(devnetUrl);
+  const payer = await checkKoraCosign({
+    koraUrl,
+    trader: privy.address,
+    getBlockhash: async () => (await devnet.getLatestBlockhash().send({ abortSignal: AbortSignal.timeout(10_000) })).value,
+    sign: privy.signTransaction,
+  });
+  log(`Kora co-signed the original Privy-signed v0 memo as fee payer ${payer}. PASS`);
 }
 
 function Checks() {

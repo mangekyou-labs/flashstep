@@ -1,0 +1,97 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import { AccountService } from "./account.ts";
+import { privyVerifier, type PrivyLike } from "./privy.ts";
+import { createFileStore, createMemoryStore } from "./store.ts";
+
+export type ServerDeps = { service: AccountService; allowedOrigin?: string };
+
+const readJson = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+};
+
+/** Edge geo header (Cloudflare or Vercel); "XX" when unknown. */
+const countryOf = (req: IncomingMessage) =>
+  String(req.headers["cf-ipcountry"] ?? req.headers["x-vercel-ip-country"] ?? "XX").toUpperCase();
+
+export function createAccountServer({ service, allowedOrigin }: ServerDeps): Server {
+  return createServer(async (req, res) => {
+    const send = (status: number, body: unknown, setCookie?: string) => {
+      res.writeHead(status, {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        ...(allowedOrigin ? { "access-control-allow-origin": allowedOrigin, "access-control-allow-credentials": "true", "access-control-allow-headers": "content-type", vary: "Origin" } : {}),
+        ...(setCookie ? { "set-cookie": setCookie } : {}),
+      });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method === "OPTIONS") return send(204, {});
+    const path = (req.url ?? "").split("?")[0];
+    const cookie = String(req.headers.cookie ?? "")
+      .split(/;\s*/)
+      .find(c => c.startsWith("fs_session="));
+    const fail = (e: unknown) => send(400, { error: e instanceof Error ? e.message : "Bad request" });
+    try {
+      if (req.method === "POST" && path === "/auth/challenge") {
+        const { address } = await readJson(req);
+        return typeof address === "string" ? send(200, service.challenge(address)) : send(400, { error: "address required" });
+      }
+      if (req.method === "POST" && path === "/auth/wallet") {
+        const b = await readJson(req);
+        const r = await service.signInWithWallet({ address: String(b.address), message: String(b.message), signature: String(b.signature), country: countryOf(req) });
+        return send(200, { wallet: r.account.wallet }, r.setCookie);
+      }
+      if (req.method === "POST" && path === "/auth/privy") {
+        const b = await readJson(req);
+        const r = await service.signInWithPrivy({ accessToken: String(b.accessToken), country: countryOf(req) });
+        return send(200, { wallet: r.account.wallet }, r.setCookie);
+      }
+      if (req.method === "POST" && path === "/auth/logout") return send(200, {}, service.signOut(cookie));
+
+      const s = service.session(cookie);
+      if (!s) return send(401, { error: "Sign in first" });
+      const roll = s.setCookie;
+      if (req.method === "GET" && path === "/me")
+        return send(200, { wallet: s.account.wallet, follows: s.account.follows, acks: service.acksFor(s.account.id) }, roll);
+      if (req.method === "POST" && path === "/follows/merge") {
+        const { follows } = await readJson(req);
+        const list = Array.isArray(follows) ? follows.filter((x): x is string => typeof x === "string") : [];
+        return send(200, { follows: service.mergeFollows(s.account.id, list) }, roll);
+      }
+      if (req.method === "POST" && path === "/acks") {
+        const { kind } = await readJson(req);
+        if (kind !== "stream" && kind !== "game") return send(400, { error: "kind must be stream or game" });
+        return send(200, service.acknowledge(s.account.id, kind, countryOf(req)), roll);
+      }
+      return send(404, { error: "Not found" });
+    } catch (e) {
+      return fail(e);
+    }
+  });
+}
+
+export async function main() {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) throw new Error("SESSION_SECRET is required");
+  let privy;
+  if (process.env.PRIVY_APP_ID && process.env.PRIVY_APP_SECRET) {
+    const { PrivyClient } = await import("@privy-io/node");
+    privy = privyVerifier(new PrivyClient({ appId: process.env.PRIVY_APP_ID, appSecret: process.env.PRIVY_APP_SECRET }) as unknown as PrivyLike);
+  }
+  const service = new AccountService({
+    store: process.env.ACCOUNT_DB ? createFileStore(process.env.ACCOUNT_DB) : createMemoryStore(),
+    domain: process.env.SIGN_IN_DOMAIN ?? "localhost:3100",
+    secret,
+    privy,
+    secureCookie: process.env.INSECURE_COOKIE !== "1",
+  });
+  const port = Number(process.env.PORT ?? 3400);
+  createAccountServer({ service, allowedOrigin: process.env.ACCOUNT_ALLOWED_ORIGIN }).listen(port, () => console.log(`Account service on :${port}`));
+}
+
+if (process.argv[1]?.endsWith("server.ts")) void main();

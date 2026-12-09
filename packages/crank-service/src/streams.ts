@@ -27,6 +27,8 @@ export type StreamRecord = {
   verified: boolean;
   verifiedVia?: "code" | "pumpfun-creator";
   ended: boolean;
+  /** Ticker shown on markets, e.g. "\$BONKER". */
+  coin?: string;
 };
 
 export type OpenerResult = { offered: true; endPinnedAt: number } | { offered: false; message: string };
@@ -147,7 +149,7 @@ export class StreamDesk {
     return [...this.#streams.values()];
   }
 
-  async register(a: { platformUrl: string; mint: string; streamer: string }): Promise<StreamRecord> {
+  async register(a: { platformUrl: string; mint: string; streamer: string; coin?: string }): Promise<StreamRecord> {
     if (!this.#c.allowlist.has(a.streamer)) throw new Error("This wallet is not on the Streamer allowlist");
     const stream: StreamRecord = {
       id: `stream-${++this.#n}`,
@@ -158,6 +160,7 @@ export class StreamDesk {
       code: this.#c.newCode(),
       verified: false,
       ended: false,
+      ...(a.coin ? { coin: a.coin } : {}),
     };
     this.#streams.set(stream.id, stream);
     return { ...stream };

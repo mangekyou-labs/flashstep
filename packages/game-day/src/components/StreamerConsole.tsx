@@ -173,6 +173,28 @@ export function StreamerConsole({ crankUrl, fork }: { crankUrl?: string; fork?: 
                   })}
                 </div>
               )}
+              {s.verified && fork && (s.openMarkets?.length ?? 0) > 0 && (
+                <div className="space-y-1 text-sm">
+                  <p>Requested. When the opening price has been read, press Open now: your wallet signs it and the fee is covered.</p>
+                  <button
+                    type="button"
+                    disabled={busy || !signer.signTransaction}
+                    className={inkButton}
+                    onClick={() =>
+                      void run(async () => {
+                        const r = await openNow(
+                          { client, wallet: { address: signer.address, signTransaction: signer.signTransaction! }, collateralMint: fork.collateralMint, readingsProgram: fork.readingsProgram, coin: s.coin ?? s.mint.slice(0, 6), getBlockhash: () => latestBlockhash(fork.rpcUrl), now: () => Math.floor(Date.now() / 1000) },
+                          s.id,
+                        );
+                        return "signature" in r ? `Open. Transaction ${r.signature.slice(0, 8)}…` : "waiting" in r ? r.waiting : r.refused;
+                      })
+                    }
+                  >
+                    Open now
+                  </button>
+                  {!signer.signTransaction && <p className="text-xs opacity-70">This wallet cannot sign transactions.</p>}
+                </div>
+              )}
             </section>
           ))}
         </>

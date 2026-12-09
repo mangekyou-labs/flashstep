@@ -1,6 +1,6 @@
 import {
   generateKeyPairSigner, getBase64EncodedWireTransaction, getBase64Encoder, getCompiledTransactionMessageDecoder, getCompiledTransactionMessageEncoder,
-  getTransactionDecoder, getTransactionEncoder, partiallySignTransaction, type Blockhash,
+  getTransactionDecoder, getTransactionEncoder, partiallySignTransaction, type Blockhash, type KeyPairSigner,
 } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 import { checkKoraCosign } from "./kora-check";
@@ -9,6 +9,20 @@ const koraUrl = "https://kora.example";
 const blockhash = {
   blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k" as Blockhash,
   lastValidBlockHeight: 1n,
+};
+
+function decodeWire(transaction: string) {
+  return getTransactionDecoder().decode(getBase64Encoder().encode(transaction));
+}
+
+function cosignResult(id: number, signer: string, transaction?: string) {
+  return Response.json({ jsonrpc: "2.0", id, result: { signed_transaction: transaction, signer_pubkey: signer } });
+}
+
+type KoraFailure = {
+  name: string;
+  error: string;
+  respond: (input: { id: number; transaction: string; privy: KeyPairSigner; kora: KeyPairSigner }) => Response | Promise<Response>;
 };
 
 describe("the Privy and Kora rehearsal check", () => {
@@ -33,12 +47,11 @@ describe("the Privy and Kora rehearsal check", () => {
         if (request.method === "getPayerSigner") {
           return Response.json({ jsonrpc: "2.0", id: request.id, result: { signer_address: kora.address } });
         }
+        expect(request.method).toBe("signTransaction");
         expect(request.params.signer_key).toBe(kora.address);
-        const tx = getTransactionDecoder().decode(getBase64Encoder().encode(request.params.transaction));
+        const tx = decodeWire(request.params.transaction);
         const signed = await partiallySignTransaction([kora.keyPair], tx);
-        return Response.json({ jsonrpc: "2.0", id: request.id, result: {
-          signed_transaction: getBase64EncodedWireTransaction(signed), signer_pubkey: kora.address,
-        } });
+        return cosignResult(request.id, kora.address, getBase64EncodedWireTransaction(signed));
       },
     });
     expect(feePayer).toBe(kora.address);
@@ -62,20 +75,66 @@ describe("the Privy and Kora rehearsal check", () => {
     expect(methods).toEqual(["getPayerSigner"]);
   });
 
-  it.each([
-    ["HTTP error", "HTTP 503"],
-    ["unparseable response", "invalid response"],
-    ["wrong request ID", "invalid response"],
-    ["RPC error", "node refused sponsorship"],
-    ["missing result", "no result"],
-    ["missing wire", "invalid co-sign result"],
-    ["wrong fee payer", "invalid co-sign result"],
-    ["malformed wire", "invalid signed transaction"],
-    ["changed memo", "changed the v0 memo"],
-    ["missing Privy signature", "did not preserve the verified Privy signature"],
-    ["missing Kora signature", "did not provide a valid fee-payer signature"],
-    ["invalid Kora signature", "did not provide a valid fee-payer signature"],
-  ])("rejects %s instead of reporting a pass", async (failure, message) => {
+  it.each<KoraFailure>([
+    { name: "HTTP error", error: "HTTP 503", respond: () => new Response(null, { status: 503 }) },
+    { name: "unparseable response", error: "invalid response", respond: () => new Response("<html>") },
+    {
+      name: "wrong request ID", error: "invalid response",
+      respond: ({ id }) => Response.json({ jsonrpc: "2.0", id: id + 1 }),
+    },
+    {
+      name: "RPC error", error: "node refused sponsorship",
+      respond: ({ id }) => Response.json({ jsonrpc: "2.0", id, error: { code: -32000, message: "node refused sponsorship" } }),
+    },
+    {
+      name: "missing result", error: "no result",
+      respond: ({ id }) => Response.json({ jsonrpc: "2.0", id }),
+    },
+    {
+      name: "missing wire", error: "invalid co-sign result",
+      respond: ({ id, kora }) => cosignResult(id, kora.address),
+    },
+    {
+      name: "wrong fee payer", error: "invalid co-sign result",
+      respond: ({ id, transaction, privy }) => cosignResult(id, privy.address, transaction),
+    },
+    {
+      name: "malformed wire", error: "invalid signed transaction",
+      respond: ({ id, kora }) => cosignResult(id, kora.address, "AAAA"),
+    },
+    {
+      name: "changed memo", error: "changed the v0 memo",
+      respond: async ({ id, transaction, privy, kora }) => {
+        const tx = decodeWire(transaction);
+        const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
+        if (msg.version !== 0) throw new Error("Expected a v0 transaction.");
+        const [ix] = msg.instructions;
+        const messageBytes = getCompiledTransactionMessageEncoder().encode({ ...msg, instructions: [{ ...ix, data: Uint8Array.of(1) }] });
+        const changed = await partiallySignTransaction([privy.keyPair, kora.keyPair], { ...tx, messageBytes: messageBytes as typeof tx.messageBytes });
+        return cosignResult(id, kora.address, getBase64EncodedWireTransaction(changed));
+      },
+    },
+    {
+      name: "missing Privy signature", error: "did not preserve the verified Privy signature",
+      respond: async ({ id, transaction, privy, kora }) => {
+        const signed = await partiallySignTransaction([kora.keyPair], decodeWire(transaction));
+        const signatures = { ...signed.signatures, [privy.address]: null };
+        return cosignResult(id, kora.address, getBase64EncodedWireTransaction({ ...signed, signatures }));
+      },
+    },
+    {
+      name: "missing Kora signature", error: "did not provide a valid fee-payer signature",
+      respond: ({ id, transaction, kora }) => cosignResult(id, kora.address, transaction),
+    },
+    {
+      name: "invalid Kora signature", error: "did not provide a valid fee-payer signature",
+      respond: ({ id, transaction, privy, kora }) => {
+        const tx = decodeWire(transaction);
+        const signatures = { ...tx.signatures, [kora.address]: tx.signatures[privy.address] };
+        return cosignResult(id, kora.address, getBase64EncodedWireTransaction({ ...tx, signatures }));
+      },
+    },
+  ])("rejects $name instead of reporting a pass", async ({ error, respond }) => {
     const [privy, kora] = await Promise.all([generateKeyPairSigner(), generateKeyPairSigner()]);
     await expect(checkKoraCosign({
       koraUrl,
@@ -86,35 +145,13 @@ describe("the Privy and Kora rehearsal check", () => {
         return Uint8Array.from(getTransactionEncoder().encode(await partiallySignTransaction([privy.keyPair], tx)));
       },
       fetchFn: async (_url, init) => {
-        const { id, method, params } = JSON.parse(String(init?.body));
-        const envelope = { jsonrpc: "2.0", id };
-        if (method === "getPayerSigner") return Response.json({ ...envelope, result: { signer_address: kora.address } });
-        if (failure === "HTTP error") return new Response(null, { status: 503 });
-        if (failure === "unparseable response") return new Response("<html>");
-        if (failure === "wrong request ID") return Response.json({ ...envelope, id: 99 });
-        if (failure === "RPC error") return Response.json({ ...envelope, error: { code: -32000, message: "node refused sponsorship" } });
-        if (failure === "missing result") return Response.json(envelope);
-        const result = (transaction?: string, signer = kora.address) =>
-          Response.json({ ...envelope, result: { signed_transaction: transaction, signer_pubkey: signer } });
-        if (failure === "missing wire") return result();
-        if (failure === "malformed wire") return result("AAAA");
-        if (failure === "wrong fee payer") return result(params.transaction, privy.address);
-        const tx = getTransactionDecoder().decode(getBase64Encoder().encode(params.transaction));
-        if (failure === "missing Kora signature") return result(params.transaction);
-        if (failure === "changed memo") {
-          const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
-          if (msg.version !== 0) throw new Error("Expected a v0 transaction.");
-          const [ix] = msg.instructions;
-          const messageBytes = getCompiledTransactionMessageEncoder().encode({ ...msg, instructions: [{ ...ix, data: Uint8Array.of(1) }] });
-          const changed = await partiallySignTransaction([privy.keyPair, kora.keyPair], { ...tx, messageBytes: messageBytes as typeof tx.messageBytes });
-          return result(getBase64EncodedWireTransaction(changed));
+        const request = JSON.parse(String(init?.body));
+        if (request.method === "getPayerSigner") {
+          return Response.json({ jsonrpc: "2.0", id: request.id, result: { signer_address: kora.address } });
         }
-        const signed = await partiallySignTransaction([kora.keyPair], tx);
-        const signatures = { ...signed.signatures };
-        if (failure === "missing Privy signature") signatures[privy.address] = null;
-        else signatures[kora.address] = signatures[privy.address];
-        return result(getBase64EncodedWireTransaction({ ...signed, signatures }));
+        expect(request.method).toBe("signTransaction");
+        return respond({ id: request.id, transaction: request.params.transaction, privy, kora });
       },
-    })).rejects.toThrow(message);
+    })).rejects.toThrow(error);
   });
 });

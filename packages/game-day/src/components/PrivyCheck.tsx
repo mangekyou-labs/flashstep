@@ -2,8 +2,8 @@
 
 /**
  * Build checks for ticket 10, run by a person with a Privy app and a Kora node (neither exists in CI):
- *  1. Does the kit wallet plugin's registry (Wallet Standard `getWallets()`) list Privy's wallet on its own?
- *     If not, the app uses Privy's own `standardWallet` as the signer (what PrivyBridge does).
+ *  1. Does Wallet Standard list the signed-in Privy account with devnet v0 signing capability?
+ *     This inspects registry metadata. PrivyBridge signs through Privy's own `standardWallet`.
  *  2. Does Kora co-sign a v0 transaction signed by that wallet? The page builds a memo transaction with Kora's
  *     address as fee payer, has the Privy wallet sign it, then calls Kora's `signTransaction`.
  * Env: NEXT_PUBLIC_PRIVY_APP_ID, NEXT_PUBLIC_KORA_RPC (Kora JSON-RPC URL), NEXT_PUBLIC_DEVNET_RPC.
@@ -13,6 +13,7 @@ import { getWallets } from "@wallet-standard/app";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { checkKoraCosign } from "~/auth/kora-check";
+import { checkPrivyRegistry } from "~/auth/privy-registry-check";
 import { type PrivyApi, usePrivyApi } from "./privy-context";
 
 const PrivyRoot = dynamic(() => import("./PrivyBridge"), { ssr: false });
@@ -42,12 +43,10 @@ function Checks() {
         type="button"
         className="rounded border px-3 py-2"
         onClick={() => {
-          const names = getWallets()
-            .get()
-            .map(w => w.name);
+          const wallets = getWallets().get();
+          const names = wallets.map(wallet => wallet.name);
           log(`Wallet Standard registry lists: ${names.join(", ") || "(none)"}`);
-          log(names.some(n => /privy/i.test(n)) ? "Check 1: Privy is discovered by the registry" : "Check 1: Privy is NOT in the registry; use its standardWallet as the signer (current behaviour)");
-          log(`Privy wallet address: ${privy?.address ?? "(not signed in)"}; signTransaction: ${privy?.signTransaction ? "yes" : "no"}`);
+          log(checkPrivyRegistry(wallets, privy?.registryWallet ?? null, privy?.address ?? null));
         }}
       >
         Check 1: registry discovery

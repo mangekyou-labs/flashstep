@@ -1,5 +1,6 @@
 "use client";
 
+import type { Wallets } from "@wallet-standard/app";
 import { createContext, useContext } from "react";
 
 export type PrivyApi = {
@@ -15,6 +16,8 @@ export type PrivyApi = {
   /** Signs a serialized v0 transaction with the embedded wallet. Null when there is none. */
   signTransaction: ((tx: Uint8Array, chain: string) => Promise<Uint8Array>) | null;
   address: string | null;
+  /** The signed-in embedded wallet object from Privy for comparison against the registry. */
+  registryWallet: ReturnType<Wallets["get"]>[number] | null;
 };
 
 export const PrivyCtx = createContext<PrivyApi | null>(null);

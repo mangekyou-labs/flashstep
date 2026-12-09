@@ -7,26 +7,35 @@ import { hostedPairInputs, readPairInputs } from "../src/pair-inputs.ts";
 import { curveAddress, PUMP_PROGRAM, SYSTEM_PROGRAM } from "../src/programs.ts";
 import type { PairJob } from "../src/streamer-jobs.ts";
 
+const pinnedAt = 1_800_000_000;
+
+async function pairFixture(dir: string) {
+  const mint = address("9xQeWvG816bUx9EP3VfnW2tPnvmC1R8yGo4GKBZqLm3A");
+  const venue = await curveAddress(mint);
+  const job: PairJob = {
+    kind: "pair", streamId: "test", coin: "COIN", mint, openingPinnedAt: pinnedAt,
+    durationSecs: 3600, lowId: "1", highId: "2", menuBps: 8000,
+  };
+  const data = new Uint8Array(115);
+  data.set([23, 183, 248, 55, 96, 216, 172, 96]);
+  data.set(getAddressEncoder().encode(SYSTEM_PROGRAM), 83);
+  new DataView(data.buffer).setBigUint64(32, 12_345n, true);
+  const points = Array.from({ length: 13 }, (_, i) => [pinnedAt - 3600 + i * 300, 1.25 + i * 0.01]);
+  const writeHistory = (historyVenue: string = venue) => writeFile(join(dir, `${mint}-${pinnedAt}.json`), JSON.stringify({
+    mint, pinnedAt, venue: historyVenue, currentBuyPath: true, priceHistory: points,
+  }));
+  return { data, job, points, venue, writeHistory };
+}
+
 it("uses the confirmed canonical curve reserve and rejects unrelated history and Mayhem", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pair-inputs-"));
   try {
-    const mint = address("9xQeWvG816bUx9EP3VfnW2tPnvmC1R8yGo4GKBZqLm3A");
-    const venue = await curveAddress(mint);
-    const pinnedAt = 1_800_000_000;
-    const job: PairJob = { kind: "pair", streamId: "test", coin: "COIN", mint, openingPinnedAt: pinnedAt, durationSecs: 3600, lowId: "1", highId: "2", menuBps: 8000 };
-    const data = new Uint8Array(115);
-    data.set([23, 183, 248, 55, 96, 216, 172, 96]);
-    data.set(getAddressEncoder().encode(SYSTEM_PROGRAM), 83);
-    new DataView(data.buffer).setBigUint64(32, 12_345n, true);
+    const { data, job, points, venue, writeHistory } = await pairFixture(dir);
     const input = { dir, job, readAccount: async (key: string) => key === venue ? { owner: PUMP_PROGRAM, data } : null };
-    const points = Array.from({ length: 13 }, (_, i) => [pinnedAt - 3600 + i * 300, 1.25 + i * 0.01]);
-    const history = (on: string) => writeFile(join(dir, `${mint}-${pinnedAt}.json`), JSON.stringify({
-      mint, pinnedAt, venue: on, currentBuyPath: true, priceHistory: points,
-    }));
     expect(await readPairInputs(input)).toBeNull();
-    await history(SYSTEM_PROGRAM);
+    await writeHistory(SYSTEM_PROGRAM);
     expect(await readPairInputs(input)).toBeNull();
-    await history(venue);
+    await writeHistory();
     expect(await readPairInputs(input)).toEqual({
       quoteLamports: 12_345n, priceHistory: points, coinFacts: { isMayhem: false, currentBuyPath: true },
     });
@@ -42,21 +51,11 @@ it.each([
   { readAt: 31, expectedReserve: null },
 ])("allows a reserve received $readAt seconds after the pin only within the capture window", async ({ readAt, expectedReserve }) => {
   const dir = await mkdtemp(join(tmpdir(), "pair-inputs-"));
-  const pinnedAt = 1_800_000_000;
   let now = pinnedAt + 30;
   const date = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
   try {
-    const mint = address("9xQeWvG816bUx9EP3VfnW2tPnvmC1R8yGo4GKBZqLm3A");
-    const venue = await curveAddress(mint);
-    const job: PairJob = { kind: "pair", streamId: "test", coin: "COIN", mint, openingPinnedAt: pinnedAt, durationSecs: 3600, lowId: "1", highId: "2", menuBps: 8000 };
-    const data = new Uint8Array(115);
-    data.set([23, 183, 248, 55, 96, 216, 172, 96]);
-    data.set(getAddressEncoder().encode(SYSTEM_PROGRAM), 83);
-    new DataView(data.buffer).setBigUint64(32, 12_345n, true);
-    await writeFile(join(dir, `${mint}-${pinnedAt}.json`), JSON.stringify({
-      mint, pinnedAt, venue, currentBuyPath: true,
-      priceHistory: Array.from({ length: 13 }, (_, i) => [pinnedAt - 3600 + i * 300, 1.25 + i * 0.01]),
-    }));
+    const { data, job, writeHistory } = await pairFixture(dir);
+    await writeHistory();
     vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
       now = pinnedAt + readAt;
       const { id } = JSON.parse(init.body as string);

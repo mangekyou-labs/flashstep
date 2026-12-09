@@ -6,13 +6,13 @@
  * the kit plugin discovering it. Loaded only when NEXT_PUBLIC_PRIVY_APP_ID is set.
  */
 import { PrivyProvider, useLoginWithEmail, useLoginWithOAuth, usePrivy } from "@privy-io/react-auth";
-import { useExportWallet, useWallets } from "@privy-io/react-auth/solana";
+import { PrivyStandardWallet, useExportWallet, useWallets } from "@privy-io/react-auth/solana";
 import { type ReactNode, useMemo } from "react";
 import { isInAppBrowser, privyConfig } from "~/auth/privy-config";
 import { type PrivyApi, PrivyCtx } from "./privy-context";
 
 function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed: boolean }) {
-  const { ready, getAccessToken, logout } = usePrivy();
+  const { ready, authenticated, getAccessToken, logout } = usePrivy();
   const { sendCode, loginWithCode } = useLoginWithEmail();
   const { initOAuth } = useLoginWithOAuth();
   const { wallets } = useWallets();
@@ -23,6 +23,7 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
     // The Wallet Standard object Privy exposes for each wallet.
     const std = (embedded as unknown as { standardWallet?: { features: Record<string, any>; accounts: readonly { address: string; chains: readonly string[] }[] } } | undefined)?.standardWallet;
     const signFeature = std?.features["solana:signTransaction"];
+    const wallet = embedded?.standardWallet;
     return {
       ready,
       googleAllowed,
@@ -33,6 +34,7 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
       logout,
       exportKey: async () => void (await exportWallet()),
       address: embedded?.address ?? null,
+      registryWallet: authenticated && wallet instanceof PrivyStandardWallet ? wallet : null,
       signTransaction: signFeature
         ? async (transaction, chain) => {
             const account = std?.accounts.find(a => a.address === embedded?.address);
@@ -42,7 +44,7 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
           }
         : null,
     };
-  }, [ready, googleAllowed, embedded, sendCode, loginWithCode, initOAuth, getAccessToken, logout, exportWallet]);
+  }, [ready, authenticated, googleAllowed, embedded, sendCode, loginWithCode, initOAuth, getAccessToken, logout, exportWallet]);
 
   return <PrivyCtx.Provider value={api}>{children}</PrivyCtx.Provider>;
 }

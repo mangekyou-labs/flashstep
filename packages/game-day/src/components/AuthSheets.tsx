@@ -6,7 +6,7 @@ import type { Balances } from "~/auth/balances";
 import { type FirstTradeSheet, firstTradeSheet } from "~/auth/sheets";
 import { getUsdcPlan, topUpPlan } from "~/auth/swap";
 import type { StdWallet } from "~/auth/wallet-signin";
-import type { PrivyApi } from "./PrivyBridge";
+import type { PrivyApi } from "./privy-context";
 import { Sheet, ghostButton, hair, inkButton, fieldClass, num } from "./kit";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");

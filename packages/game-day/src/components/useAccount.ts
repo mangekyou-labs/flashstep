@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AccountClient, createAccountClient, type Me } from "~/auth/account-client";
 import { type Balances, fetchBalances } from "~/auth/balances";
 import { listSolanaWallets, signInWithWallet, type StdWallet } from "~/auth/wallet-signin";
-import type { PrivyApi } from "./PrivyBridge";
+import type { PrivyApi } from "./privy-context";
 
 export const USDC_MAINNET = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 

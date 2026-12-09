@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { Action, ScreenView, TabId } from "~/screen-model";
 import { DetailPanel } from "./DetailPanel";
 import { GamesTab } from "./GamesTab";
@@ -14,7 +15,7 @@ const TABS: [TabId, string][] = [
 ];
 
 /** Renders a ScreenView. Everything shown, and every action, comes from the view. */
-export function GameDayScreen({ view, dispatch, toast }: { view: ScreenView; dispatch: (a: Action) => void; toast: string | null }) {
+export function GameDayScreen({ view, dispatch, toast, accountSlot }: { view: ScreenView; dispatch: (a: Action) => void; toast: string | null; accountSlot?: ReactNode }) {
   if (view.kind === "blocked")
     return (
       <div className="flex min-h-[70vh] flex-col items-center justify-center gap-2 p-6 text-center">
@@ -57,6 +58,7 @@ export function GameDayScreen({ view, dispatch, toast }: { view: ScreenView; dis
         </div>
       </header>
       <div className="mx-auto w-full max-w-xl space-y-1 px-3 pt-2">
+        {accountSlot}
         {view.banners.map(b => (
           <div key={b} role="status" className={`${card} border-[#c0392b] px-3 py-2 text-sm`}>
             {b}

@@ -2159,11 +2159,15 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@flashstep/game-day@workspace:packages/game-day"
   dependencies:
+    "@flashstep/predict-client": "workspace:*"
     "@privy-io/react-auth": "npm:^3.52.2"
+    "@solana-program/system": "npm:^0.16.0"
+    "@solana-program/token": "npm:^0.18.0"
     "@solana/kit": "npm:8.6.0"
     "@solana/kit-plugin-rpc": "npm:0.23.0"
     "@solana/kit-plugin-wallet": "npm:0.23.0"
     "@solana/react": "npm:8.6.0"
+    "@stripe/stripe-js": "npm:^10.5.0"
     "@tailwindcss/postcss": "npm:4.2.4"
     "@types/node": "npm:~20.19.0"
     "@types/qrcode": "npm:^1.5.6"
@@ -5451,6 +5455,26 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@solana-program/system@npm:^0.16.0":
+  version: 0.16.0
+  resolution: "@solana-program/system@npm:0.16.0"
+  peerDependencies:
+    "@solana/kit": ^8.5.0
+  checksum: 10/66d15a6ca2fc8ba1d15b584f1588574d3ea0cccbc85f553d9430fbc982102d9c829cca174dc9a4192376eee59f3179b8fb10842e13203ea501cabb7bdf9fdcdd
+  languageName: node
+  linkType: hard
+
+"@solana-program/token@npm:^0.18.0":
+  version: 0.18.0
+  resolution: "@solana-program/token@npm:0.18.0"
+  dependencies:
+    "@solana-program/system": "npm:^0.16.0"
+  peerDependencies:
+    "@solana/kit": ^8.5.0
+  checksum: 10/4a46350ea524dc47e87f1f78b68b69ba30f19a6017fc3028ee88c2c13db14d53bce9fb3223c7c56e514b04fa47fa161bc116fb10de19b83c90143b1bad867a5f
+  languageName: node
+  linkType: hard
+
 "@solana-program/token@npm:^0.9.0":
   version: 0.9.0
   resolution: "@solana-program/token@npm:0.9.0"
@@ -7460,6 +7484,13 @@ __metadata:
   peerDependencies:
     "@stripe/stripe-js": ^1.46.0
   checksum: 10/b8eca3ed479be09b3312ef654fc316a6e9f02ec6ea728ac89c3942d1bb6451fbae2b6990b7941f3b6201e8edc8b64e84348d469841d7e040ed392ebc9a1dfe87
+  languageName: node
+  linkType: hard
+
+"@stripe/stripe-js@npm:^10.5.0":
+  version: 10.5.0
+  resolution: "@stripe/stripe-js@npm:10.5.0"
+  checksum: 10/ba7e71a4328c207d452bd0a0a57740fad1e3dd9cb196f8f38b90816b74dfb0ba96be4e3400d5b8112d5d0cf6104802f8a6cb15733d5949e698225a39b91a52b6
   languageName: node
   linkType: hard
 

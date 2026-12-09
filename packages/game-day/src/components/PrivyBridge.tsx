@@ -7,26 +7,9 @@
  */
 import { PrivyProvider, useLoginWithEmail, useLoginWithOAuth, usePrivy } from "@privy-io/react-auth";
 import { useExportWallet, useWallets } from "@privy-io/react-auth/solana";
-import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { isInAppBrowser, privyConfig } from "~/auth/privy-config";
-
-export type PrivyApi = {
-  ready: boolean;
-  googleAllowed: boolean;
-  sendCode(email: string): Promise<void>;
-  loginWithCode(code: string): Promise<void>;
-  loginWithGoogle(): Promise<void>;
-  getAccessToken(): Promise<string | null>;
-  logout(): Promise<void>;
-  /** Opens Privy's export flow for the embedded wallet's private key. */
-  exportKey(): Promise<void>;
-  /** Signs a serialized v0 transaction with the embedded wallet. Null when there is none. */
-  signTransaction: ((tx: Uint8Array, chain: string) => Promise<Uint8Array>) | null;
-  address: string | null;
-};
-
-const Ctx = createContext<PrivyApi | null>(null);
-export const usePrivyApi = () => useContext(Ctx);
+import { type PrivyApi, PrivyCtx } from "./privy-context";
 
 function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed: boolean }) {
   const { ready, getAccessToken, logout } = usePrivy();
@@ -59,7 +42,7 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
     };
   }, [ready, googleAllowed, embedded, sendCode, loginWithCode, initOAuth, getAccessToken, logout, exportWallet]);
 
-  return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
+  return <PrivyCtx.Provider value={api}>{children}</PrivyCtx.Provider>;
 }
 
 export default function PrivyRoot({ appId, children }: { appId: string; children: ReactNode }) {

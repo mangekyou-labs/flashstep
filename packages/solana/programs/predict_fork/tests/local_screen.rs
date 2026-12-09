@@ -1,9 +1,12 @@
 //! Export a disposable, seeded market for the Game-day loopback validator.
 mod common;
-use anchor_lang::solana_program::{program_option::COption, program_pack::Pack};
+use anchor_lang::solana_program::{
+    instruction::AccountMeta, program_option::COption, program_pack::Pack,
+};
 use anchor_spl::token::spl_token::state::Account as TokenAccount;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use common::*;
+use predict_fork::{accounts as a, instruction as i};
 use serde_json::json;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
@@ -58,7 +61,7 @@ fn export_local_screen() {
     f.svm
         .set_account(
             trader_usdc,
-            token_account(f.collateral, trader.pubkey(), 500 * USDC),
+            token_account(f.collateral, trader.pubkey(), 1_525 * USDC),
         )
         .unwrap();
     f.svm
@@ -69,7 +72,7 @@ fn export_local_screen() {
         .unwrap();
     // The Trader starts with enough SOL to exist, and the sponsor pays all fees and rent.
     let trader_address = trader.pubkey();
-    f.svm.airdrop(&trader_address, 1_000_000).unwrap();
+    f.svm.airdrop(&trader_address, 10_000_000).unwrap();
     f.svm.airdrop(&sponsor.pubkey(), 1_000_000_000).unwrap();
     let mut keys = vec![
         f.market,
@@ -83,6 +86,14 @@ fn export_local_screen() {
         trader_usdc,
         sponsor_usdc,
     ];
+    let share_mint = pda(&[b"share_mint"]);
+    keys.extend(seed_vault(
+        &mut f,
+        &trader,
+        trader_usdc,
+        ata(trader_address, share_mint),
+        trading_at,
+    ));
     let trader = if settled {
         let user = User {
             kp: trader,
@@ -127,4 +138,114 @@ fn export_local_screen() {
             .collect::<String>()
     };
     fs::write(out.join("local.env"), format!("export FORK_LOCAL_MARKET_ID={}\nexport FORK_LOCAL_COLLATERAL={}\nexport FORK_LOCAL_TRADER_SEED={}\nexport FORK_LOCAL_SPONSOR_SEED={}\n", f.market_id, f.collateral, hex(trader), hex(sponsor))).unwrap();
+}
+
+fn seed_vault(
+    f: &mut Fx,
+    trader: &Keypair,
+    trader_usdc: Pk,
+    trader_shares: Pk,
+    trading_at: i64,
+) -> Vec<Pk> {
+    let payer = f.creator.insecure_clone();
+    let authority = payer.pubkey();
+    let owner = trader.pubkey();
+    let token_program = anchor_spl::token::ID;
+    let system_program = anchor_lang::system_program::ID;
+    let vault = pda(&[b"vault_state"]);
+    let share_mint = pda(&[b"share_mint"]);
+    let usdc = pda(&[b"vault_usdc"]);
+    let queue_usdc = pda(&[b"queue_usdc"]);
+    let share_escrow = pda(&[b"share_escrow"]);
+    let allow = pda(&[b"allow", owner.as_ref()]);
+    let entry = pda(&[b"qdep", owner.as_ref()]);
+    let epoch_end = trading_at - 30;
+    f.at(epoch_end - 30);
+    let init = ix(
+        i::InitializeVault {
+            authority,
+            opener: authority,
+            product_recipient: authority,
+            tvl_cap: 10_000 * USDC,
+            first_epoch_end_ts: epoch_end,
+        },
+        a::InitializeVault {
+            payer: authority,
+            vault,
+            collateral_mint: f.collateral,
+            share_mint,
+            usdc,
+            queue_usdc,
+            share_escrow,
+            token_program,
+            system_program,
+        },
+    );
+    let allow_trader = ix(
+        i::AllowDepositor { key: owner },
+        a::AllowDepositor {
+            authority,
+            vault,
+            allow,
+            system_program,
+        },
+    );
+    send(&mut f.svm, &payer, &[init, allow_trader]).unwrap();
+    f.svm
+        .set_account(trader_shares, token_account(share_mint, owner, 0))
+        .unwrap();
+
+    let deposit_accounts = || a::RequestDeposit {
+        owner,
+        vault,
+        user_usdc: trader_usdc,
+        queue_usdc,
+        vault_usdc: usdc,
+        entry,
+        allow,
+        system_program,
+        token_program,
+    };
+    let deposit = ix(
+        i::RequestDeposit {
+            amount: 1_000 * USDC,
+        },
+        deposit_accounts(),
+    );
+    send(&mut f.svm, trader, &[deposit]).unwrap();
+    f.at(epoch_end);
+    let mut roll = ix(
+        i::RollEpoch {
+            n_deposits: 1,
+            finish: true,
+        },
+        a::RollEpoch {
+            caller: authority,
+            vault,
+            share_mint,
+            usdc,
+            queue_usdc,
+            share_escrow,
+            token_program,
+        },
+    );
+    roll.accounts.extend([
+        AccountMeta::new(entry, false),
+        AccountMeta::new(owner, false),
+        AccountMeta::new(trader_shares, false),
+    ]);
+    send(&mut f.svm, &payer, &[roll]).unwrap();
+    f.at(trading_at);
+    let queued = ix(i::RequestDeposit { amount: 25 * USDC }, deposit_accounts());
+    send(&mut f.svm, trader, &[queued]).unwrap();
+    vec![
+        vault,
+        share_mint,
+        usdc,
+        queue_usdc,
+        share_escrow,
+        trader_shares,
+        allow,
+        entry,
+    ]
 }

@@ -355,7 +355,7 @@ function buildPositions(snap: Snapshot, ui: UiState, games: GameState[], streams
         { label: "Shares", value: vault.shares.toLocaleString("en-US", { maximumFractionDigits: 6 }) },
         { label: "Last-epoch value", value: usd(vault.lastEpochValue) },
         { label: "Estimated value now", value: usd(vault.estimatedValue) },
-        { label: "Fees today", value: usd(vault.feesToday) },
+        { label: "Fees today", value: vault.feesToday === null ? "Unavailable" : usd(vault.feesToday) },
         { label: "Amount at risk", value: usd(vault.atRisk) },
       ],
       queued: vault.queued.map(a => a.kind === "deposit"

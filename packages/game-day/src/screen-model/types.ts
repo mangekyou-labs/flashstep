@@ -141,7 +141,7 @@ export type LiquidityVaultPosition = {
   shares: number;
   lastEpochValue: number;
   estimatedValue: number;
-  feesToday: number;
+  feesToday: number | null;
   atRisk: number;
   queued: { kind: "deposit" | "withdrawal"; amount: number }[];
 };

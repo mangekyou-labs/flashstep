@@ -4,6 +4,7 @@ import { address, createKeyPairSignerFromPrivateKeyBytes, createSolanaRpc, getAd
 import { setTimeout as wait } from "node:timers/promises";
 import { STREAM_MIN_USD } from "~/screen-model/derive";
 import type { Side, Snapshot } from "~/screen-model";
+import { readLocalVault } from "./fork-local-vault";
 import { decodeStreamMarket } from "./live";
 
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -72,12 +73,13 @@ async function localMarket(env: NodeJS.ProcessEnv) {
 export async function readLocalFork(env: NodeJS.ProcessEnv): Promise<Snapshot> {
   const market = await localMarket(env);
   const { source, now, usdc, yes, no } = market;
+  const liquidityVault = await readLocalVault(market.rpc, market.trader.address, market.collateralMint);
   if (yes.amount > 0n || no.amount > 0n) {
     const side = yes.amount > 0n ? "YES" : "NO";
     source.position = { side, shares: dollars(side === "YES" ? yes.amount : no.amount), cost: 0 };
   }
   return {
-    now, region: "full", streamMarketMode: "fork-local", slate: [], positions: [], follows: [], readings: {}, realized: { real: 0, demo: 0 },
+    now, region: "full", streamMarketMode: "fork-local", liquidityVault, slate: [], positions: [], follows: [], readings: {}, realized: { real: 0, demo: 0 },
     wallet: { signedIn: true, via: "wallet", ackStream: true, ackGame: false, usdc: dollars(usdc), demo: 0, sol: 0, noDevnet: false },
     streams: [{ id: "fork-local", coin: env.FORK_LOCAL_COIN ?? "Local market", streamer: "Local Streamer", platform: "Pump.fun", viewers: 0, markets: [source] }],
   };

@@ -24,6 +24,8 @@ export FORK_LOCAL_GENESIS=$(solana genesis-hash --url "$FORK_LOCAL_RPC")
 yarn workspace @flashstep/game-day dev --hostname 127.0.0.1
 ```
 
-Open `http://127.0.0.1:3100/?scene=fork-local`. To try a claim, run the export with `FORK_LOCAL_BOOTSTRAP_SETTLED=1` in a fresh bootstrap directory and start a fresh validator ledger. That fixture uses two synthetic Readings to settle a market with a winning Trader position. The local view excludes Vault positions and position cost history.
+Open `http://127.0.0.1:3100/?scene=fork-local`. The bootstrap seeds a Vault share balance and a queued deposit in addition to the Stream. The Liquidity card reads Vault accounts on the validator. Its estimate values outstanding market principal at cost. Fees today require indexed fee sweeps. Position cost history is unavailable in this setup.
+
+To try a claim, run the export with `FORK_LOCAL_BOOTSTRAP_SETTLED=1` in a fresh bootstrap directory and start a fresh validator ledger. That fixture uses two synthetic Readings to settle a market with a winning Trader position.
 
 Hosted Kora still needs its USDC payment and sponsorship policy configured and tested with the fork transaction. The real-money launch remains gated on counsel's opinion, audit and approved eligibility.

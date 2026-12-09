@@ -71,7 +71,7 @@ pub fn send(svm: &mut LiteSVM, payer: &Keypair, ixs: &[Instruction]) -> Transact
     svm.send_transaction(tx)
 }
 
-fn ix<D: InstructionData, A: ToAccountMetas>(data: D, accounts: A) -> Instruction {
+pub fn ix<D: InstructionData, A: ToAccountMetas>(data: D, accounts: A) -> Instruction {
     Instruction::new_with_bytes(pid(), &data.data(), accounts.to_account_metas(None))
 }
 

@@ -9,7 +9,20 @@ import {
   decodeMarket,
   DEVNET_MUSDC,
   decideUpOrDown,
+  decideAboveCap,
   depositLiquidityIx,
+  aboveCapEligibility,
+  aboveCapName,
+  type CoinFacts,
+  MAX_ABOVE_CAP_SECS,
+  MIN_MARKET_SECS,
+  LOOKBACK_SECS,
+  marketPda,
+  planPair,
+  quoteUsdc,
+  solUsdMicroFromPyth,
+  thresholdLamports,
+  varPerSec,
   initializeMarketIx,
   type Outcome,
   planUpOrDown,
@@ -63,19 +76,16 @@ export class MarketKeeper {
   async createUpOrDown(a: { marketId: bigint; coin: string; startPinnedAt: number; windowMin: number }) {
     const now = await this.#c.chain.getClockUnix();
     const plan = planUpOrDown({ now, startPinnedAt: a.startPinnedAt, windowMin: a.windowMin });
-    const me = this.#c.resolver.address;
-    const init = await initializeMarketIx({
-      authority: me,
-      marketId: a.marketId,
-      endTs: plan.endTs,
-      name: `${a.coin} Up in ${a.windowMin} min`,
-      initialPriceBps: SEED_PRICE_BPS,
-      collateralMint: this.#mint,
-    });
-    await this.#c.send([await createAtaIdempotentIx(me, me, this.#mint), await createAtaIdempotentIx(me, PROTOCOL_DAO, this.#mint), init]);
-    const market = init.accounts![1].address;
-    this.#c.log({ event: "market-created", market, endTs: plan.endTs, authority: me });
+    const market = await this.#create({ marketId: a.marketId, endTs: plan.endTs, name: `${a.coin} Up in ${a.windowMin} min`, initialPriceBps: SEED_PRICE_BPS });
+    this.#c.log({ event: "market-created", market, endTs: plan.endTs, authority: this.#c.resolver.address });
     return { market, ...plan };
+  }
+
+  async #create(a: { marketId: bigint; endTs: number; name: string; initialPriceBps: number }): Promise<Address> {
+    const me = this.#c.resolver.address;
+    const init = await initializeMarketIx({ authority: me, marketId: a.marketId, endTs: a.endTs, name: a.name, initialPriceBps: a.initialPriceBps, collateralMint: this.#mint });
+    await this.#c.send([await createAtaIdempotentIx(me, me, this.#mint), await createAtaIdempotentIx(me, PROTOCOL_DAO, this.#mint), init]);
+    return init.accounts![1].address;
   }
 
   /**
@@ -99,23 +109,100 @@ export class MarketKeeper {
     return { seeded: true };
   }
 
-  /** Reads both Readings and reports the result. Needs the end Reading finalized, so it cannot run early. */
-  async resolve(a: { market: Address; startPinnedAt: number; endPinnedAt: number }): Promise<Outcome> {
-    const bytes = await this.#c.chain.getAccountData(a.market);
+  async #resolvable(marketAddr: Address) {
+    const bytes = await this.#c.chain.getAccountData(marketAddr);
     if (!bytes) throw new Error("market account not found");
     const m = decodeMarket(bytes);
     if (m.authority !== this.#c.resolver.address) throw new Error("this resolver key is not the market's authority");
     if (m.resolved) throw new Error("market is already resolved");
     if ((await this.#c.chain.getClockUnix()) < m.endTs) throw new Error("the Cutoff has not passed");
-    const read = async (pinnedAt: number) => {
-      const { reading } = await readingAddresses(this.#c.readingsProgram, { market: a.market, pinnedAt });
-      const d = await (this.#c.readingsChain ?? this.#c.chain).getAccountData(reading);
-      if (!d) throw new Error(`no Reading at ${pinnedAt}`);
-      return decodeReading(d);
+  }
+
+  async #readReading(readingKey: Address, pinnedAt: number) {
+    const { reading } = await readingAddresses(this.#c.readingsProgram, { market: readingKey, pinnedAt });
+    const d = await (this.#c.readingsChain ?? this.#c.chain).getAccountData(reading);
+    if (!d) throw new Error(`no Reading at ${pinnedAt}`);
+    return decodeReading(d);
+  }
+
+  /** Reads both Readings and reports the result. Needs the end Reading finalized, so it cannot run early. */
+  async resolve(a: { market: Address; startPinnedAt: number; endPinnedAt: number }): Promise<Outcome> {
+    await this.#resolvable(a.market);
+    const outcome = decideUpOrDown(await this.#readReading(a.market, a.startPinnedAt), await this.#readReading(a.market, a.endPinnedAt));
+    await this.#c.send([await resolveMarketIx({ signer: this.#c.resolver.address, market: a.market, side: winningSideFor(outcome) })]);
+    this.#c.log({ event: "resolved", market: a.market, outcome });
+    return outcome;
+  }
+
+  /**
+   * Opens Above a market cap as a mirrored pair (-20% with +20%, -50% with 2x) from an opening Reading
+   * the Sampler has already finalized under the pair's `readingKey` (the low market's address, which is
+   * known before the market exists). The opening Reading fixes both thresholds, the seeds and the Liquidity
+   * cap. If either side can't be offered, neither is and nothing is sent. The Liquidity cap is advisory
+   * in phase 1: the seed is the $50 floor, which every offered side's cap clears.
+   */
+  async openAbovePair(a: {
+    coin: string;
+    marketIds: { low: bigint; high: bigint };
+    openingPinnedAt: number;
+    /** Opening Reading's pin to the Cutoff: at most 2 hours. */
+    durationSecs: number;
+    /** Either side of the pair: 8000 or 12000 (-20%/+20%), 5000 or 20000 (-50%/2x). */
+    menuBps: number;
+    /** Q: the venue's quote reserve in lamports at the opening Reading. */
+    quoteLamports: bigint;
+    /** The coin's own pool price over the last hour, `[unix s, price]`, for its realised volatility. */
+    priceHistory: [number, number][];
+    coinFacts: Pick<CoinFacts, "isMayhem" | "currentBuyPath">;
+  }): Promise<OpenPairResult> {
+    if (a.durationSecs > MAX_ABOVE_CAP_SECS) throw new Error("Above a market cap ends at most 2 hours out");
+    const now = await this.#c.chain.getClockUnix();
+    const endTs = a.openingPinnedAt + a.durationSecs;
+    if (!(endTs > now + MIN_MARKET_SECS)) throw new Error(`Predict needs a market created more than ${MIN_MARKET_SECS} s before its Cutoff`);
+    const lowAddr = await marketPda(a.marketIds.low);
+    const opening = await this.#readReading(lowAddr, a.openingPinnedAt);
+    if (!opening.finalized) throw new Error("the opening Reading is not finalized yet");
+    const no = (reason: OpenRefusal["reason"], message: string): OpenRefusal => {
+      this.#c.log({ event: "above-cap-not-offered", coin: a.coin, reason, message });
+      return { offered: false, reason, message };
     };
-    const outcome = decideUpOrDown(await read(a.startPinnedAt), await read(a.endPinnedAt));
+    const elig = aboveCapEligibility({ ...a.coinFacts, mintAuthorityRevoked: opening.marketCapLamports !== null });
+    if (!elig.ok) return no("no-template", `No market cap Template: ${elig.why}`);
+    if (opening.thin) return no("thin-opening", "The opening Reading is thin");
+    const solUsd = solUsdMicroFromPyth(opening.pythPrice, opening.pythExponent);
+    if (solUsd <= 0n) return no("thin-opening", "No SOL price posted with the opening Reading");
+    const vps = varPerSec(a.priceHistory);
+    if (vps === null || vps === 0) return no("seed-out-of-range", "No usable volatility in the last hour");
+    const capNowUsd = Number((opening.marketCapLamports! * solUsd) / 1_000_000_000n) / 1_000_000;
+    const plan = planPair({ capNowUsd, varPerSec: vps, timeLeftSecs: endTs - a.openingPinnedAt, quoteUsdc: quoteUsdc(a.quoteLamports, solUsd) }, a.menuBps);
+    if (typeof plan === "string") {
+      if (plan === "NotEnoughLiquidity") return no("not-enough-liquidity", "Not enough liquidity");
+      if (plan === "NoMirror") return no("no-template", "That threshold has no mirror, so it is not offered");
+      return no("seed-out-of-range", "A seed falls outside 10¢ to 90¢, so the pair is not offered");
+    }
+    const sides: { id: bigint; side: typeof plan.low }[] = [
+      { id: a.marketIds.low, side: plan.low },
+      { id: a.marketIds.high, side: plan.high },
+    ];
+    const out: OpenedSide[] = [];
+    for (const { id, side } of sides) {
+      const created = await this.#create({ marketId: id, endTs, name: aboveCapName(a.coin, side.thresholdUsd, endTs), initialPriceBps: side.seedBps });
+      out.push({ market: created, thresholdLamports: thresholdLamports(side.thresholdUsd, solUsd), thresholdUsd: side.thresholdUsd, seedBps: side.seedBps, capUsdc: side.capUsdc });
+    }
+    for (const s of out) await this.seed({ market: s.market, startPinnedAt: a.openingPinnedAt });
+    return { offered: true, readingKey: lowAddr, endTs, endPinnedAt: endTs + LOOKBACK_SECS, low: out[0], high: out[1] };
+  }
+
+  /** Reports one side of an Above a market cap pair from the end Reading under the pair's `readingKey`. */
+  async resolveAboveCap(a: { market: Address; readingKey: Address; thresholdLamports: bigint; endPinnedAt: number }): Promise<Outcome> {
+    await this.#resolvable(a.market);
+    const outcome = decideAboveCap(a.thresholdLamports, await this.#readReading(a.readingKey, a.endPinnedAt));
     await this.#c.send([await resolveMarketIx({ signer: this.#c.resolver.address, market: a.market, side: winningSideFor(outcome) })]);
     this.#c.log({ event: "resolved", market: a.market, outcome });
     return outcome;
   }
 }
+
+export type OpenedSide = { market: Address; thresholdLamports: bigint; thresholdUsd: number; seedBps: number; capUsdc: number };
+export type OpenRefusal = { offered: false; reason: "no-template" | "thin-opening" | "seed-out-of-range" | "not-enough-liquidity"; message: string };
+export type OpenPairResult = OpenRefusal | { offered: true; readingKey: Address; endTs: number; endPinnedAt: number; low: OpenedSide; high: OpenedSide };

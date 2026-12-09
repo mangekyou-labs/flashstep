@@ -15,7 +15,9 @@ const TABS: [TabId, string][] = [
 ];
 
 /** Renders a ScreenView. Everything shown, and every action, comes from the view. */
-export function GameDayScreen({ view, dispatch, toast, accountSlot }: { view: ScreenView; dispatch: (a: Action) => void; toast: string | null; accountSlot?: ReactNode }) {
+export function GameDayScreen({ view, dispatch: dispatchOut, toast, accountSlot }: { view: ScreenView; dispatch: (a: Action) => void; toast: string | null; accountSlot?: ReactNode }) {
+  /** How things settle is a public page, so every mode opens it the same way. */
+  const dispatch = (a: Action) => (a.type === "about" ? window.location.assign("/settle") : dispatchOut(a));
   if (view.kind === "blocked")
     return (
       <div className="flex min-h-[70vh] flex-col items-center justify-center gap-2 p-6 text-center">

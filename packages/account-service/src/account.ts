@@ -1,12 +1,13 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { buildSignInMessage, verifyWalletSignature } from "./siws.ts";
-import type { Account, AlertPrefs, PriceAlert, Store } from "./store.ts";
+import type { Account, AlertPrefs, Attribution, PriceAlert, Referral, Store } from "./store.ts";
 
 const DAY = 86_400_000;
 const SESSION_MS = 30 * DAY;
 const CHALLENGE_MS = 5 * 60_000;
 const MAX_PRICE_ALERTS = 20;
 export const COOKIE = "fs_session";
+export const REFERRAL_COOKIE = "fs_referral";
 
 /** Checks a Privy access token with Privy's server SDK and returns the user and their one embedded Solana wallet. */
 export type PrivyVerifier = (accessToken: string) => Promise<{ userId: string; address: string }>;
@@ -51,7 +52,7 @@ export class AccountService {
     return { nonce, message: buildSignInMessage(fields), fields };
   }
 
-  async signInWithWallet(a: { address: string; message: string; signature: string; country: string }): Promise<SignedIn> {
+  async signInWithWallet(a: { address: string; message: string; signature: string; country: string; referralCookie?: string }): Promise<SignedIn> {
     // A signIn wallet formats the text itself, so match on the header and the nonce line, not the whole text.
     const nonce = /^Nonce: (.+)$/m.exec(a.message)?.[1];
     const ch = nonce ? this.challenges.get(nonce) : undefined;
@@ -62,10 +63,10 @@ export class AccountService {
     const ok = verifyWalletSignature(a.address, new TextEncoder().encode(a.message), Buffer.from(a.signature, "base64"));
     if (!ok) throw new Error("Bad signature");
     const found = Object.values(this.d.store.data.accounts).find(x => x.wallet === a.address);
-    return this.open(found ?? this.create(a.address));
+    return this.open(found ?? this.create(a.address), a.referralCookie);
   }
 
-  async signInWithPrivy(a: { accessToken: string; country: string }): Promise<SignedIn> {
+  async signInWithPrivy(a: { accessToken: string; country: string; referralCookie?: string }): Promise<SignedIn> {
     if (!this.d.privy) throw new Error("Email sign-in is not configured");
     let who: { userId: string; address: string };
     try {
@@ -76,8 +77,8 @@ export class AccountService {
     const accounts = Object.values(this.d.store.data.accounts);
     const found = accounts.find(x => x.privyUserId === who.userId);
     if (found && found.wallet !== who.address) throw new Error("One wallet per Trader");
-    if (found) return this.open(found);
-    return this.open(this.create(who.address, who.userId));
+    if (found) return this.open(found, a.referralCookie);
+    return this.open(this.create(who.address, who.userId), a.referralCookie);
   }
 
   /** Reads the cookie, and if valid pushes the session another 30 days. */
@@ -180,7 +181,33 @@ export class AccountService {
     return { wallet: acc.wallet, via: acc.privyUserId ? "email" : "wallet", ofac: acc.ofac === true, gameAck: this.acksFor(accountId).game };
   }
 
-  private open(account: Account): SignedIn {
+  attributionForWallet(wallet: string): Attribution | null {
+    const attributions = this.d.store.data.attributions;
+    return Object.hasOwn(attributions, wallet) ? attributions[wallet] : null;
+  }
+
+  /** Preserve the original expiry on subsequent visits. Only the account service can mint this cookie. */
+  referralCookie(referral: Referral, previous?: string): string | undefined {
+    if (this.readReferral(previous)) return;
+    const value = Buffer.from(JSON.stringify({ ...referral, touchedAt: this.now() })).toString("base64url");
+    return `${REFERRAL_COOKIE}=${value}.${this.mac(`referral:${value}`)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MS / 1000}${this.secure()}`;
+  }
+
+  private readReferral(cookie: string | undefined): Attribution | null {
+    const match = /^fs_referral=([\w-]{1,512})\.([\w-]{43})$/.exec(cookie ?? "");
+    if (!match) return null;
+    const [, value, mac] = match;
+    if (!timingSafeEqual(Buffer.from(this.mac(`referral:${value}`)), Buffer.from(mac))) return null;
+    const touch: Attribution = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+    const age = this.now() - touch.touchedAt;
+    return age >= 0 && age < SESSION_MS ? touch : null;
+  }
+
+  private open(account: Account, referralCookie?: string): SignedIn {
+    const touch = this.readReferral(referralCookie);
+    if (touch && !this.attributionForWallet(account.wallet)) {
+      this.d.store.data.attributions = { ...this.d.store.data.attributions, [account.wallet]: touch };
+    }
     // Screened silently at every sign-in; a hit never blocks sign-in, it only closes Games.
     account.ofac = this.d.sanctioned?.(account.wallet) === true;
     const sid = randomBytes(24).toString("hex");

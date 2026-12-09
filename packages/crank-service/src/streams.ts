@@ -7,6 +7,7 @@
  * verification and the per-Stream limit, and only then opens a market. The Streamer picks the moment and
  * the menu choice, never a side, a threshold or a price.
  */
+import { randomUUID } from "node:crypto";
 import { type Address, address, getPublicKeyFromAddress, type SignatureBytes, verifySignature } from "@solana/kit";
 
 export type Platform = "youtube" | "twitch" | "kick" | "pumpfun";
@@ -149,7 +150,6 @@ export class StreamDesk {
   readonly #streams = new Map<string, StreamRecord>();
   readonly #slots = new Map<string, Slot[]>();
   readonly #seen = new Set<string>();
-  #n = 0;
 
   constructor(c: StreamDeskConfig) {
     this.#c = c;
@@ -170,7 +170,7 @@ export class StreamDesk {
   async register(a: { platformUrl: string; mint: string; streamer: string; coin?: string }): Promise<StreamRecord> {
     if (!this.#c.allowlist.has(a.streamer)) throw new Error("This wallet is not on the Streamer allowlist");
     const stream: StreamRecord = {
-      id: `stream-${++this.#n}`,
+      id: `stream-${randomUUID()}`,
       platform: platformOf(a.platformUrl),
       platformUrl: a.platformUrl,
       mint: a.mint,

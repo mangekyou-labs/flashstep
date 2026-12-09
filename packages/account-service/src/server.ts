@@ -1,11 +1,11 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { AccountService } from "./account.ts";
+import { AccountService, COOKIE, REFERRAL_COOKIE } from "./account.ts";
 import { createSwapProxy } from "./swap-proxy.ts";
 import { privyVerifier, type PrivyLike } from "./privy.ts";
 import { loadSanctionedSolana } from "./ofac.ts";
-import { createFileStore, createMemoryStore } from "./store.ts";
+import { createFileStore, createMemoryStore, type Referral } from "./store.ts";
 
-export type ServerDeps = { service: AccountService; allowedOrigin?: string; swap?: ReturnType<typeof createSwapProxy> };
+export type ServerDeps = { service: AccountService; allowedOrigin?: string; swap?: ReturnType<typeof createSwapProxy>; findReferral?: (marketId: string) => Promise<Referral | null> };
 
 const readJson = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
   const chunks: Buffer[] = [];
@@ -21,7 +21,7 @@ const readJson = async (req: IncomingMessage): Promise<Record<string, unknown>> 
 const countryOf = (req: IncomingMessage) =>
   String(req.headers["cf-ipcountry"] ?? req.headers["x-vercel-ip-country"] ?? "XX").toUpperCase();
 
-export function createAccountServer({ service, allowedOrigin, swap }: ServerDeps): Server {
+export function createAccountServer({ service, allowedOrigin, swap, findReferral }: ServerDeps): Server {
   return createServer(async (req, res) => {
     const send = (status: number, body: unknown, setCookie?: string) => {
       res.writeHead(status, {
@@ -38,23 +38,34 @@ export function createAccountServer({ service, allowedOrigin, swap }: ServerDeps
       if (await swap(req, res)) return;
     }
     const path = (req.url ?? "").split("?")[0];
-    const cookie = String(req.headers.cookie ?? "")
-      .split(/;\s*/)
-      .find(c => c.startsWith("fs_session="));
+    const cookies = String(req.headers.cookie ?? "").split(/;\s*/);
+    const cookie = cookies.find(c => c.startsWith(`${COOKIE}=`));
+    const referralCookie = cookies.find(c => c.startsWith(`${REFERRAL_COOKIE}=`));
     const fail = (e: unknown) => send(400, { error: e instanceof Error ? e.message : "Bad request" });
     try {
+      const market = /^\/referral\/(0|[1-9]\d{0,19})$/.exec(path);
+      if (req.method === "GET" && market && allowedOrigin && findReferral) {
+        const referral = await findReferral(market[1]);
+        if (!referral) return send(404, { error: "Unknown market" });
+        const touch = service.referralCookie(referral, referralCookie);
+        return void res.writeHead(303, {
+          location: new URL(`/m/${market[1]}`, allowedOrigin).href,
+          "cache-control": "private, no-store",
+          ...(touch ? { "set-cookie": touch } : {}),
+        }).end();
+      }
       if (req.method === "POST" && path === "/auth/challenge") {
         const { address } = await readJson(req);
         return typeof address === "string" ? send(200, service.challenge(address)) : send(400, { error: "address required" });
       }
       if (req.method === "POST" && path === "/auth/wallet") {
         const b = await readJson(req);
-        const r = await service.signInWithWallet({ address: String(b.address), message: String(b.message), signature: String(b.signature), country: countryOf(req) });
+        const r = await service.signInWithWallet({ address: String(b.address), message: String(b.message), signature: String(b.signature), country: countryOf(req), referralCookie });
         return send(200, { wallet: r.account.wallet }, r.setCookie);
       }
       if (req.method === "POST" && path === "/auth/privy") {
         const b = await readJson(req);
-        const r = await service.signInWithPrivy({ accessToken: String(b.accessToken), country: countryOf(req) });
+        const r = await service.signInWithPrivy({ accessToken: String(b.accessToken), country: countryOf(req), referralCookie });
         return send(200, { wallet: r.account.wallet }, r.setCookie);
       }
       if (req.method === "POST" && path === "/auth/logout") return send(200, {}, service.signOut(cookie));
@@ -107,7 +118,14 @@ export async function main() {
     secureCookie: process.env.INSECURE_COOKIE !== "1",
   });
   const port = Number(process.env.PORT ?? 3400);
-  createAccountServer({ service, allowedOrigin: process.env.ACCOUNT_ALLOWED_ORIGIN, swap: createSwapProxy({ apiKey: process.env.JUPITER_API_KEY }) }).listen(port, () => console.log(`Account service on :${port}`));
+  const streamerUrl = process.env.STREAMER_URL;
+  const findReferral = streamerUrl
+    ? async (marketId: string): Promise<Referral | null> => {
+        const response = await fetch(new URL(`/referral/${marketId}`, streamerUrl), { signal: AbortSignal.timeout(3000) });
+        return response.ok ? await response.json() as Referral : null;
+      }
+    : undefined;
+  createAccountServer({ service, allowedOrigin: process.env.ACCOUNT_ALLOWED_ORIGIN, swap: createSwapProxy({ apiKey: process.env.JUPITER_API_KEY }), findReferral }).listen(port, () => console.log(`Account service on :${port}`));
 }
 
 if (process.argv[1]?.endsWith("server.ts")) void main();

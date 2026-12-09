@@ -6,10 +6,12 @@ export type AlertPrefs = { settle: boolean; prices: PriceAlert[] };
 export type Account = { id: string; wallet: string; privyUserId?: string; follows: string[]; createdAt: number; ofac?: boolean; alerts?: AlertPrefs };
 export type Session = { accountId: string; expiresAt: number };
 export type Ack = { wallet: string; kind: "stream" | "game"; at: number; country: string };
-export type Data = { accounts: Record<string, Account>; sessions: Record<string, Session>; acks: Ack[] };
+export type Referral = { streamer: string; marketId: string };
+export type Attribution = Referral & { touchedAt: number };
+export type Data = { accounts: Record<string, Account>; sessions: Record<string, Session>; acks: Ack[]; attributions: Record<string, Attribution> };
 export type Store = { data: Data; save(): void };
 
-const empty = (): Data => ({ accounts: {}, sessions: {}, acks: [] });
+const empty = (): Data => ({ accounts: {}, sessions: {}, acks: [], attributions: {} });
 
 export const createMemoryStore = (): Store => ({ data: empty(), save() {} });
 

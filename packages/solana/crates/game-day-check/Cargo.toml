@@ -1,0 +1,12 @@
+[package]
+name = "game-day-check"
+version = "0.1.0"
+description = "game-day-math's Check as a dependency-free wasm module for the browser"
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+game-day-math = { path = "../game-day-math" }

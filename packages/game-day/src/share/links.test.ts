@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CardSpec } from "./card";
+import { buildCard, type CardSpec } from "./card";
 import { inAppBrowser, ogImagePath, shareTargets, shareUrl } from "./links";
 
 const game: CardSpec = { kind: "game", home: "Arsenal", away: "Chelsea", result: "home", side: "YES", entry: 46, now: 58 };
@@ -34,4 +34,24 @@ describe("in-app browsers", () => {
     expect(inAppBrowser("Mozilla/5.0 (Linux; Android 14) Telegram-Android/10.0")).toBe("telegram");
     expect(inAppBrowser("Mozilla/5.0 (iPhone) Safari/604.1")).toBeNull();
   });
+});
+
+it("shares a recap with a date-scoped opaque link and separate percentage-only returns", () => {
+  const id = "2026-12-08.0123456789abcdef0123456789abcdef0123456789abcdef";
+  const spec = {
+    kind: "recap",
+    recap: {
+      date: "2026-12-08",
+      returns: { game: "25", demo: "-15" },
+      positions: [{ title: "COIN up", collateral: "demo", outcome: "lost", returnPercent: "-100" }],
+    },
+  } as const;
+  const url = shareUrl("https://flashstep.example", "recap", id, spec);
+  expect(url).toBe(`https://flashstep.example/r/${id}`);
+  expect(ogImagePath("recap", id, "")).toBe(`/og/r/${id}`);
+  const preview = buildCard(spec);
+  expect(preview.title).toBe("Game-day recap · 2026-12-08");
+  expect(preview.line).toBe("A Trader’s net return · Games +25% · Demo −15%");
+  expect(preview.rows).toEqual(["COIN up · Demo · Lost · −100%"]);
+  expect(JSON.stringify(preview)).not.toContain("$");
 });

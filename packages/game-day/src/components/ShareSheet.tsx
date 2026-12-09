@@ -11,6 +11,11 @@ export function ShareCardPreview({ preview, label }: { preview: ShareCard; label
     <section aria-label={label} className={`${card} mb-3 space-y-1 break-words p-3 text-sm`}>
       <p className="font-semibold">{preview.title}</p>
       <p>{preview.line}</p>
+      {preview.rows && (
+        <ul className="divide-y">
+          {preview.rows.map((row, index) => <li key={index} className="py-1">{row}</li>)}
+        </ul>
+      )}
       <p className="text-xs">{preview.footer}</p>
     </section>
   );

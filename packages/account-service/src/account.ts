@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { attributedVolume, recapFor, type History } from "./history.ts";
 import { buildSignInMessage, verifyWalletSignature } from "./siws.ts";
 import type { Account, AlertPrefs, Attribution, PriceAlert, Referral, Store } from "./store.ts";
 
@@ -17,6 +18,7 @@ export type AccountServiceDeps = {
   domain: string;
   secret: string;
   now?: () => number;
+  history?: () => Promise<History>;
   nonce?: () => string;
   privy?: PrivyVerifier;
   /** Set false on plain-http localhost. */
@@ -179,6 +181,36 @@ export class AccountService {
     const acc = this.d.store.data.accounts[accountId];
     if (!acc) throw new Error("No account");
     return { wallet: acc.wallet, via: acc.privyUserId ? "email" : "wallet", ofac: acc.ofac === true, gameAck: this.acksFor(accountId).game };
+  }
+
+  private async history(): Promise<History | null> {
+    return this.d.history ? this.d.history().catch(() => null) : null;
+  }
+
+  async recap(wallet: string) {
+    return recapFor(await this.history(), wallet, this.now());
+  }
+
+  async shareRecap(wallet: string, date: unknown) {
+    const result = await this.recap(wallet);
+    if (result.status !== "ready" || result.recap.date !== date) return null;
+    const id = `${result.recap.date}.${randomBytes(24).toString("hex")}`;
+    this.d.store.data.sharedRecaps[id] = result.recap;
+    this.d.store.save();
+    return { id, recap: result.recap };
+  }
+
+  sharedRecap(id: string) {
+    return this.d.store.data.sharedRecaps[id];
+  }
+
+  async streamerAttribution(wallet: string) {
+    const touches = new Map(
+      Object.entries(this.d.store.data.attributions)
+        .filter(([, touch]) => touch.streamer === wallet)
+        .map(([trader, touch]) => [trader, touch.touchedAt]),
+    );
+    return { traders: touches.size, volume: attributedVolume(await this.history(), touches, this.now()) };
   }
 
   attributionForWallet(wallet: string): Attribution | null {

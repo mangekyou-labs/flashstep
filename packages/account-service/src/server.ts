@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { AccountService, COOKIE, REFERRAL_COOKIE } from "./account.ts";
 import { createSwapProxy } from "./swap-proxy.ts";
 import { privyVerifier, type PrivyLike } from "./privy.ts";
+import { historyFile } from "./history.ts";
 import { loadSanctionedSolana } from "./ofac.ts";
 import { createFileStore, createMemoryStore, type Referral } from "./store.ts";
 
@@ -70,11 +71,35 @@ export function createAccountServer({ service, allowedOrigin, swap, findReferral
       }
       if (req.method === "POST" && path === "/auth/logout") return send(200, {}, service.signOut(cookie));
 
+      const shared = /^\/recap\/share\/(\d{4}-\d{2}-\d{2}\.[a-f0-9]{48})$/.exec(path);
+      if (req.method === "GET" && shared) {
+        const recap = service.sharedRecap(shared[1]);
+        return recap ? send(200, recap) : send(404, { error: "Recap unavailable" });
+      }
       const s = service.session(cookie);
       if (!s) return send(401, { error: "Sign in first" });
       const roll = s.setCookie;
       if (req.method === "GET" && path === "/me")
         return send(200, { wallet: s.account.wallet, via: s.account.privyUserId ? "email" : "wallet", follows: s.account.follows, acks: service.acksFor(s.account.id), ofac: s.account.ofac === true }, roll);
+      if (req.method === "GET" && path === "/streamer/attribution") {
+        const query = new URL(req.url ?? "", "http://localhost").searchParams;
+        if (query.get("wallet") !== s.account.wallet) return send(403, { error: "Sign in with the connected Streamer wallet" });
+        return send(200, await service.streamerAttribution(s.account.wallet), roll);
+      }
+      if (req.method === "GET" && path === "/recap") {
+        const query = new URL(req.url ?? "", "http://localhost").searchParams;
+        if (query.get("wallet") !== s.account.wallet) return send(403, { error: "Sign in with the connected Trader wallet" });
+        return send(200, await service.recap(s.account.wallet), roll);
+      }
+      if (req.method === "POST" && path === "/recap/share") {
+        if (req.headers["content-type"]?.split(";")[0] !== "application/json") {
+          return send(415, { error: "Expected application/json" });
+        }
+        const { date, wallet } = await readJson(req);
+        if (wallet !== s.account.wallet) return send(403, { error: "Sign in with the connected Trader wallet" });
+        const share = await service.shareRecap(s.account.wallet, date);
+        return share ? send(201, share, roll) : send(409, { error: "Recap unavailable" }, roll);
+      }
       if (req.method === "GET" && path === "/eligibility") return send(200, service.eligibility(s.account.id), roll);
       if (req.method === "POST" && path === "/follows/merge") {
         const { follows } = await readJson(req);
@@ -109,6 +134,7 @@ export async function main() {
     privy = privyVerifier(new PrivyClient({ appId: process.env.PRIVY_APP_ID, appSecret: process.env.PRIVY_APP_SECRET }) as unknown as PrivyLike);
   }
   const service = new AccountService({
+    history: process.env.ACCOUNT_HISTORY_FILE ? historyFile(process.env.ACCOUNT_HISTORY_FILE) : undefined,
     store: process.env.ACCOUNT_DB ? createFileStore(process.env.ACCOUNT_DB) : createMemoryStore(),
     domain: process.env.SIGN_IN_DOMAIN ?? "localhost:3100",
     secret,

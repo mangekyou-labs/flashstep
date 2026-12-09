@@ -1,4 +1,8 @@
 import { generateKeyPairSync, sign } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { historyFile, type History } from "../src/history.ts";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { AccountService } from "../src/account.ts";
@@ -121,4 +125,119 @@ describe("alerts over HTTP", () => {
     const bad = await fetch(`${base}/alerts`, { method: "PUT", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ settle: true, prices: [{ id: "x", kind: "game", targetId: "g", result: "home", cents: 500, dir: "above" }] }) });
     expect(bad.status).toBe(400);
   });
+});
+
+it("shares the last completed UTC game day using anonymous settled positions and weighted returns", async () => {
+  const now = Date.parse("2026-12-09T06:00:00Z");
+  let clock = now - 1;
+  const before = Date.parse("2026-12-08T06:00:00Z");
+  const positions: History["positions"] = [
+    { id: "settlement-1", wallet: "trader", title: "Arsenal v Chelsea", collateral: "game", outcome: "won", settledAt: before, cost: 100, payout: 150 },
+    { id: "settlement-2", wallet: "trader", title: "Inter v Milan", collateral: "game", outcome: "lost", settledAt: now - 1, cost: 300, payout: 0 },
+    { id: "settlement-3", wallet: "trader", title: "COIN up", collateral: "demo", outcome: "split", settledAt: now - 1, cost: 100, payout: 125 },
+    { id: "settlement-4", wallet: "trader", title: "Next game day", collateral: "game", outcome: "refund", settledAt: now, cost: 100, payout: 100 },
+    { id: "settlement-5", wallet: "other", title: "Other wallet", collateral: "game", outcome: "lost", settledAt: before, cost: 100, payout: 0 },
+  ];
+  const store = createMemoryStore();
+  const service = new AccountService({
+    store, domain: "game.example", secret: "s", now: () => clock,
+    privy: async () => ({ userId: "user", address: "trader" }),
+    history: async () => ({ from: before, through: now, positions: [...positions, positions[0]], fills: [] }),
+  });
+  const server = createAccountServer({ service });
+  await new Promise<void>(r => server.listen(0, r));
+  close = () => server.close();
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  expect((await fetch(`${base}/recap`)).status).toBe(401);
+  const cookie = (await post(`${base}/auth/privy`, { accessToken: "yes" })).headers.get("set-cookie")!.split(";")[0];
+  expect((await fetch(`${base}/recap?wallet=other`, { headers: { cookie } })).status).toBe(403);
+  expect(await (await fetch(`${base}/recap?wallet=trader`, { headers: { cookie } })).json()).toEqual({
+    status: "unavailable", date: "2026-12-07",
+  });
+  clock = now;
+  const own = await fetch(`${base}/recap?wallet=trader`, { headers: { cookie } });
+  expect(await own.json()).toEqual({
+    status: "ready",
+    recap: {
+      date: "2026-12-08",
+      positions: [
+        { title: "Arsenal v Chelsea", collateral: "game", outcome: "won", returnPercent: "50" },
+        { title: "Inter v Milan", collateral: "game", outcome: "lost", returnPercent: "-100" },
+        { title: "COIN up", collateral: "demo", outcome: "split", returnPercent: "25" },
+      ],
+      returns: { game: "-63", demo: "25" },
+    },
+  });
+  const shared = await post(`${base}/recap/share`, { date: "2026-12-08", wallet: "trader" }, cookie);
+  expect(shared.status).toBe(201);
+  const { id } = await shared.json() as { id: string };
+  expect(id).toMatch(/^2026-12-08\.[a-f0-9]{48}$/);
+  expect((await fetch(`${base}/recap/share/2026-12-07.${id.split(".")[1]}`)).status).toBe(404);
+  const publicResponse = await fetch(`${base}/recap/share/${id}`);
+  expect(publicResponse.status).toBe(200);
+  expect(await publicResponse.json()).toEqual((await (await fetch(`${base}/recap?wallet=trader`, { headers: { cookie } })).json() as { recap: unknown }).recap);
+});
+
+it("returns only the signed-in Streamer's first-touch aggregates through the confirmed history cutoff", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "flashstep-history-"));
+  try {
+    const wallets = [2, 3, 4, 5].map(seed => base58.encode(Buffer.alloc(32, seed)));
+    const [streamer, other, first, second] = wallets;
+    const at = Date.parse("2026-12-08T07:00:00Z");
+    const end = at + 2000;
+    const path = join(dir, "index.json");
+    const file = {
+      from: at - 100,
+      through: end,
+      positions: [],
+      fills: [
+        { id: "fill:0", wallet: first, collateral: "game", filledAt: at - 1, turnover: 7000000 },
+        { id: "fill:1", wallet: first, collateral: "game", filledAt: at, turnover: 2500000 },
+        { id: "fill:1", wallet: first, collateral: "game", filledAt: at, turnover: 2500000 },
+        { id: "fill:2", wallet: second, collateral: "demo", filledAt: at + 50, turnover: 1250000 },
+        { id: "fill:3", wallet: other, collateral: "game", filledAt: at, turnover: 8000000 },
+      ],
+    };
+    await writeFile(path, JSON.stringify(file));
+    let now = at;
+    const service = new AccountService({
+      store: createMemoryStore(), domain: "game.example", secret: "s", now: () => now,
+      privy: async address => ({ userId: address, address }),
+      history: historyFile(path),
+    });
+    const server = createAccountServer({
+      service, allowedOrigin: "http://localhost:3100",
+      findReferral: async marketId => ({ streamer: marketId === "3" ? other : streamer, marketId }),
+    });
+    await new Promise<void>(r => server.listen(0, r));
+    close = () => server.close();
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const signIn = async (wallet: string, marketId?: string) => {
+      const referral = marketId ? await fetch(`${base}/referral/${marketId}`, { redirect: "manual" }) : null;
+      return (await post(`${base}/auth/privy`, { accessToken: wallet }, referral?.headers.get("set-cookie")?.split(";")[0]))
+        .headers.get("set-cookie")!.split(";")[0];
+    };
+    await signIn(first, "1");
+    await signIn(first, "3");
+    await signIn(second, "2");
+    const cookie = await signIn(streamer);
+    const otherCookie = await signIn(other);
+    now = end;
+    const read = (wallet: string, signed?: string) =>
+      fetch(`${base}/streamer/attribution?wallet=${wallet}`, { headers: signed ? { cookie: signed } : {} });
+    expect((await read(streamer)).status).toBe(401);
+    expect((await read(streamer, otherCookie)).status).toBe(403);
+    expect(await (await read(streamer, cookie)).json()).toEqual({
+      traders: 2, volume: { game: "2.5", demo: "1.25", through: end },
+    });
+    expect(await (await read(other, otherCookie)).json()).toEqual({
+      traders: 0, volume: { game: "0", demo: "0", through: end },
+    });
+    await writeFile(path, JSON.stringify({ ...file, from: at + 1, fills: [] }));
+    expect(await (await read(streamer, cookie)).json()).toEqual({ traders: 2, volume: null });
+    await writeFile(path, JSON.stringify({ ...file, fills: [...file.fills, { ...file.fills[1], turnover: 2 }] }));
+    expect(await (await read(streamer, cookie)).json()).toEqual({ traders: 2, volume: null });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -3,6 +3,7 @@
  * Pure. A card never carries an address ("a Trader"), never says "bet" or "odds", shows the
  * return as a percentage (dollars only if the sharer switched them on), and never shows Demo USDC as dollars.
  */
+import type { Recap } from "./recap";
 import type { Result, Side } from "~/screen-model";
 
 export type Outcome = "won" | "lost" | "split" | "refund";
@@ -11,9 +12,10 @@ type Position = { side?: Side; entry?: number; now?: number; outcome?: Outcome; 
 
 export type CardSpec =
   | ({ kind: "game"; home: string; away: string; result: Result; prices?: Record<Result, number> } & Position)
-  | ({ kind: "market"; title: string } & Position);
+  | ({ kind: "market"; title: string } & Position)
+  | { kind: "recap"; recap: Recap };
 
-export type ShareCard = { title: string; line: string; footer: string };
+export type ShareCard = { title: string; line: string; footer: string; rows?: string[] };
 
 const RESULTS: Result[] = ["home", "draw", "away"];
 const SIDES: Side[] = ["YES", "NO"];
@@ -39,7 +41,22 @@ function positionLine(subject: string, p: Position, demo: boolean): string | nul
   return s;
 }
 
+const returnLabel = (value: string | null): string =>
+  value === null ? "Return unavailable" : value.startsWith("-") ? `−${value.slice(1)}%` : `+${value}%`;
+
 export function buildCard(spec: CardSpec): ShareCard {
+  if (spec.kind === "recap") {
+    const { date, positions, returns } = spec.recap;
+    const game = returns.game === undefined ? [] : [`Games ${returnLabel(returns.game)}`];
+    const demo = returns.demo === undefined ? [] : [`Demo ${returnLabel(returns.demo)}`];
+    const outcomes = { won: "Won", lost: "Lost", split: "Split", refund: "Refunded" };
+    return {
+      title: `Game-day recap · ${date}`,
+      line: ["A Trader’s net return", ...game, ...demo].join(" · "),
+      footer: [game.length ? "Settled by Polymarket" : "", demo.length ? "Demo USDC" : ""].filter(Boolean).join(" · "),
+      rows: positions.map(p => [p.title, p.collateral === "demo" ? "Demo" : "", outcomes[p.outcome], returnLabel(p.returnPercent)].filter(Boolean).join(" · ")),
+    };
+  }
   if (spec.kind === "market") {
     const line =
       positionLine("", spec, true) ??
@@ -59,6 +76,7 @@ export function buildCard(spec: CardSpec): ShareCard {
 }
 
 export function cardToQuery(spec: CardSpec): string {
+  if (spec.kind === "recap") return "";
   const q = new URLSearchParams({ k: spec.kind });
   if (spec.kind === "game") {
     q.set("h", spec.home);
@@ -90,7 +108,7 @@ const cents = (v: string | null): number | undefined => {
 };
 
 /** Parses a card from a link. Anything malformed gives null, never a half-built card. */
-export function cardFromQuery(q: URLSearchParams): CardSpec | null {
+export function cardFromQuery(q: URLSearchParams): Exclude<CardSpec, { kind: "recap" }> | null {
   const side = q.get("side") as Side | null;
   const outcome = q.get("o") as Outcome | null;
   const entry = cents(q.get("e"));

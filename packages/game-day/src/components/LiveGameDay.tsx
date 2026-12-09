@@ -43,6 +43,7 @@ import { useFollowLink } from "./useFollowLink";
 import { AlertSettings } from "./AlertSettings";
 import { useAlerts } from "./useAlerts";
 import { DepositSheet, FirstTradeSheetView, SignInSheet } from "./AuthSheets";
+import { GameDayRecap } from "./GameDayRecap";
 import { GameDayScreen } from "./GameDayScreen";
 import { type PrivyApi, usePrivyApi } from "./privy-context";
 import { ghostButton } from "./kit";
@@ -348,7 +349,7 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
   if (url && !slate && !marketLinkId) return <p className="p-6">{down ? "Games are unavailable right now." : "Loading the Slate…"}</p>;
   return (
     <>
-      <GameDayScreen view={view} dispatch={dispatch} toast={toast} accountSlot={accountSlot} shared={sharedLink} followToast={followToast} />
+      <GameDayScreen view={view} dispatch={dispatch} toast={toast} accountSlot={accountSlot} positionsSlot={me && client ? <GameDayRecap key={me.wallet} client={client} wallet={me.wallet} /> : undefined} shared={sharedLink} followToast={followToast} />
       {sheet === "sign-in" && !me && (
         <SignInSheet
           onClose={() => setSheet(null)}

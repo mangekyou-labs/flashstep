@@ -7,9 +7,11 @@
  */
 import { getWallets } from "@wallet-standard/app";
 import { useEffect, useMemo, useState } from "react";
+import { createAccountClient } from "~/auth/account-client";
 import { listSolanaWallets, type StdWallet } from "~/auth/wallet-signin";
 import { type ConsoleStream, createConsoleClient, type MessageSigner, type OpenChoice } from "~/streams/console-client";
 import { openNow } from "~/streams/open-now";
+import { StreamerAttributionPanel } from "./StreamerAttributionPanel";
 import { StreamerBroadcast } from "./StreamerBroadcast";
 import { Badge, card, fieldClass, ghostButton, hair, inkButton } from "./kit";
 
@@ -29,8 +31,9 @@ async function latestBlockhash(rpcUrl: string) {
   return { blockhash: v.blockhash, lastValidBlockHeight: BigInt(v.lastValidBlockHeight) };
 }
 
-export function StreamerConsole({ crankUrl, fork }: { crankUrl?: string; fork?: ForkSettings }) {
+export function StreamerConsole({ crankUrl, accountUrl, fork }: { crankUrl?: string; accountUrl?: string; fork?: ForkSettings }) {
   const client = useMemo(() => (crankUrl ? createConsoleClient(crankUrl) : null), [crankUrl]);
+  const accountClient = useMemo(() => accountUrl ? createAccountClient(accountUrl) : null, [accountUrl]);
   const [wallets, setWallets] = useState<StdWallet[]>([]);
   const [signer, setSigner] = useState<(MessageSigner & { signTransaction?: (tx: Uint8Array) => Promise<Uint8Array> }) | null>(null);
   const [streams, setStreams] = useState<ConsoleStream[]>([]);
@@ -107,6 +110,7 @@ export function StreamerConsole({ crankUrl, fork }: { crankUrl?: string; fork?: 
         <>
           <p className="text-sm">Signed in as <span className="font-mono">{signer.address.slice(0, 4)}…{signer.address.slice(-4)}</span></p>
 
+          {accountClient && <StreamerAttributionPanel key={signer.address} client={accountClient} signer={signer} />}
           <section className={`${card} space-y-2 p-3`}>
             <h2 className="font-semibold">Link a Stream</h2>
             <input aria-label="Stream URL" className={fieldClass} placeholder="https://www.twitch.tv/you" value={form.platformUrl} onChange={e => setForm({ ...form, platformUrl: e.target.value })} />

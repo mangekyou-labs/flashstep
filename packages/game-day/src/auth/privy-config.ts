@@ -1,0 +1,20 @@
+/** Privy settings for email wallets. Pure, so the choices are tested without loading the SDK. */
+export const SPEND_CAP_USD = 500;
+export const withinSpendCap = (usd: number) => usd <= SPEND_CAP_USD;
+
+/** Google refuses OAuth inside embedded webviews (X, Instagram, Facebook, Telegram, Android `wv`). Email codes work everywhere. */
+export function isInAppBrowser(ua: string): boolean {
+  return /FBAN|FBAV|Instagram|Line\/|Twitter|TelegramBot|Telegram|; wv\)|\bwv\b/i.test(ua);
+}
+
+export function privyConfig(o: { inAppBrowser: boolean }) {
+  return {
+    loginMethods: o.inAppBrowser ? (["email"] as const) : (["email", "google"] as const),
+    appearance: { walletChainType: "solana-only" as const },
+    embeddedWallets: {
+      // The ticket is the only confirm: Privy's own modal stays hidden for email wallets.
+      showWalletUIs: false,
+      solana: { createOnLogin: "users-without-wallets" as const },
+    },
+  };
+}

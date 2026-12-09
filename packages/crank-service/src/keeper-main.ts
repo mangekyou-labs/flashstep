@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import { address } from "@solana/kit";
 import { rpcChain } from "./chain.ts";
 import { MarketKeeper } from "./keeper.ts";
+import { fileTopUpStore, rpcYesHolders } from "./topup.ts";
 import { rpcSender } from "./keeper-send.ts";
 import { loadSigner } from "./signer.ts";
 
@@ -33,6 +34,7 @@ const keeper = new MarketKeeper({
   readingsChain: rpcChain(need("KEEPER_READINGS_RPC")),
   send: rpcSender(need("KEEPER_PREDICT_RPC"), resolver as never),
   log: e => console.log(JSON.stringify(e)),
+  topUp: { yesHolders: rpcYesHolders(need("KEEPER_PREDICT_RPC")), getSlot: predict.getSlot, store: fileTopUpStore(process.env.TOPUP_DIR ?? "./topups") },
 });
 
 let opened: Awaited<ReturnType<typeof keeper.openAbovePair>> | undefined;

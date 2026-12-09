@@ -42,6 +42,8 @@ export type KeeperConfig = {
   readingsChain?: Pick<KeeperChain, "getAccountData">;
   /** Signs with the resolver key, sends and waits for the transaction to land. */
   send(ixs: Instruction[]): Promise<void>;
+  /** False while the Crank heartbeat is stale ("Crank delayed"): no new market opens then. */
+  canOpenMarkets?: () => Promise<boolean>;
   log(e: Record<string, unknown>): void;
 };
 
@@ -61,6 +63,7 @@ export class MarketKeeper {
    * accounts are made in the same transaction because every swap pays its fee into them.
    */
   async createUpOrDown(a: { marketId: bigint; coin: string; startPinnedAt: number; windowMin: number }) {
+    if (this.#c.canOpenMarkets && !(await this.#c.canOpenMarkets())) throw new Error("Crank delayed: no new markets open while the heartbeat is stale");
     const now = await this.#c.chain.getClockUnix();
     const plan = planUpOrDown({ now, startPinnedAt: a.startPinnedAt, windowMin: a.windowMin });
     const me = this.#c.resolver.address;
@@ -114,7 +117,15 @@ export class MarketKeeper {
       return decodeReading(d);
     };
     const outcome = decideUpOrDown(await read(a.startPinnedAt), await read(a.endPinnedAt));
-    await this.#c.send([await resolveMarketIx({ signer: this.#c.resolver.address, market: a.market, side: winningSideFor(outcome) })]);
+    try {
+      await this.#c.send([await resolveMarketIx({ signer: this.#c.resolver.address, market: a.market, side: winningSideFor(outcome) })]);
+    } catch (e) {
+      // The other host may have sent the same resolve first (both hold the day's resolver key). Predict rejects the second one; that is fine.
+      const again = await this.#c.chain.getAccountData(a.market);
+      if (!again || !decodeMarket(again).resolved) throw e;
+      this.#c.log({ event: "duplicate-resolve", market: a.market });
+      return outcome;
+    }
     this.#c.log({ event: "resolved", market: a.market, outcome });
     return outcome;
   }

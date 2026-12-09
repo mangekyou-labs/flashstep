@@ -103,9 +103,11 @@ pub struct VaultMarket {
     /// Who fronted the rent for the accounts that `settle_position` closes.
     pub opener: Pubkey,
     pub closed: bool,
+    /// Lamports fronted from the rent pool when a Streamer opened the market (0 otherwise).
+    pub rent: u64,
 }
 impl VaultMarket {
-    pub const LEN: usize = 8 + 32 + 32 + 8 + 8 + 32 + 1;
+    pub const LEN: usize = 8 + 32 + 32 + 8 + 8 + 32 + 1 + 8;
 }
 
 #[account]

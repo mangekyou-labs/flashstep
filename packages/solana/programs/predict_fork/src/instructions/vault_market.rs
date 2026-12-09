@@ -87,74 +87,108 @@ pub fn seed_market(
     liquidity_cap: u64,
     streamer: Pubkey,
 ) -> Result<()> {
+    let a = ctx.accounts;
+    seed_core(SeedParts {
+        vault: &mut a.vault,
+        usdc: &a.usdc,
+        coin_book: &mut a.coin_book,
+        vault_market: &mut a.vault_market,
+        market: &mut a.market,
+        market_vault: a.market_vault.to_account_info(),
+        lp_position: &mut a.lp_position,
+        collateral_decimals: a.collateral_mint.decimals,
+        token_program: a.token_program.key(),
+        opener: a.opener.key(),
+        lp_bump: ctx.bumps.lp_position,
+        coin,
+        liquidity_cap,
+        streamer,
+        rent: 0,
+    })
+    .map(|_| ())
+}
+
+/// Everything `seed_core` touches, so `seed_market` and the Streamer-signed `open_market`
+/// share one seeding path.
+pub struct SeedParts<'a, 'info> {
+    pub vault: &'a mut Account<'info, Vault>,
+    pub usdc: &'a Account<'info, TokenAccount>,
+    pub coin_book: &'a mut Account<'info, CoinBook>,
+    pub vault_market: &'a mut Account<'info, VaultMarket>,
+    pub market: &'a mut Account<'info, Market>,
+    pub market_vault: AccountInfo<'info>,
+    pub lp_position: &'a mut Account<'info, LpPosition>,
+    pub collateral_decimals: u8,
+    pub token_program: Pubkey,
+    pub opener: Pubkey,
+    pub lp_bump: u8,
+    pub coin: Pubkey,
+    pub liquidity_cap: u64,
+    pub streamer: Pubkey,
+    /// Rent fronted from the rent pool, recorded for the refund.
+    pub rent: u64,
+}
+
+/// Returns V0.
+pub fn seed_core(p: SeedParts) -> Result<u64> {
     let now = Clock::get()?.unix_timestamp;
-    let vault_key = ctx.accounts.vault.key();
-    require!(now < ctx.accounts.vault.epoch_end_ts, VaultError::GameDayEnded);
-    require!(streamer != Pubkey::default(), VaultError::BadMarketForVault);
+    let vault_key = p.vault.key();
+    require!(now < p.vault.epoch_end_ts, VaultError::GameDayEnded);
+    require!(p.streamer != Pubkey::default(), VaultError::BadMarketForVault);
 
     {
-        let m = &ctx.accounts.market;
+        let m = &p.market;
         // Fees must come home to the vault, split 80/10/10, and nobody has seeded yet.
         require_keys_eq!(m.fee_recipient, vault_key, VaultError::BadMarketForVault);
         require!(m.total_lp_shares == 0 && !m.resolved, VaultError::BadMarketForVault);
     }
 
-    let book = &mut ctx.accounts.coin_book;
+    let book = p.coin_book;
     if book.open_markets == 0 && book.total_v0 == 0 {
-        book.coin = coin;
+        book.coin = p.coin;
     }
-    let min_v0 = 50 * 10u64.pow(ctx.accounts.collateral_mint.decimals as u32);
-    let v0 = seed_v0(liquidity_cap, ctx.accounts.vault.epoch_nav, &book.math(), min_v0)
+    let min_v0 = 50 * 10u64.pow(p.collateral_decimals as u32);
+    let v0 = seed_v0(p.liquidity_cap, p.vault.epoch_nav, &book.math(), min_v0)
         .ok_or(VaultError::NotEnoughLiquidity)?;
-    require!(v0 <= ctx.accounts.usdc.amount, VaultError::NotEnoughLiquidity);
+    require!(v0 <= p.usdc.amount, VaultError::NotEnoughLiquidity);
 
-    book.min_cap = book.math().effective_cap(liquidity_cap);
+    book.min_cap = book.math().effective_cap(p.liquidity_cap);
     book.open_markets += 1;
     book.total_v0 += v0;
 
-    let market_key = ctx.accounts.market.key();
-    {
-        let m = &mut ctx.accounts.market;
-        m.streamer = streamer;
-        m.product = ctx.accounts.vault.product_recipient;
-    }
-    add_liquidity(
-        &mut ctx.accounts.market,
-        &mut ctx.accounts.lp_position,
-        market_key,
-        vault_key,
-        ctx.bumps.lp_position,
-        v0,
-        now,
-    )?;
+    let market_key = p.market.key();
+    p.market.streamer = p.streamer;
+    p.market.product = p.vault.product_recipient;
+    add_liquidity(p.market, p.lp_position, market_key, vault_key, p.lp_bump, v0, now)?;
 
-    let vm = &mut ctx.accounts.vault_market;
+    let vm = p.vault_market;
     vm.market = market_key;
-    vm.coin = coin;
+    vm.coin = p.coin;
     vm.v0 = v0;
     vm.returned = 0;
-    vm.opener = ctx.accounts.opener.key();
+    vm.opener = p.opener;
     vm.closed = false;
+    vm.rent = p.rent;
 
-    let v = &mut ctx.accounts.vault;
+    let v = p.vault;
     v.open_markets += 1;
     v.v0_outstanding += v0;
     let bump = v.bump;
     let seeds = [VAULT_SEED, std::slice::from_ref(&bump)];
     token::transfer(
         CpiContext::new_with_signer(
-            ctx.accounts.token_program.key(),
+            p.token_program,
             Transfer {
-                from: ctx.accounts.usdc.to_account_info(),
-                to: ctx.accounts.market_vault.to_account_info(),
-                authority: ctx.accounts.vault.to_account_info(),
+                from: p.usdc.to_account_info(),
+                to: p.market_vault,
+                authority: v.to_account_info(),
             },
             &[&seeds],
         ),
         v0,
     )?;
-    emit!(MarketSeeded { market: market_key, coin, v0 });
-    Ok(())
+    emit!(MarketSeeded { market: market_key, coin: p.coin, v0 });
+    Ok(v0)
 }
 
 /// The accounts `harvest` and `settle_position` share.

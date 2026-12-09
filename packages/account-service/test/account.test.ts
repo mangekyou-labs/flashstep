@@ -186,3 +186,34 @@ describe("session cookie domain", () => {
     expect((await signInWith(svc, w)).setCookie).toMatch(/; Domain=example\.com/);
   });
 });
+
+describe("alert settings", () => {
+  it("are off for a new Trader and kept per Trader", async () => {
+    const { svc } = setup();
+    const a = await signInWith(svc, wallet());
+    const b = await signInWith(svc, wallet());
+    expect(svc.alerts(a.account.id)).toEqual({ settle: false, prices: [] });
+    const rule = { id: "r1", kind: "game", targetId: "g1", result: "home", cents: 60, dir: "above" } as const;
+    svc.setAlerts(a.account.id, { settle: true, prices: [rule] });
+    expect(svc.alerts(a.account.id)).toEqual({ settle: true, prices: [rule] });
+    expect(svc.alerts(b.account.id)).toEqual({ settle: false, prices: [] });
+  });
+  it("refuse a price outside 1 to 99 cents, an unknown direction and more than 20 rules", async () => {
+    const { svc } = setup();
+    const a = await signInWith(svc, wallet());
+    const ok = { id: "r", kind: "market", targetId: "m1", side: "YES", cents: 50, dir: "below" };
+    expect(() => svc.setAlerts(a.account.id, { settle: false, prices: [{ ...ok, cents: 0 }] })).toThrow(/cents/);
+    expect(() => svc.setAlerts(a.account.id, { settle: false, prices: [{ ...ok, cents: 100 }] })).toThrow(/cents/);
+    expect(() => svc.setAlerts(a.account.id, { settle: false, prices: [{ ...ok, dir: "sideways" }] })).toThrow(/direction/);
+    expect(() => svc.setAlerts(a.account.id, { settle: false, prices: Array.from({ length: 21 }, (_, i) => ({ ...ok, id: `r${i}` })) })).toThrow(/20/);
+    expect(svc.alerts(a.account.id)).toEqual({ settle: false, prices: [] });
+  });
+  it("survive a new sign-in", async () => {
+    const { svc } = setup();
+    const w = wallet();
+    const first = await signInWith(svc, w);
+    svc.setAlerts(first.account.id, { settle: true, prices: [] });
+    const again = await signInWith(svc, w);
+    expect(svc.alerts(again.account.id).settle).toBe(true);
+  });
+});

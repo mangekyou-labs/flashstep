@@ -4,7 +4,14 @@ import { StreamerConsole } from "~/components/StreamerConsole";
 export default function Page() {
   return (
     <Suspense fallback={<p className="p-6">Loading…</p>}>
-      <StreamerConsole crankUrl={process.env.NEXT_PUBLIC_STREAMER_URL} />
+      <StreamerConsole
+        crankUrl={process.env.NEXT_PUBLIC_STREAMER_URL}
+        fork={
+          process.env.NEXT_PUBLIC_FORK_COLLATERAL_MINT && process.env.NEXT_PUBLIC_READINGS_PROGRAM && process.env.NEXT_PUBLIC_DEVNET_RPC
+            ? { collateralMint: process.env.NEXT_PUBLIC_FORK_COLLATERAL_MINT, readingsProgram: process.env.NEXT_PUBLIC_READINGS_PROGRAM, rpcUrl: process.env.NEXT_PUBLIC_DEVNET_RPC }
+            : undefined
+        }
+      />
     </Suspense>
   );
 }

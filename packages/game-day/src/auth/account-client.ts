@@ -1,0 +1,32 @@
+import type { AccountApi } from "./wallet-signin";
+
+export type Me = { wallet: string; follows: string[]; acks: { stream: boolean; game: boolean } };
+
+/** Browser side of the account service. The session lives in an httpOnly cookie, so every call sends credentials. */
+export function createAccountClient(base: string, fetchFn: typeof fetch = fetch) {
+  async function call<T>(method: string, path: string, body?: unknown): Promise<{ status: number; json: T }> {
+    const r = await fetchFn(`${base}${path}`, {
+      method,
+      credentials: "include",
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const json = (await r.json().catch(() => ({}))) as T & { error?: string };
+    if (!r.ok && r.status !== 401) throw new Error(json.error ?? `Account service answered ${r.status}`);
+    if (!r.ok && path !== "/me") throw new Error(json.error ?? "Sign in first");
+    return { status: r.status, json };
+  }
+  return {
+    challenge: (address: string) => call<Awaited<ReturnType<AccountApi["challenge"]>>>("POST", "/auth/challenge", { address }).then(r => r.json),
+    wallet: (b: { address: string; message: string; signature: string }) => call<{ wallet: string }>("POST", "/auth/wallet", b).then(r => r.json),
+    privy: (accessToken: string) => call<{ wallet: string }>("POST", "/auth/privy", { accessToken }).then(r => r.json),
+    me: async (): Promise<Me | null> => {
+      const r = await call<Me>("GET", "/me");
+      return r.status === 401 ? null : r.json;
+    },
+    mergeFollows: (follows: string[]) => call<{ follows: string[] }>("POST", "/follows/merge", { follows }).then(r => r.json.follows),
+    acknowledge: (kind: "stream" | "game") => call<{ recorded: boolean }>("POST", "/acks", { kind }).then(r => r.json),
+    signOut: () => call("POST", "/auth/logout", {}).then(() => undefined),
+  };
+}
+export type AccountClient = ReturnType<typeof createAccountClient>;

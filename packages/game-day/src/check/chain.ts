@@ -37,7 +37,7 @@ export function sampleLogLoader(program: Address, getAccount: ReadAccount) {
       const slot = v.getBigUint64(offset, true);
       const timestamp = Number(v.getBigInt64(offset + 8, true));
       const price = v.getBigUint64(offset + 16, true);
-      if (slot <= lastSlot || !Number.isSafeInteger(timestamp) || price === 0n) throw new Error("the Sample log entries are invalid");
+      if (slot <= lastSlot || !Number.isSafeInteger(timestamp)) throw new Error("the Sample log entries are invalid");
       lastSlot = slot;
       return { timestamp, price };
     });
@@ -69,11 +69,14 @@ async function pinnedReadings(program: Address, source: StreamMarketSource, getA
       throw new Error(`${label} does not match the market's finalized Reading`);
     }
     const v = new DataView(account.data.buffer, account.data.byteOffset, account.data.byteLength);
-    const marketCapLamports = account.data[136] === 1 ? v.getBigUint64(137, true) : null;
+    const capTag = account.data[136];
+    if (capTag > 1) throw new Error(`${label} market cap encoding is invalid`);
+    const marketCapLamports = capTag === 1 ? v.getBigUint64(137, true) : null;
     const supply = v.getBigUint64(126, true);
     const decimals = account.data[134];
-    const computedCap = account.data[135] === 1 && reading.sampleCount > 0
-      ? reading.medianPrice * supply / (1_000_000_000n * 10n ** BigInt(decimals)) : null;
+    const scale = 1_000_000_000n * 10n ** BigInt(decimals);
+    const computedCap = account.data[135] === 1 && reading.sampleCount > 0 && scale < (1n << 128n)
+      ? reading.medianPrice * supply / scale : null;
     if (marketCapLamports !== (computedCap !== null && computedCap > 0xffffffffffffffffn ? null : computedCap)) {
       throw new Error(`${label} market cap does not match its median and supply`);
     }
@@ -93,7 +96,7 @@ export async function checkLiveReport(a: {
     const pins = source.readingPins;
     const report = source.report;
     if (!pins || !report || report.readings.length !== 2 || !source.outcome) throw new Error("the published report is incomplete");
-    if (source.outcome === "split" && (!report.topUp || report.topUp.holders.some(h => h.done !== true))) {
+    if (source.outcome === "split" && (!report.topUp || report.topUp.holders.some(h => h.paid > 0n && h.done !== true))) {
       throw new Error("the Split top-up is still pending");
     }
     const getReadingAccount = rpcReader(a.readingsRpc);

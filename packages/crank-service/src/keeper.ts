@@ -87,7 +87,11 @@ export type TopUpSnapshot = {
   holders: { owner: Address; shares: bigint; paid: bigint; done: boolean; signature?: string }[];
   batchSize?: number;
 };
-export type TopUpStore = { load(market: Address): Promise<TopUpSnapshot | null>; save(s: TopUpSnapshot): Promise<void> };
+export type TopUpStore = {
+  load(market: Address): Promise<TopUpSnapshot | null>;
+  capture?(snapshot: TopUpSnapshot): Promise<TopUpSnapshot>;
+  save(snapshot: TopUpSnapshot): Promise<void>;
+};
 export function memoryTopUpStore(): TopUpStore {
   const m = new Map<string, TopUpSnapshot>();
   return { load: async a => m.get(a) ?? null, save: async s => void m.set(s.market, structuredClone(s)) };
@@ -201,10 +205,14 @@ export class MarketKeeper {
       const skip = new Set<string>([market, ...(t.excludeOwners ?? [])]);
       const total = new Map<string, bigint>();
       for (const h of accounts) if (!skip.has(h.owner) && h.amount > 0n) total.set(h.owner, (total.get(h.owner) ?? 0n) + h.amount);
-      const holders = [...total].sort(([a], [b]) => a.localeCompare(b)).map(([owner, shares]) => ({ owner: owner as Address, shares, paid: topUpUnits(shares), done: false }));
+      const holders = [...total].sort(([a], [b]) => a.localeCompare(b)).map(([owner, shares]) => {
+        const paid = topUpUnits(shares);
+        return { owner: owner as Address, shares, paid, done: paid === 0n };
+      });
       snap = { market, why: snap.why, slot, yesMint, holders, batchSize: t.batchSize ?? 6 };
+      if (t.store.capture) snap = await t.store.capture(snap);
       await t.store.save(snap);
-      this.#c.log({ event: "topup-snapshot", market, slot, holders: holders.length });
+      this.#c.log({ event: "topup-snapshot", market, slot: snap.slot, holders: snap.holders.length });
     }
     const payouts = snap.holders.filter(h => h.paid > 0n);
     if (t.payout && snap.batchSize === undefined && payouts.some(h => !h.done)) {

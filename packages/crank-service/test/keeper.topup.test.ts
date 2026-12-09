@@ -1,9 +1,13 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DEVNET_MUSDC, createAtaIdempotentIx, marketPda, tokenAta } from "@flashstep/predict-client";
 import { type Address, address, generateKeyPairSigner, getAddressEncoder, type Instruction } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 import { MarketKeeper, memoryTopUpStore, type TopUpSnapshot } from "../src/keeper.ts";
 import { readingAddresses } from "../src/programs.ts";
 import { encodeReading, MINT } from "./helpers.ts";
+import { fileTopUpStore } from "../src/topup.ts";
 
 const READINGS = address("6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN");
 const T0 = 1_800_000_000;
@@ -128,4 +132,30 @@ describe("Split top-up by our crank", () => {
     expect(transfers(w.sent)).toHaveLength(2);
     expect(w.holderReads()).toBe(1); // the snapshot was taken once
   });
+});
+
+
+it("keeps one Split holder snapshot across overlapping Cranks and late pending saves", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "split-snapshot-"));
+  try {
+    const store = fileTopUpStore(dir);
+    const market = await marketPda(10n);
+    const pending: TopUpSnapshot = { market, why: "tie", slot: null, yesMint: null, holders: [] };
+    const snapshot = (slot: number, shares: bigint): TopUpSnapshot => ({
+      ...pending, slot, yesMint: YES_MINT, batchSize: 6,
+      holders: [{ owner: MINT, shares, paid: shares / 2n, done: false }],
+    });
+    await store.save(pending);
+    const [one, two] = await Promise.all([
+      store.capture!(snapshot(500, 4n)),
+      fileTopUpStore(dir).capture!(snapshot(501, 8n)),
+    ]);
+    expect(one).toEqual(two);
+    expect(await store.load(market)).toEqual(one);
+    await store.save({ ...one, holders: one.holders.map(holder => ({ ...holder, done: true })) });
+    await store.save(pending);
+    expect((await fileTopUpStore(dir).load(market))?.holders[0]).toEqual({ ...one.holders[0], done: true });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -140,6 +140,9 @@ export function projectLiveStreams(
     const stream = streams.get(matches[0].id);
     if (!stream) continue;
 
+    if (!fork && listing && !source.outcome) {
+      source.waitingForOpen = !start?.finalized || start.thin || start.mint !== listing.record.mint;
+    }
     const report: ReportSource["readings"] = [];
     if (start?.finalized && start.mint === matches[0].mint) report.push({ ...start, label: "Start Reading" });
     if (end?.finalized && end.mint === matches[0].mint) report.push({ ...end, label: "End Reading" });
@@ -187,7 +190,7 @@ export function attachSharedMarket(
     history: feedMarket?.history ?? [chance],
     outcome: market.outcome,
     resolver: market.resolver,
-    waitingForOpen: false,
+    waitingForOpen: feedMarket?.waitingForOpen,
     outcomeMints: market.outcomeMints ?? feedMarket?.outcomeMints,
   };
   const source = market.program === PREDICT_PROGRAM ? phaseOneListing(market, state) : state;

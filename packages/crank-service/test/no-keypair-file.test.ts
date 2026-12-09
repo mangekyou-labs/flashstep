@@ -5,16 +5,20 @@ import { describe, expect, it } from "vitest";
 describe("no keypair file sits on the host", () => {
   it("the service source never reads a file for a key", () => {
     const dir = path.resolve(import.meta.dirname, "../src");
+    const fileReads: Record<string, string[]> = {
+      "host-main.ts": ['need("CRANK_SCHEDULE"', 'need("KEEPER_SCHEDULE"'],
+      "jobs-file.ts": ['path, "utf8"'],
+      "keeper-main.ts": ['need("KEEPER_SCHEDULE"'],
+      "main.ts": ['need("CRANK_SCHEDULE"'],
+      "pair-inputs.ts": ['join(dir, `${mint}-${pinnedAt}.json`'],
+      "streamer-jobs.ts": ['path(k'],
+      "topup.ts": ['path, "utf8"', 'path, "utf8"'],
+    };
     for (const f of readdirSync(dir)) {
       const src = readFileSync(path.join(dir, f), "utf8");
       expect(src, f).not.toMatch(/createMemorySignerFromKeypairFile|signerFromFile|createKeyPairSignerFromBytes|id\.json/);
-      // the only files it reads are the lookback and market schedules
-      const reads = [...src.matchAll(/readFileSync\(([^)]*)\)/g)].map(m => m[1]);
-      if (f === "main.ts") expect(reads).toEqual(['need("CRANK_SCHEDULE"']);
-      else if (f === "host-main.ts") expect(reads).toEqual(['need("CRANK_SCHEDULE"', 'need("KEEPER_SCHEDULE"']);
-      else if (f === "keeper-main.ts") expect(reads).toEqual(['need("KEEPER_SCHEDULE"']);
-      else if (f === "topup.ts") expect(reads).toEqual(["f(m"]); // the published Split snapshots, never a key
-      else expect(reads, f).toEqual([]);
+      const reads = [...src.matchAll(/\breadFile(?:Sync)?\(([^)]*)\)/g)].map(m => m[1]);
+      expect(reads, f).toEqual(fileReads[f] ?? []);
     }
   });
 });

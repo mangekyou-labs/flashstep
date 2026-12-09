@@ -72,7 +72,7 @@ describe("a Split result", () => {
   });
   it("counts the 50 cents in the Games headline", () => {
     const s = snapWith("fulltime", [pos({ id: "a", side: "YES" })], { [H1]: "split" });
-    expect("games" in screen(s).header && screen(s).header.games.value).toBe("$5.00");
+    expect((screen(s).header as { games: { value: string } }).games.value).toBe("$5.00");
   });
 });
 

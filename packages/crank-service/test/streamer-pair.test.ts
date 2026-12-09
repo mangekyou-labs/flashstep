@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { advancePair, memoryPairStore, type PairKeeper } from "../src/streamer-jobs.ts";
-import type { PairJob } from "../src/streamer-jobs.ts";
+import type { PairInputs, PairJob } from "../src/streamer-jobs.ts";
 
 const T0 = 1_800_000_000;
 const job: PairJob = { kind: "pair", streamId: "stream-1", coin: "$X", mint: "M", lowId: "10", highId: "11", openingPinnedAt: T0 + 120, durationSecs: 3600, menuBps: 8000 };
 const END = T0 + 120 + 3600 + 30;
+const usableInputs = { quoteLamports: 1n, priceHistory: [], coinFacts: { isMayhem: false, currentBuyPath: true } };
 const side = (m: string, t: bigint) => ({ market: m, thresholdLamports: t, thresholdUsd: 1, seedBps: 5000, capUsdc: 50 });
 
-function setup(over: Partial<PairKeeper> = {}) {
+function setup(over: Partial<PairKeeper> = {}, inputs: () => Promise<PairInputs | null> = async () => usableInputs) {
   const calls: string[] = [];
   const resolved = new Set<string>();
   const keeper: PairKeeper = {
@@ -31,7 +32,7 @@ function setup(over: Partial<PairKeeper> = {}) {
     advancePair(keeper, role, job, {
       now: () => clock.now,
       store,
-      inputs: async () => ({ quoteLamports: 1n, priceHistory: [], coinFacts: { isMayhem: false, currentBuyPath: true } }),
+      inputs,
       onNotOffered: m => void refused.push(m),
     });
   return { calls, clock, pass, refused, store };
@@ -47,6 +48,21 @@ describe("advancing a mirrored pair", () => {
     await t.pass();
     expect(t.calls).toEqual(["open:10/11:8000"]);
     expect((await t.store.load("10"))?.offered).toBe(true);
+  });
+
+  it("opens when market data arrives at the end of the capture window", async () => {
+    let inputs: PairInputs | null = null;
+    const t = setup({}, async () => inputs);
+    t.clock.now = job.openingPinnedAt;
+    await t.pass();
+    expect(await t.store.load(job.lowId)).toBeNull();
+    expect(t.refused).toEqual([]);
+
+    inputs = usableInputs;
+    t.clock.now = job.openingPinnedAt + 30;
+    await t.pass();
+    expect(t.calls).toEqual(["open:10/11:8000"]);
+    expect((await t.store.load(job.lowId))?.offered).toBe(true);
   });
 
   it("does nothing on a standby host", async () => {
@@ -80,25 +96,25 @@ describe("advancing a mirrored pair", () => {
         return { offered: false, reason: "not-enough-liquidity", message: "Not enough liquidity" } as never;
       },
     });
-    t.clock.now = T0 + 200;
+    t.clock.now = job.openingPinnedAt;
     await t.pass();
     await t.pass();
     expect(n).toBe(1);
     expect(t.refused).toEqual(["Not enough liquidity"]);
   });
 
-  it("treats missing market data as 'not offered' and frees the slot, rather than failing every pass", async () => {
-    const t = setup();
-    t.clock.now = T0 + 200;
-    const pass = () =>
-      advancePair({ openAbovePair: async () => { throw new Error("must not be called"); }, resolveAboveCap: async () => ({}) as never, marketState: async () => "open", resumeTopUp: async () => {} }, "leader", job, {
-        now: () => t.clock.now,
-        store: t.store,
-        inputs: async () => null,
-        onNotOffered: m => void t.refused.push(m),
-      });
-    await pass();
-    await pass();
+  it("records a single refusal when market data is still missing after the capture window", async () => {
+    let inputs: PairInputs | null = null;
+    const t = setup({}, async () => inputs);
+    t.clock.now = job.openingPinnedAt + 30;
+    await t.pass();
+    expect(await t.store.load(job.lowId)).toBeNull();
+
+    t.clock.now = job.openingPinnedAt + 31;
+    await t.pass();
+    inputs = usableInputs;
+    await t.pass();
+    expect(t.calls).toEqual([]);
     expect(t.refused).toEqual(["No market data for this coin, so the pair is not offered"]);
   });
 

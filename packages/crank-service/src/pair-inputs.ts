@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { address, type Address, createSolanaRpc, getAddressDecoder } from "@solana/kit";
 import { TOKEN_PROGRAM } from "@flashstep/predict-client";
 import { canonicalPoolAddress, curveAddress, PUMP_AMM_PROGRAM, PUMP_PROGRAM, SYSTEM_PROGRAM, WSOL_MINT } from "./programs.ts";
-import type { PairInputs, PairJob } from "./streamer-jobs.ts";
+import { PAIR_INPUT_CAPTURE_SECS, type PairInputs, type PairJob } from "./streamer-jobs.ts";
 
 const CURVE = [23, 183, 248, 55, 96, 216, 172, 96];
 const POOL = [241, 154, 109, 4, 17, 177, 109, 188];
@@ -73,12 +73,14 @@ export function hostedPairInputs(directory: string | undefined, rpcUrl: string) 
     if (!directory) return null;
     const previous = captured.get(job.lowId);
     if (previous) return previous;
-    if (Math.floor(Date.now() / 1000) > job.openingPinnedAt + 30) return null;
+    const deadline = job.openingPinnedAt + PAIR_INPUT_CAPTURE_SECS;
+    if (Math.floor(Date.now() / 1000) > deadline) return null;
     const inputs = await readPairInputs({ dir: directory, job, readAccount: async key => {
       const { value } = await rpc.getAccountInfo(key, { encoding: "base64", commitment: "confirmed" })
         .send({ abortSignal: AbortSignal.timeout(5_000) });
       return value && { owner: value.owner, data: new Uint8Array(Buffer.from(value.data[0], "base64")) };
     } });
+    if (Math.floor(Date.now() / 1000) > deadline) return null;
     if (inputs) captured.set(job.lowId, inputs);
     return inputs;
   };

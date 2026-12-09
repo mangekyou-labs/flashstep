@@ -113,6 +113,9 @@ export function filePairStore(dir: string): PairStore {
   };
 }
 
+/** Time after the opening pin to capture the venue reserve and opening hour of history. */
+export const PAIR_INPUT_CAPTURE_SECS = 30;
+
 export type PairInputs = { quoteLamports: bigint; priceHistory: [number, number][]; coinFacts: { isMayhem: boolean; currentBuyPath: boolean } };
 
 export async function advancePair(
@@ -125,14 +128,16 @@ export async function advancePair(
   let saved = await deps.store.load(job.lowId);
   if (!saved) {
     if (deps.now() < job.openingPinnedAt) return;
+    const captureDeadline = job.openingPinnedAt + PAIR_INPUT_CAPTURE_SECS;
     let inputs: PairInputs | null;
     try {
       inputs = await deps.inputs(job);
     } catch (e) {
-      if (deps.now() <= job.openingPinnedAt + 30) throw e;
+      if (deps.now() <= captureDeadline) throw e;
       inputs = null;
     }
     if (!inputs) {
+      if (deps.now() <= captureDeadline) return;
       const message = "No market data for this coin, so the pair is not offered";
       await deps.store.save(job.lowId, { offered: false, message });
       deps.onNotOffered(message);

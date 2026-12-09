@@ -11,6 +11,10 @@ export class FakeJupiter {
   /** Fail only the scores endpoint. */
   scoresDown = false;
   slowMs = 300;
+  /** Event ids Jupiter suggests for a wallet (`/events/suggested/{pubkey}`), in its order. */
+  suggested: string[] = [];
+  /** Fail only the suggestions endpoint. */
+  suggestedDown = false;
   /** Every request path (with query) in arrival order. */
   calls: string[] = [];
   private server!: Server;
@@ -47,6 +51,14 @@ export class FakeJupiter {
         const start = Number(u.searchParams.get("start") ?? 0);
         const end = Number(u.searchParams.get("end") ?? 10);
         return send({ data: list.slice(start, end), pagination: { start, end, hasNext: end < list.length } });
+      }
+      const sg = /^\/events\/suggested\/([^/]+)$/.exec(u.pathname);
+      if (sg) {
+        if (this.suggestedDown) {
+          res.writeHead(503);
+          return void res.end("down");
+        }
+        return send({ data: this.suggested.map(id => this.events.find(e => e.eventId === id) ?? { eventId: id, metadata: { title: "x" }, beginAt: "0", isLive: false }) });
       }
       const m = /^\/events\/([^/]+)$/.exec(u.pathname);
       if (m) {

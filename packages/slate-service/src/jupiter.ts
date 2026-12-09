@@ -84,6 +84,12 @@ export class JupiterClient {
     return this.get<JupEvent>(`/events/${encodeURIComponent(id)}`, { includeMarkets: "true" });
   }
 
+  /** Events Jupiter suggests for a wallet, from its past orders. Ids only, in Jupiter's order. */
+  async suggested(pubkey: string): Promise<string[]> {
+    const r = await this.get<{ data?: { eventId: string }[] }>(`/events/suggested/${encodeURIComponent(pubkey)}`);
+    return (r.data ?? []).map(e => e.eventId);
+  }
+
   async scores(ids: string[]): Promise<JupScore[]> {
     const out: JupScore[] = [];
     for (let i = 0; i < ids.length; i += 100) {

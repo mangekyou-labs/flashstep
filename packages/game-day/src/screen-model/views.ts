@@ -145,6 +145,8 @@ export type TicketView = {
   };
 };
 
+export type WhoSettles = { title: "Who settles this?"; body: string; worstCase: string };
+
 /** The published evidence for a result, and the Check that recomputes it in the browser. */
 export type ReportView = {
   /** Only on a Split. */
@@ -167,6 +169,8 @@ export type DetailView =
       chip: Chip;
       score: { home: string; mid: string; away: string };
       settleLabel: string;
+      /** "Who settles this?": who decides the result, and the worst case in dollars. */
+      whoSettles: WhoSettles;
       regionNote: string | null;
       results: { result: Result; label: string; price: string; selected: boolean }[] | null;
       sides: { side: Side; selected: boolean }[] | null;
@@ -184,6 +188,8 @@ export type DetailView =
       history: number[];
       note: string | null;
       settleLabel: string;
+      /** "Who settles this?": who decides the result, and the worst case in dollars. */
+      whoSettles: WhoSettles;
       /** "Resolver key: 8Fq3…vN2k": who reports the result in phase 1. Null until the market names one. */
       resolver: string | null;
       sides: { side: Side; label: string; selected: boolean }[] | null;

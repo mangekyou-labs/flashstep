@@ -101,6 +101,16 @@ function Report({ r, marketId, dispatch }: { r: NonNullable<Extract<Detail, { ki
   );
 }
 
+function WhoSettles({ w }: { w: { title: string; body: string; worstCase: string } }) {
+  return (
+    <details className="mb-2 text-xs">
+      <summary className="cursor-pointer underline">{w.title}</summary>
+      <p className="mt-1">{w.body}</p>
+      <p className="mt-1 font-medium">{w.worstCase}</p>
+    </details>
+  );
+}
+
 export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) {
   const close = () => dispatch({ type: "close-detail" });
   if (d.kind === "game") {
@@ -114,6 +124,7 @@ export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) 
           <span className="text-base">{d.score.home}</span> <span className={num}>{d.score.mid}</span> <span className="text-base">{d.score.away}</span>
         </p>
         <p className="mb-2 text-xs">{d.settleLabel}</p>
+        <WhoSettles w={d.whoSettles} />
         {d.regionNote && <p className="mb-2 rounded-[6px] border border-[#c0392b] p-2 text-xs">{d.regionNote}</p>}
         {d.results && (
           <div className="mb-2 flex gap-1" role="group" aria-label="Result">
@@ -157,6 +168,7 @@ export function DetailPanel({ d, dispatch }: { d: Detail; dispatch: Dispatch }) 
       {d.history.length > 1 && <div className="mb-2"><Spark data={d.history} w={360} h={70} /></div>}
       {d.note && <p className="mb-2 rounded-[6px] border p-2 text-xs">{d.note}</p>}
       <p className="mb-2 text-[11px] opacity-80">{d.settleLabel}{d.resolver && <> <span className={num}>{d.resolver}</span></>}</p>
+      <WhoSettles w={d.whoSettles} />
       {d.sides && (
         <div className="mb-2 grid grid-cols-2 gap-1">
           {d.sides.map(s => (

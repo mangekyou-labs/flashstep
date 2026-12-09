@@ -267,7 +267,7 @@ describe("detail panel and trade preview", () => {
     const d = screen("live", { detail: { kind: "game", id: "ars-che", mode: "buy" } }).detail!;
     if (d.kind !== "game") throw new Error("expected game");
     expect(d.title).toBe("Arsenal v Chelsea");
-    expect(d.settleLabel).toBe("Settled by Polymarket (via Jupiter, beta).");
+    expect(d.settleLabel).toBe("Polymarket market via Jupiter (beta). Settled by Polymarket.");
     expect(d.results!.map(r => [r.label, r.price, r.selected])).toEqual([
       ["Arsenal", "71¢", true],
       ["Draw", "18¢", false],

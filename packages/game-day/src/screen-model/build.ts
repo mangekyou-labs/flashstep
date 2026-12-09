@@ -140,7 +140,7 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
       continue;
     }
     for (const p of g.held) {
-      const canSell = g.status !== "awaiting" && snap.region !== "blocked";
+      const canSell = g.status !== "awaiting" && !gamesClosed(snap);
       const v = gamePosValue(g, p);
       const prices = g.src.prices;
       rows.push({
@@ -565,6 +565,11 @@ export const PREDICT_DISCLOSURE = {
   ],
 };
 
+/** Why Games are view-only for this Trader, if they are: the region tier, or the wallet on the OFAC list. */
+const gamesClosed = (snap: Snapshot): "region" | "wallet" | null =>
+  snap.region !== "full" ? "region" : snap.wallet.ofac ? "wallet" : null;
+const closedLine = (why: "region" | "wallet") => (why === "wallet" ? "Games aren't available for this wallet" : "Games aren't available in your region");
+
 const GAME_AMOUNTS = [5, 10, 25, 100];
 const STREAM_AMOUNTS = [5, 10, 50, 250];
 
@@ -609,6 +614,7 @@ function buildTicket(i: TicketInput): TicketView {
       },
       { label: "If it loses", value: usd(-amount) },
       { label: "Network fee", value: isGame ? "about 0.00001 SOL, you pay" : "Free in the demo" },
+      ...(isGame ? [{ label: "What was checked", value: "Only your deposit. The fill happens on Polymarket." }] : []),
     );
   }
 
@@ -620,11 +626,8 @@ function buildTicket(i: TicketInput): TicketView {
       ? none(staleMsg)
       : { label: `Sell for about ${usd(sellValue)}`, kind: "sell", disabled: i.heldValue <= 0, note: null };
   } else if (!i.tradable) button = none("Trading is closed");
-  else if (isGame && snap.region !== "full")
-    button = none(
-      "Games aren't available in your region",
-      snap.region === "readonly" ? "You can still see prices, the score and any position you hold." : null,
-    );
+  else if (isGame && gamesClosed(snap))
+    button = none(closedLine(gamesClosed(snap)!), "You can still see prices, the score and any position you hold.");
   else if (!isGame && w.noDevnet && w.signedIn)
     button = none("Your wallet doesn't support the demo network", "Sign in with email to use the embedded wallet.");
   else if (!w.signedIn) button = { label: "Sign in to trade", kind: "sign-in", disabled: false, note: null };
@@ -674,11 +677,18 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
     league: g.src.league,
     chip: gameChip(g),
     score: { home: g.src.home, mid: g.status === "upcoming" ? "vs" : `${g.src.score[0]}–${g.src.score[1]}`, away: g.src.away },
-    settleLabel: "Settled by Polymarket (via Jupiter, beta).",
+    settleLabel: "Polymarket market via Jupiter (beta). Settled by Polymarket.",
+    whoSettles: {
+      title: "Who settles this?",
+      body: "Polymarket decides the result, not us. Jupiter places your order on Polymarket and pays out. If Polymarket's market is disputed or voided, you wait for it.",
+      worstCase: `Worst case: you lose ${usd(g.held.reduce((a, p) => a + (gameSettled(g) ? 0 : p.cost), 0) + (showTicket && d.mode === "buy" ? (Number(ui.amountText ?? "10") || 0) : 0))}, what you paid for positions here${showTicket && d.mode === "buy" ? " plus this ticket" : ""}.`,
+    },
     regionNote:
-      snap.region !== "full"
-        ? "Games are read-only in your region. You can see prices, the score and positions you hold."
-        : null,
+      gamesClosed(snap) === "wallet"
+        ? "Games aren't available for this wallet. You can see prices, the score and positions you hold."
+        : gamesClosed(snap)
+          ? "Games are read-only in your region. You can see prices, the score and positions you hold."
+          : null,
     results:
       showTicket && d.mode === "buy"
         ? (["home", "draw", "away"] as Result[]).map(r => ({
@@ -808,6 +818,11 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     history: settled ? [] : m.src.history,
     note,
     settleLabel: "Demo. Settled by our crank from Readings.",
+    whoSettles: {
+      title: "Who settles this?",
+      body: "Demo. Our crank reports the result from two Readings of the coin's price. Predict can't check it, so every Reading is public.",
+      worstCase: `Worst case: you lose ${usd(m.src.position?.cost ?? 0)} of Demo USDC, what you paid. Demo USDC has no value.`,
+    },
     resolver: m.src.resolver ? `Resolver key: ${shortKey(m.src.resolver)}` : null,
     sides: trading
       ? (["YES", "NO"] as Side[]).map(x => ({
@@ -872,6 +887,7 @@ function buildHeader(snap: Snapshot, games: GameState[], streams: StreamState[])
 function buildBanners(snap: Snapshot, ui: UiState, games: GameState[], streams: StreamState[]): string[] {
   const banners: string[] = [];
   if (snap.region === "readonly") banners.push("Games are read-only in your region. Streams still trade.");
+  else if (snap.region === "full" && snap.wallet.ofac) banners.push("Games aren't available for this wallet. Streams still trade.");
   const watched = games.filter(g => g.status === "live" || g.held.length > 0);
   if (watched.some(g => g.stale)) banners.push("Game prices delayed.");
   if (watched.some(g => g.scoreStale)) banners.push("Scores delayed.");

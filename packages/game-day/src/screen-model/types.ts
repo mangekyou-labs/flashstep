@@ -119,6 +119,8 @@ export type WalletState = {
   ackStream: boolean; // first-trade self-declaration seen
   ackGame: boolean;
   noDevnet: boolean; // the connected wallet can't use devnet
+  /** The wallet is on the OFAC SDN list (screened silently at sign-in): Games go read-only for it. */
+  ofac?: boolean;
 };
 
 export type Snapshot = {

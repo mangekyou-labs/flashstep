@@ -60,10 +60,23 @@ struct S {
 
 impl S {
     fn new() -> S {
+        S::build(None)
+    }
+
+    /// `fixed` = (streamer, kora, mint, collateral): the keys the console fixture was built with.
+    fn build(fixed: Option<(Keypair, Keypair, Pk, Pk)>) -> S {
         let mut f = Fx::bare();
+        if let Some((_, _, _, collateral)) = &fixed {
+            let old = f.svm.get_account(&f.collateral).unwrap();
+            f.svm.set_account(*collateral, old).unwrap();
+            f.collateral = *collateral;
+        }
         f.at(T0 - 100);
-        let (authority, opener, kora, streamer, product) =
-            (Keypair::new(), Keypair::new(), Keypair::new(), Keypair::new(), Keypair::new());
+        let (streamer, kora, mint) = match fixed {
+            Some((s, k, m, _)) => (s, k, m),
+            None => (Keypair::new(), Keypair::new(), Pk::new_unique()),
+        };
+        let (authority, opener, product) = (Keypair::new(), Keypair::new(), Keypair::new());
         for k in [&authority, &opener, &kora] {
             f.svm.airdrop(&k.pubkey(), 10_000_000_000).unwrap();
         }
@@ -75,7 +88,7 @@ impl S {
         };
         let streamer_usdc = tok(&mut f, streamer.pubkey());
         let product_usdc = tok(&mut f, product.pubkey());
-        let mut s = S { f, authority, opener, kora, streamer, streamer_usdc, product, product_usdc, mint: Pk::new_unique() };
+        let mut s = S { f, authority, opener, kora, streamer, streamer_usdc, product, product_usdc, mint };
         let i = ix(
             predict_fork::instruction::InitializeVault {
                 authority: s.authority.pubkey(),
@@ -573,4 +586,90 @@ fn there_is_no_instruction_for_anyone_to_decide_an_outcome_or_open_for_a_streame
     let k = s.kora.insecure_clone();
     let op = s.opener.insecure_clone();
     assert!(send_as(&mut s.f.svm, &k, &[&op], &[o]).is_err());
+}
+
+// ---- the transactions the console builds (packages/predict-client/test/fixtures/fork-open.json) ----
+
+fn fixture() -> serde_json::Value {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../predict-client/test/fixtures/fork-open.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn pk(v: &serde_json::Value) -> Pk {
+    v.as_str().unwrap().parse().unwrap()
+}
+
+fn tx_from(wire: &str) -> VersionedTransaction {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(wire).unwrap();
+    bincode::deserialize(&bytes).unwrap()
+}
+
+/// Rust-side world matching the fixture: its keys, mint, collateral and a verified Streamer.
+fn console_world(fx: &serde_json::Value) -> S {
+    let keys = (
+        Keypair::new_from_array([fx["streamerSeed"].as_u64().unwrap() as u8; 32]),
+        Keypair::new_from_array([fx["koraSeed"].as_u64().unwrap() as u8; 32]),
+        pk(&fx["mint"]),
+        pk(&fx["collateralMint"]),
+    );
+    let mut s = S::build(Some(keys));
+    s.f.svm = std::mem::take(&mut s.f.svm).with_blockhash_check(false);
+    s.verify();
+    s.f.at(START + 5);
+    s
+}
+
+fn run_wire(s: &mut S, wire: &str) -> TransactionResult {
+    s.f.svm.expire_blockhash();
+    s.f.svm.send_transaction(tx_from(wire))
+}
+
+#[test]
+fn the_console_built_up_or_down_transaction_opens_a_market() {
+    let fx = fixture();
+    let mut s = console_world(&fx);
+    let u = &fx["updown"];
+    let (m, mint) = (mkt(u["marketId"].as_u64().unwrap()), s.mint);
+    let r = s.f.put_reading_for(m, mint, START, 1_000, Some(1), false, true);
+    assert_eq!(r, pk(&u["reading"]), "the console derives the same Reading address");
+    run_wire(&mut s, u["wire"].as_str().unwrap()).unwrap();
+    let mk = s.market(u["marketId"].as_u64().unwrap());
+    assert_eq!(mk.streamer, s.streamer.pubkey());
+    assert_eq!(mk.end_pinned_at, START + 330);
+}
+
+#[test]
+fn the_console_built_pair_transaction_with_its_lookup_table_opens_both_sides() {
+    use anchor_lang::solana_program::pubkey::Pubkey;
+    let fx = fixture();
+    let mut s = console_world(&fx);
+    let p = &fx["pair"];
+    // The lookup table account the deployment creates: header, then the addresses.
+    let lut = &p["lookupTable"];
+    let mut data = vec![0u8; 56];
+    data[0..4].copy_from_slice(&1u32.to_le_bytes());
+    data[4..12].copy_from_slice(&u64::MAX.to_le_bytes());
+    for a in lut["addresses"].as_array().unwrap() {
+        data.extend_from_slice(pk(a).as_ref());
+    }
+    s.f.svm
+        .set_account(
+            pk(&lut["address"]),
+            solana_account::Account {
+                lamports: 10_000_000,
+                data,
+                owner: "AddressLookupTab1e1111111111111111111111111".parse::<Pubkey>().unwrap(),
+                executable: false,
+                rent_epoch: 0,
+            },
+        )
+        .unwrap();
+    let (low, high, mint) = (p["low"].as_u64().unwrap(), p["high"].as_u64().unwrap(), s.mint);
+    let r = s.f.put_reading_for(mkt(low), mint, START, 1_000, Some(fx["cap"].as_str().unwrap().parse().unwrap()), false, true);
+    assert_eq!(r, pk(&p["reading"]));
+    run_wire(&mut s, p["wire"].as_str().unwrap()).unwrap();
+    assert_eq!(s.market(low).threshold_lamports, 800_000_000_000);
+    assert_eq!(s.market(high).threshold_lamports, 1_200_000_000_000);
+    assert_eq!(s.vault().open_markets, 2);
 }

@@ -128,3 +128,57 @@ export async function openInstructions(legs: OpenMarketParams[]): Promise<Instru
   const [first] = legs;
   return [await advanceRentIx({ streamer: first.streamer, mint: first.mint, legs: legs.length === 2 ? 2 : 1 }), ...(await Promise.all(legs.map(openMarketIx)))];
 }
+
+/* ---------- the transaction the console builds ---------- */
+
+import {
+  appendTransactionMessageInstructions,
+  compileTransaction,
+  compressTransactionMessageUsingAddressLookupTables,
+  createTransactionMessage,
+  getBase64EncodedWireTransaction,
+  pipe,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
+} from "@solana/kit";
+import { setComputeUnitLimitIx } from "./instructions.ts";
+
+/** A transaction may not exceed this many bytes on the wire. */
+export const MAX_TX_BYTES = 1232;
+
+export type OpenTransaction = { unsignedWire: string; messageBytes: Uint8Array; size: number };
+
+/**
+ * The v0 transaction the Streamer's wallet signs: Kora is the fee payer (its slot stays empty for Kora to fill),
+ * and the Streamer is the only other signer. `legs` is one market, or a pair's Low then High.
+ */
+export async function buildOpenTransaction(a: {
+  legs: OpenMarketParams[];
+  feePayer: Address;
+  blockhash: { blockhash: string; lastValidBlockHeight: bigint };
+  /** A pair needs one: see `forkLookupTableAddresses`. */
+  lookupTable?: { address: Address; addresses: Address[] };
+}): Promise<OpenTransaction> {
+  const ixs = [setComputeUnitLimitIx(OPEN_CU_LIMIT), ...(await openInstructions(a.legs))];
+  const message = pipe(
+    createTransactionMessage({ version: 0 }),
+    m => setTransactionMessageFeePayer(a.feePayer, m),
+    m => setTransactionMessageLifetimeUsingBlockhash(a.blockhash as never, m),
+    m => appendTransactionMessageInstructions(ixs, m),
+  );
+  const tx = compileTransaction(a.lookupTable ? compressTransactionMessageUsingAddressLookupTables(message, { [a.lookupTable.address]: a.lookupTable.addresses } as never) : message);
+  const wire = getBase64EncodedWireTransaction(tx);
+  const size = Buffer.from(wire, "base64").length;
+  if (size > MAX_TX_BYTES) throw new Error(`The opening transaction is ${size} bytes, over ${MAX_TX_BYTES}: it needs an address lookup table.`);
+  return { unsignedWire: wire, messageBytes: Uint8Array.from(tx.messageBytes), size };
+}
+
+/** The Readings program's Reading PDA for a market key and pinned time (the opening Reading's address). */
+export async function readingAddress(readingsProgram: Address, readingMarket: Address, pinnedAt: number): Promise<Address> {
+  return (await getProgramDerivedAddress({ programAddress: readingsProgram, seeds: [text.encode("reading"), key(readingMarket), le(pinnedAt, 8)] }))[0];
+}
+
+/** The accounts every opening shares, for the one lookup table a deployment creates (User step). */
+export async function forkLookupTableAddresses(collateralMint: Address): Promise<Address[]> {
+  return [await forkPdas.vault(), await forkPdas.vaultUsdc(), await forkPdas.rentPool(), collateralMint, INSTRUCTIONS_SYSVAR, SYSTEM_PROGRAM, TOKEN_PROGRAM];
+}

@@ -1,9 +1,10 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { AccountService } from "./account.ts";
+import { createSwapProxy } from "./swap-proxy.ts";
 import { privyVerifier, type PrivyLike } from "./privy.ts";
 import { createFileStore, createMemoryStore } from "./store.ts";
 
-export type ServerDeps = { service: AccountService; allowedOrigin?: string };
+export type ServerDeps = { service: AccountService; allowedOrigin?: string; swap?: ReturnType<typeof createSwapProxy> };
 
 const readJson = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
   const chunks: Buffer[] = [];
@@ -19,7 +20,7 @@ const readJson = async (req: IncomingMessage): Promise<Record<string, unknown>> 
 const countryOf = (req: IncomingMessage) =>
   String(req.headers["cf-ipcountry"] ?? req.headers["x-vercel-ip-country"] ?? "XX").toUpperCase();
 
-export function createAccountServer({ service, allowedOrigin }: ServerDeps): Server {
+export function createAccountServer({ service, allowedOrigin, swap }: ServerDeps): Server {
   return createServer(async (req, res) => {
     const send = (status: number, body: unknown, setCookie?: string) => {
       res.writeHead(status, {
@@ -31,6 +32,10 @@ export function createAccountServer({ service, allowedOrigin }: ServerDeps): Ser
       res.end(JSON.stringify(body));
     };
     if (req.method === "OPTIONS") return send(204, {});
+    if (swap && (req.url ?? "").startsWith("/swap/")) {
+      if (allowedOrigin) res.setHeader("access-control-allow-origin", allowedOrigin);
+      if (await swap(req, res)) return;
+    }
     const path = (req.url ?? "").split("?")[0];
     const cookie = String(req.headers.cookie ?? "")
       .split(/;\s*/)
@@ -91,7 +96,7 @@ export async function main() {
     secureCookie: process.env.INSECURE_COOKIE !== "1",
   });
   const port = Number(process.env.PORT ?? 3400);
-  createAccountServer({ service, allowedOrigin: process.env.ACCOUNT_ALLOWED_ORIGIN }).listen(port, () => console.log(`Account service on :${port}`));
+  createAccountServer({ service, allowedOrigin: process.env.ACCOUNT_ALLOWED_ORIGIN, swap: createSwapProxy({ apiKey: process.env.JUPITER_API_KEY }) }).listen(port, () => console.log(`Account service on :${port}`));
 }
 
 if (process.argv[1]?.endsWith("server.ts")) void main();

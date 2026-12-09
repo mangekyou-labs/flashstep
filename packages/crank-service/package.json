@@ -12,7 +12,8 @@
     "test:surfpool": "vitest run --config vitest.surfpool.config.ts",
     "keeper:start": "node src/keeper-main.ts",
     "host:start": "node src/host-main.ts",
-    "heartbeat:start": "node src/heartbeat-main.ts"
+    "heartbeat:start": "node src/heartbeat-main.ts",
+    "streamer:start": "node src/streamer-main.ts"
   },
   "dependencies": {
     "@flashstep/predict-client": "workspace:*",

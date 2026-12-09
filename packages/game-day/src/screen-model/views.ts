@@ -105,7 +105,14 @@ export type MarketCardView = {
   sampleLine: string | null;
   buttons: { side: Side; label: string }[] | null;
   position: { text: string; pl: Money; action: { label: "Claim" | "Sell"; intent: Action } | null } | null;
+  /** "Streamer holds NO · 120 shares", or null until the Streamer's position has been read. */
+  streamerPosition: string | null;
 };
+
+export type PlayerView =
+  | { kind: "embed"; src: string; title: string }
+  | { kind: "link"; href: string; label: string; thumbnail?: string }
+  | { kind: "placeholder"; label: string };
 
 export type StreamsView = {
   tabs: { id: string; coin: string; held: boolean; selected: boolean }[];
@@ -115,6 +122,9 @@ export type StreamsView = {
     byline: string;
     nextClose: string | null;
     holdNote: string | null;
+    /** "known wallets only" once either wallet holds 5% or more. */
+    holdBadge: string | null;
+    player: PlayerView;
     /** Templates not offered for this coin, with why. */
     unavailable: string[];
     platform: string;

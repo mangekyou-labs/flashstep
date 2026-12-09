@@ -1,4 +1,4 @@
-import type { Action, MarketCardView, StreamsView } from "~/screen-model";
+import type { Action, MarketCardView, PlayerView, StreamsView } from "~/screen-model";
 import { Badge, ChipBadge, Spark, card, ghostButton, hair, moneyColor, num, selectedFill, sideColor } from "./kit";
 
 type Dispatch = (a: Action) => void;
@@ -24,6 +24,7 @@ function MarketCard({ m, dispatch }: { m: MarketCardView; dispatch: Dispatch }) 
       {m.history.length > 1 && <div className="mt-2"><Spark data={m.history} w={300} h={44} /></div>}
       {m.note && <p className="mt-2 text-sm">{m.note}</p>}
       {m.sampleLine && <p className={`${num} mt-1 text-sm`}>{m.sampleLine}</p>}
+      {m.streamerPosition && <p className="mt-1 text-sm">{m.streamerPosition}</p>}
       {m.buttons && (
         <div className="mt-3 grid grid-cols-2 gap-2">
           {m.buttons.map(b => (
@@ -60,6 +61,36 @@ function MarketCard({ m, dispatch }: { m: MarketCardView; dispatch: Dispatch }) 
   );
 }
 
+function Player({ v, viewers }: { v: PlayerView; viewers: string }) {
+  const frame = "relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-[6px] bg-[#1c1c1a] text-white";
+  const live = <span className="absolute left-2 top-2 rounded-[4px] bg-[#e74c3c] px-1.5 py-0.5 text-xs font-semibold">LIVE</span>;
+  if (v.kind === "embed") {
+    return (
+      <div className={frame}>
+        <iframe src={v.src} title={v.title} className="size-full border-0" allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+      </div>
+    );
+  }
+  if (v.kind === "link") {
+    return (
+      <div className={frame}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {v.thumbnail && <img src={v.thumbnail} alt="" className="absolute inset-0 size-full object-cover opacity-60" />}
+        {live}
+        <span className="absolute right-2 top-2 text-xs">{viewers}</span>
+        <a href={v.href} target="_blank" rel="noopener noreferrer" className="relative min-h-11 rounded-[6px] bg-white px-4 py-2.5 text-sm font-semibold text-black">{v.label}</a>
+      </div>
+    );
+  }
+  return (
+    <div className={frame}>
+      {live}
+      <span className="absolute right-2 top-2 text-xs">{viewers}</span>
+      <span className="text-sm opacity-80">{v.label}</span>
+    </div>
+  );
+}
+
 export function StreamsTab({ v, dispatch }: { v: StreamsView; dispatch: Dispatch }) {
   const s = v.stream;
   if (!s) return null;
@@ -80,14 +111,15 @@ export function StreamsTab({ v, dispatch }: { v: StreamsView; dispatch: Dispatch
           </button>
         ))}
       </div>
-      <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-[6px] bg-[#1c1c1a] text-white">
-        <span className="absolute left-2 top-2 rounded-[4px] bg-[#e74c3c] px-1.5 py-0.5 text-xs font-semibold">LIVE</span>
-        <span className="absolute right-2 top-2 text-xs">{s.viewers}</span>
-        <span className="text-sm opacity-80">{s.platform} player (placeholder)</span>
-      </div>
+      <Player v={s.player} viewers={s.viewers} />
       <div className="text-sm">
         <p><b>{s.byline}</b>{s.nextClose && <span> · {s.nextClose}</span>}</p>
-        {s.holdNote && <p className="mt-1">{s.holdNote}</p>}
+        {s.holdNote && (
+          <p className="mt-1">
+            {s.holdNote}
+            {s.holdBadge && <> <Badge tone="demo">{s.holdBadge}</Badge></>}
+          </p>
+        )}
       </div>
       <div className="space-y-3">
         {s.markets.map(m => <MarketCard key={m.id} m={m} dispatch={dispatch} />)}

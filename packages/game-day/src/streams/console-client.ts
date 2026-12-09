@@ -1,0 +1,44 @@
+/** Browser side of the Streamer console. Every write is a message the Streamer's wallet signs; the Crank checks it (packages/crank-service/src/streams.ts). */
+
+export type OpenChoice = "updown-5" | "updown-15" | "pair-20" | "pair-50";
+const HEADER = "Game day Streamer console";
+
+export const buildOpenMessage = (f: { streamId: string; choice: OpenChoice; nonce: string; issuedAt: number }): string =>
+  [HEADER, `Open: ${f.choice}`, `Stream: ${f.streamId}`, `Nonce: ${f.nonce}`, `Issued At: ${f.issuedAt}`].join("\n");
+
+export const buildRegisterMessage = (f: { platformUrl: string; mint: string; coin: string; nonce: string; issuedAt: number }): string =>
+  [HEADER, "Register a Stream", `URL: ${f.platformUrl}`, `Coin: ${f.mint}`, `Ticker: ${f.coin}`, `Nonce: ${f.nonce}`, `Issued At: ${f.issuedAt}`].join("\n");
+
+export type MessageSigner = { address: string; signMessage(message: Uint8Array): Promise<Uint8Array> };
+
+export type ConsoleStream = { id: string; platform: string; platformUrl: string; mint: string; coin?: string; streamer: string; verified: boolean; ended: boolean; code?: string; openMarkets?: { choice: OpenChoice; endPinnedAt: number }[] };
+export type RegisterResult = { registered: true; stream: ConsoleStream & { code: string } } | { registered: false; reason: string; message: string };
+export type VerifyResult = { verified: true; via: "code" | "pumpfun-creator" } | { verified: false; reason: string };
+export type OpenResult = { opened: true; choice: OpenChoice; endPinnedAt: number } | { opened: false; reason: string; message: string };
+
+const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+const randomNonce = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, "0")).join("");
+
+export function createConsoleClient(base: string, o: { fetchFn?: typeof fetch; now?: () => number; nonce?: () => string } = {}) {
+  const doFetch = o.fetchFn ?? fetch;
+  const now = o.now ?? (() => Math.floor(Date.now() / 1000));
+  const nonce = o.nonce ?? randomNonce;
+  async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+    let r: Response;
+    try {
+      r = await doFetch(`${base}${path}`, { method, headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch {
+      throw new Error("The Crank can't be reached right now. Try again in a moment.");
+    }
+    return (await r.json().catch(() => ({}))) as T;
+  }
+  const signed = async (s: MessageSigner, message: string) => ({ wallet: s.address, message, signature: b64(await s.signMessage(new TextEncoder().encode(message))) });
+  return {
+    register: async (s: MessageSigner, a: { platformUrl: string; mint: string; coin: string }) =>
+      call<RegisterResult>("POST", "/streams", await signed(s, buildRegisterMessage({ ...a, nonce: nonce(), issuedAt: now() }))),
+    verify: (streamId: string) => call<VerifyResult>("POST", `/streams/${encodeURIComponent(streamId)}/verify`, {}),
+    open: async (s: MessageSigner, streamId: string, choice: OpenChoice) => call<OpenResult>("POST", "/open", await signed(s, buildOpenMessage({ streamId, choice, nonce: nonce(), issuedAt: now() }))),
+    streams: () => call<{ streams: ConsoleStream[] }>("GET", "/streams").then(r => r.streams ?? []),
+  };
+}
+export type ConsoleClient = ReturnType<typeof createConsoleClient>;

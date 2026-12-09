@@ -7,7 +7,9 @@ class FakeWS {
   sent: string[] = [];
   listeners: Record<string, ((e: any) => void)[]> = {};
   closedByUs = false;
-  constructor(public url: string) {
+  readonly url: string;
+  constructor(url: string) {
+    this.url = url;
     FakeWS.last = this;
   }
   addEventListener(t: string, f: (e: any) => void) {
@@ -42,14 +44,17 @@ describe("wsProgramFeed", () => {
   it("sends programSubscribe at confirmed and decodes notifications", () => {
     const feed = wsProgramFeed("wss://rpc", FakeWS as never);
     const got: any[] = [];
-    feed.subscribe("PROG", { onAccount: u => got.push(u), onDown: () => {} });
+    let ready = 0;
+    feed.subscribe("PROG", { onAccount: u => got.push(u), onDown: () => {}, onReady: () => ready++ });
     const ws = FakeWS.last;
     ws.emit("open");
     const req = JSON.parse(ws.sent[0]);
     expect(req.method).toBe("programSubscribe");
     expect(req.params[0]).toBe("PROG");
     expect(req.params[1]).toMatchObject({ commitment: "confirmed", encoding: "base64" });
+    expect(ready).toBe(0);
     ws.emit("message", { data: JSON.stringify({ jsonrpc: "2.0", result: 5, id: req.id }) });
+    expect(ready).toBe(1);
     ws.emit("message", {
       data: JSON.stringify({ jsonrpc: "2.0", method: "programNotification", params: { subscription: 5, result: { context: { slot: 99 }, value: { pubkey: "ACC", account: { data: ["AQID", "base64"] } } } } }),
     });

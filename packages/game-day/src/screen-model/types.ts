@@ -101,7 +101,7 @@ export type StreamSource = {
   id: string;
   coin: string;
   streamer: string;
-  platform: "Pump.fun" | "Twitch" | "YouTube";
+  platform: "Pump.fun" | "Twitch" | "YouTube" | "Kick";
   viewers: number;
   holdPct?: number; // Streamer holds, disclosed (older fixtures; `holdings` wins)
   /** Read live from the Streamer's linked wallet and the coin's creator wallet. */

@@ -4,6 +4,7 @@
  * `tick()` runs whatever is due at the clock's time; the server calls it every second.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { ChainHub, type ChainHubOptions } from "./chain-hub.ts";
 import type { SlateConfig, TeamRegistry } from "./config.ts";
 import type { JupEvent, JupiterClient } from "./jupiter.ts";
 import { createOrderProxy, type EligibilityLookup } from "./orders.ts";
@@ -24,6 +25,7 @@ export type SlateServiceOptions = {
   /** Clock in ms. Tests pass a fake one. */
   clock?: () => number;
   allowedOrigin?: string;
+  chain?: ChainHubOptions;
   /** The Game order proxy. Absent: no /game routes. */
   orders?: { baseUrl?: string; apiKey?: string; eligibility: EligibilityLookup };
 };
@@ -48,10 +50,12 @@ export class SlateService {
   private lastSent = "";
   private lastSentAt = -Infinity;
   private server?: Server;
+  private readonly chain: ChainHub;
   private orderProxy?: ReturnType<typeof createOrderProxy>;
 
   constructor(o: SlateServiceOptions) {
     this.o = o;
+    this.chain = new ChainHub(o.chain ?? { feed: undefined, programs: { positions: "", markets: "", readings: "" }, ownerOf: () => null });
     if (o.orders)
       this.orderProxy = createOrderProxy({
         ...o.orders,
@@ -260,7 +264,13 @@ export class SlateService {
     this.lastSent = body;
     this.lastSentAt = p.now;
     const msg = `event: slate\ndata: ${JSON.stringify(p)}\n\n`;
-    for (const c of this.clients) c.res.write(msg);
+    for (const c of this.clients) this.writeStream(c.res, msg);
+  }
+
+  private writeStream(res: ServerResponse, msg: string) {
+    // A slow or disconnected client can reconnect rather than accumulating an unbounded queue.
+    if (res.writableLength > 256 * 1024) res.destroy();
+    else if (!res.destroyed) res.write(msg);
   }
 
   private heldFrom(url: URL): string[] {
@@ -298,10 +308,18 @@ export class SlateService {
     }
     if (url.pathname === "/stream") {
       const client: Client = { res, held: new Set(this.heldFrom(url)) };
-      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", ...cors });
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no", connection: "keep-alive", ...cors });
       this.clients.add(client);
       res.write(`event: slate\ndata: ${JSON.stringify(this.snapshot())}\n\n`);
-      req.on("close", () => this.clients.delete(client));
+      const requestedWallet = url.searchParams.get("wallet");
+      const remove = this.chain.addClient({
+        wallet: requestedWallet && PUBKEY.test(requestedWallet) ? requestedWallet : undefined,
+        send: msg => this.writeStream(res, msg),
+      });
+      res.on("close", () => {
+        remove();
+        this.clients.delete(client);
+      });
       return;
     }
     const sg = /^\/suggested\/([^/]+)$/.exec(url.pathname);
@@ -320,10 +338,18 @@ export class SlateService {
 
   listen(port: number): Promise<number> {
     this.server = createServer(this.handle);
-    return new Promise(resolve => this.server!.listen(port, () => resolve((this.server!.address() as { port: number }).port)));
+    return new Promise((resolve, reject) => {
+      this.server!.once("error", reject);
+      this.server!.listen(port, () => {
+        this.server!.off("error", reject);
+        this.chain.start();
+        resolve((this.server!.address() as { port: number }).port);
+      });
+    });
   }
 
   close(): Promise<void> {
+    this.chain.stop();
     for (const c of this.clients) c.res.end();
     this.clients.clear();
     this.server?.closeAllConnections();

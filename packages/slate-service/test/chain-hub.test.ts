@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChainHub, type AccountUpdate, type ChainFeed } from "../src/chain-hub.ts";
+import { ChainHub, type AccountUpdate, type ChainFeed, type FeedHandlers } from "../src/chain-hub.ts";
 
 const bytesFor = (owner: Uint8Array, offset = 8) => {
   const d = new Uint8Array(200);
@@ -11,10 +11,11 @@ const wallet = (n: number) => new Uint8Array(32).fill(n);
 const nameOf = (b: Uint8Array) => `w${b[0]}`;
 
 class FakeFeed implements ChainFeed {
-  handlers = new Map<string, { onAccount: (u: AccountUpdate) => void; onDown: (e?: unknown) => void }>();
+  handlers = new Map<string, FeedHandlers>();
   closed: string[] = [];
-  subscribe(program: string, h: { onAccount: (u: AccountUpdate) => void; onDown: (e?: unknown) => void }) {
+  subscribe(program: string, h: FeedHandlers) {
     this.handlers.set(program, h);
+    h.onReady?.();
     return () => this.closed.push(program);
   }
 }

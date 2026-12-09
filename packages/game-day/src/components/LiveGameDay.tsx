@@ -2,8 +2,7 @@
 
 /**
  * The Game-day screen with the Games tab on the live Slate service, plus sign-in and the first-trade path.
- * Sign-in is asked only at the first trade, faucet or claim (`routeIntent`). Streams still read fixtures, so
- * `buy` and `sell` have nothing to send yet; they stop at a toast until the order tickets land.
+ * Sign-in is asked only at the first trade, faucet or claim (`routeIntent`).
  */
 import { claimFaucet } from "@flashstep/predict-client";
 import dynamic from "next/dynamic";
@@ -20,7 +19,6 @@ import {
   reduceUi,
   saveFollows,
   sceneSnapshot,
-  type MarketOutcome,
   type Region,
   type Snapshot,
   type TabId,
@@ -28,10 +26,14 @@ import {
   toggleFollow,
 } from "~/screen-model";
 import { fetchGamePositions, GameOrderError, runGameClaim, runGameOrder } from "~/games/orders";
+import { withLivePositions } from "~/games/live-positions";
 import { jsonRpc, readMarketResults } from "~/games/market-result";
 import { planGameClaims, planGameTrade } from "~/games/plan";
 import { type JupPosition, positionsFromJupiter } from "~/games/positions";
+import { chainTargets } from "~/slate/chain-rpc";
 import { connectSlate, fetchSuggested, fetchTeams, type SlatePayload } from "~/slate/client";
+import { type ConsoleStream, createConsoleClient } from "~/streams/console-client";
+import { projectLiveStreams } from "~/streams/live";
 import { type OpenTarget, openFromSearch } from "~/alerts/alerts";
 import { AlertSettings } from "./AlertSettings";
 import { useAlerts } from "./useAlerts";
@@ -39,6 +41,7 @@ import { DepositSheet, FirstTradeSheetView, SignInSheet } from "./AuthSheets";
 import { GameDayScreen } from "./GameDayScreen";
 import { type PrivyApi, usePrivyApi } from "./privy-context";
 import { ghostButton } from "./kit";
+import { useLiveChain } from "./useLiveChain";
 import { useAccount } from "./useAccount";
 
 const PrivyRoot = dynamic(() => import("./PrivyBridge"), { ssr: false });
@@ -49,6 +52,17 @@ const env = {
   devnetRpc: process.env.NEXT_PUBLIC_DEVNET_RPC,
   demoMint: process.env.NEXT_PUBLIC_DEMO_MINT,
 };
+const chainEnv = {
+  mainnetRpc: env.mainnetRpc,
+  mainnetWs: process.env.NEXT_PUBLIC_MAINNET_WS,
+  predictProgram: process.env.NEXT_PUBLIC_PREDICT_PROGRAM,
+  predictRpc: env.devnetRpc,
+  predictWs: process.env.NEXT_PUBLIC_PREDICT_WS ?? process.env.NEXT_PUBLIC_DEVNET_WS,
+  readingsProgram: process.env.NEXT_PUBLIC_READINGS_PROGRAM,
+  readingsRpc: process.env.NEXT_PUBLIC_READINGS_RPC ?? env.devnetRpc,
+  readingsWs: process.env.NEXT_PUBLIC_READINGS_WS ?? process.env.NEXT_PUBLIC_DEVNET_WS,
+};
+const STREAMER_URL = process.env.NEXT_PUBLIC_STREAMER_URL;
 const PREDICT_URL = process.env.NEXT_PUBLIC_PREDICT_URL;
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 
@@ -68,6 +82,8 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
   const account = useAccount(env, privy);
   const { me, client } = account;
 
+  const [streamCatalog, setStreamCatalog] = useState<ConsoleStream[]>([]);
+  const [parentHost, setParentHost] = useState("");
   const [slate, setSlate] = useState<{ payload: SlatePayload; offsetMs: number } | null>(null);
   const [down, setDown] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
@@ -77,7 +93,7 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
   const [toast, setToast] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [solUsd, setSolUsd] = useState<number | null>(null);
-  const [rawPositions, setRawPositions] = useState<JupPosition[]>([]);
+  const [rawPositions, setRawPositions] = useState<{ wallet: string; positions: JupPosition[] }>();
   const [ui, setUi] = useState(() => initialUi({ tab: tab === "positions" ? "games" : tab }));
 
   const say = useCallback((text: string) => {
@@ -94,8 +110,26 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
     const id = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+  useEffect(() => {
+    setParentHost(window.location.hostname);
+    if (!STREAMER_URL) return;
+    const catalog = createConsoleClient(STREAMER_URL);
+    let active = true;
+    const refresh = () => void catalog.streams().then(streams => {
+      if (active) setStreamCatalog(streams);
+    }).catch(() => {});
+    refresh();
+    const timer = setInterval(refresh, 30_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
   // Jupiter suggests Games per wallet; the Slate service keeps them to the Slate.
   const wallet = me?.wallet;
+  const targets = useMemo(() => chainTargets({ ...chainEnv, wallet }), [wallet]);
+  const chain = useLiveChain(wallet, targets);
+  const { marketResults, setMarketResults, resultRevision, receive, onReady, startFallback } = chain;
   useEffect(() => {
     if (!wallet) return setSuggested([]);
     void fetchSuggested(url, wallet).then(setSuggested);
@@ -105,31 +139,33 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
   }, [sheet, wallet]);
 
   const refreshPositions = useCallback(async () => {
-    if (!wallet) return setRawPositions([]);
+    if (!wallet) return;
     const r = await fetchGamePositions(url, wallet);
-    if (r) setRawPositions(r as JupPosition[]); // on a failed read keep what we had
+    if (r) setRawPositions({ wallet, positions: r as JupPosition[] }); // on a failed read keep what we had
   }, [url, wallet]);
   useEffect(() => void refreshPositions(), [refreshPositions]);
-  const mapped = useMemo(() => positionsFromJupiter(rawPositions, (slate?.payload.games ?? []) as never), [rawPositions, slate]);
+  const mapped = useMemo(() => positionsFromJupiter(
+    withLivePositions(rawPositions?.wallet === wallet ? rawPositions?.positions ?? [] : [], chain.positions, chain.positionSnapshotSlot),
+    (slate?.payload.games ?? []) as never,
+  ), [rawPositions, wallet, chain.positions, chain.positionSnapshotSlot, slate]);
   // Games the Trader holds stay on the live poll, so a held Game never ages out of the Slate. Every held event id goes,
   // so a Game from an earlier day, or one we don't list yet, is carried until claimed (the service drops non-football).
   const heldKey = [...new Set([...mapped.gameIds, ...mapped.eventIds])].join(",");
 
   // Claimable flips on Jupiter's onchain MarketResult, read from our own RPC: not on `/positions`.
-  const [marketResults, setMarketResults] = useState<Record<string, MarketOutcome>>({});
   const waitingKey = mapped.positions.filter(p => !p.claimed && p.marketIdHash && !marketResults[p.marketIdHash]).map(p => p.marketIdHash).join(",");
   useEffect(() => {
     if (!env.mainnetRpc || !waitingKey) return;
     const rpc = jsonRpc(env.mainnetRpc);
     const hashes = waitingKey.split(",");
-    const poll = () =>
-      void readMarketResults(hashes, rpc)
-        .then(found => Object.keys(found).length > 0 && setMarketResults(prev => ({ ...prev, ...found })))
-        .catch(() => {}); // keep what we had; the next poll tries again
-    poll();
-    const id = setInterval(poll, 5000);
-    return () => clearInterval(id);
-  }, [waitingKey]);
+    let active = true;
+    void readMarketResults(hashes, rpc)
+      .then(found => {
+        if (active && Object.keys(found).length > 0) setMarketResults(prev => ({ ...found, ...prev }));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [waitingKey, resultRevision, setMarketResults]);
 
   useEffect(
     () =>
@@ -141,15 +177,21 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
           setSlate({ payload, offsetMs: payload.now * 1000 - Date.now() });
         },
         onDown: () => setDown(true),
+        wallet,
+        onChain: receive,
+        onChainReady: onReady,
+        startChainFallback: targets.length ? startFallback : undefined,
         held: heldKey ? heldKey.split(",") : undefined,
       }),
-    [url, heldKey],
+    [url, heldKey, wallet, receive, onReady, startFallback, targets],
   );
   const follows = me ? me.follows : localFollows;
 
+  const now = Math.floor((clock + (slate?.offsetMs ?? 0)) / 1000);
+  const { streams, readings } = useMemo(() => projectLiveStreams(streamCatalog, chain.markets, chain.readings, now, parentHost),
+    [streamCatalog, chain.markets, chain.readings, now, parentHost]);
   const snapshot: Snapshot = useMemo(() => {
     const base = sceneSnapshot("new");
-    const now = Math.floor((clock + (slate?.offsetMs ?? 0)) / 1000);
     const b = account.balances;
     return {
       ...base,
@@ -161,8 +203,8 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
       region,
       positions: mapped.positions,
       marketResults,
-      streams: [],
-      readings: {},
+      streams,
+      readings,
       wallet: {
         signedIn: !!me,
         via: me ? (account.via ?? me.via) : null,
@@ -175,7 +217,7 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
         ofac: me?.ofac ?? false,
       },
     };
-  }, [clock, slate, follows, teams, suggested, me, account.balances, account.via, account.noDevnet, region, mapped.positions, marketResults]);
+  }, [now, slate, follows, teams, suggested, me, account.balances, account.via, account.noDevnet, region, mapped.positions, marketResults, streams, readings]);
   const view = useMemo(() => buildScreen(snapshot, ui), [snapshot, ui]);
 
   const openTarget = useCallback((t: OpenTarget) => setUi(u => reduceUi(u, t.kind === "game" ? { type: "open-game", id: t.id } : { type: "open-market", id: t.id })), []);

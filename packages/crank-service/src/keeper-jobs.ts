@@ -1,0 +1,27 @@
+/** One pass over a scheduled market: whichever step is due. Safe to repeat, and safe on two hosts at once (each step is idempotent or fails harmlessly). */
+import { marketPda } from "@flashstep/predict-client";
+import type { Role } from "./heartbeat.ts";
+import type { MarketKeeper } from "./keeper.ts";
+
+export type MarketJob = { marketId: bigint; coin: string; startPinnedAt: number; windowMin: number };
+
+/** Seconds after the Cutoff plus the end lookback: the end Reading's pin. */
+export const endPinnedAt = (j: MarketJob) => j.startPinnedAt + j.windowMin * 60 + 30;
+
+export async function advanceMarket(keeper: MarketKeeper, role: Role, j: MarketJob): Promise<void> {
+  if (role !== "leader") return;
+  const market = await marketPda(j.marketId);
+  const state = await keeper.marketState(market);
+  if (state === "missing") {
+    await keeper.createUpOrDown(j);
+    return;
+  }
+  if (state === "resolved") return;
+  await keeper.seed({ market, startPinnedAt: j.startPinnedAt });
+  try {
+    await keeper.resolve({ market, startPinnedAt: j.startPinnedAt, endPinnedAt: endPinnedAt(j) });
+  } catch (e) {
+    // too early, or the Sampler is still finalizing: the next pass tries again
+    if (!/Cutoff|not finalized|no Reading/.test(String(e))) throw e;
+  }
+}

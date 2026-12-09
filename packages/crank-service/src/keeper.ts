@@ -102,6 +102,13 @@ export class MarketKeeper {
     return { seeded: true };
   }
 
+  /** Where a scheduled market stands, for a keeper pass that may run on either host. */
+  async marketState(market: Address): Promise<"missing" | "open" | "resolved"> {
+    const d = await this.#c.chain.getAccountData(market);
+    if (!d) return "missing";
+    return decodeMarket(d).resolved ? "resolved" : "open";
+  }
+
   /** Reads both Readings and reports the result. Needs the end Reading finalized, so it cannot run early. */
   async resolve(a: { market: Address; startPinnedAt: number; endPinnedAt: number }): Promise<Outcome> {
     const bytes = await this.#c.chain.getAccountData(a.market);

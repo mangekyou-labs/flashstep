@@ -34,7 +34,7 @@ export class AlertMonitor {
   #fire(key: string, text: string) {
     if (this.#fired.has(key)) return;
     this.#fired.add(key);
-    this.#pending.push(this.#c.notify(text).catch(() => this.#fired.delete(key))); // retry on the next check if Telegram failed
+    this.#pending.push(this.#c.notify(text).catch(() => void this.#fired.delete(key))); // retry on the next check if Telegram failed
   }
 
   /** Wait for alerts in flight (tests, shutdown). */

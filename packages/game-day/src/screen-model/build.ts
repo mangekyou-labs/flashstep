@@ -755,6 +755,13 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
       const on = followedKey(snap.follows, g.src, side) !== null;
       return { name: followKeyFor(g.src, side), label: on ? `Following ${name}` : `Follow ${name}`, followed: on };
     }),
+    more: settled
+      ? games
+          .filter(x => x.id !== g.id && x.status === "live")
+          .sort((a, b) => b.src.volume - a.src.volume)
+          .slice(0, 3)
+          .map(x => ({ id: x.id, title: `${x.src.home} v ${x.src.away}`, score: `${x.src.score[0]}–${x.src.score[1]}` }))
+      : [],
   };
 }
 

@@ -189,6 +189,8 @@ export type DetailView =
       ticket: TicketView | null;
       settled: { text: string; claim: string | null; note: string | null } | null;
       follows: { name: string; label: string; followed: boolean }[];
+      /** Live Games to look at next, only on a settled Game (a shared link to a finished market). */
+      more: { id: string; title: string; score: string }[];
     }
   | {
       kind: "market";

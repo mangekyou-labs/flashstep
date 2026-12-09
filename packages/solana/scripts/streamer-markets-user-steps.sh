@@ -17,7 +17,12 @@ cat <<MSG
      fee payer: the Kora key; the Streamer wallet needs no SOL
    The transaction is [SetComputeUnitLimit 1_400_000, advance_rent, open_market (x2 for a pair)],
    versioned (v0) with an address lookup table for a pair.
-4. Smoke test on devnet with a verified test Streamer: yarn workspace @flashstep/predict-client
+4. Console and desk (fork mode): run `streamer:start` with STREAMER_MODE=fork, KORA_URL, KORA_FEE_PAYER (Kora's
+   signer address), FORK_COLLATERAL_MINT, FORK_LOOKUP_TABLE; create that table once (create + extend with
+   forkLookupTableAddresses(FORK_COLLATERAL_MINT) from @flashstep/predict-client). Set NEXT_PUBLIC_FORK_COLLATERAL_MINT,
+   NEXT_PUBLIC_READINGS_PROGRAM and NEXT_PUBLIC_DEVNET_RPC on the app. Confirm Kora's `signAndSendTransaction` request shape
+   against your Kora version (the client follows its published JSON-RPC docs; untested against a live node).
+5. Smoke test on devnet with a verified test Streamer: yarn workspace @flashstep/predict-client
    exposes openInstructions(); sign with the Streamer, send through Kora, then check the
    Market account and that the rent pool dropped by the advance.
 MSG

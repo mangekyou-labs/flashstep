@@ -1,8 +1,8 @@
 import { getAddressDecoder } from "@solana/kit";
-import { decodeMarket, isMarketAccount, LOOKBACK_SECS, marketChance } from "@flashstep/predict-client";
+import { decodeMarket, isMarketAccount, LOOKBACK_SECS, marketChance, PREDICT_PROGRAM } from "@flashstep/predict-client";
 import type { ReadingProgress, ReportSource, StreamMarketSource, StreamSource } from "~/screen-model";
 import type { ChainUpdate } from "~/slate/client";
-import type { BroadcastState, BroadcastStream } from "./broadcast";
+import type { BroadcastMarket, BroadcastState, BroadcastStream } from "./broadcast";
 import type { ConsoleStream } from "./console-client";
 import { playerFor } from "./player";
 
@@ -21,7 +21,7 @@ function decode(update: ChainUpdate, discriminator: number[], minimumLength: num
   return undefined;
 }
 
-function readingData(update: ChainUpdate) {
+export function readingData(update: ChainUpdate) {
   const bytes = decode(update, READING, 126);
   if (!bytes) return undefined;
   const view = new DataView(bytes.buffer);
@@ -42,7 +42,7 @@ export function decodeStreamMarket(update: ChainUpdate, now: number) {
   const bytes = decode(update, [], 379);
   if (!bytes || !isMarketAccount(bytes)) return undefined;
   const market = decodeMarket(bytes);
-  if (market.lZero <= 0n) return undefined;
+  if (market.lZero <= 0n && !market.resolved) return undefined;
   const fork = bytes.length >= 600;
   const view = new DataView(bytes.buffer);
   const opensAt = fork ? Number(view.getBigInt64(397, true)) : market.startTs;
@@ -69,6 +69,26 @@ export function decodeStreamMarket(update: ChainUpdate, now: number) {
     readingMarket: fork ? keyAt(bytes, 416) : update.pubkey,
     streamer: fork ? keyAt(bytes, 536) : EMPTY_ADDRESS,
   };
+}
+
+function phaseOneListing(entry: BroadcastMarket, source: StreamMarketSource): StreamMarketSource {
+  const readingPins = entry.mint && entry.readingMarket && entry.endPinnedAt
+    ? { mint: entry.mint, market: entry.readingMarket, start: entry.opensAt, end: entry.endPinnedAt,
+        thresholdLamports: entry.thresholdLamports, marketId: entry.id }
+    : undefined;
+  return {
+    ...source,
+    opensAt: entry.opensAt,
+    closesAt: entry.closesAt,
+    windowMin: entry.windowMin ?? source.windowMin,
+    outcome: entry.split && source.outcome === "no" ? "split" : source.outcome,
+    readingPins,
+  };
+}
+
+export function reportTopUp(top: BroadcastMarket["topUp"]): ReportSource["topUp"] {
+  if (!top) return undefined;
+  return { slot: top.slot, holders: top.holders.map(h => ({ ...h, shares: BigInt(h.shares), paid: BigInt(h.paid) })) };
 }
 
 export function projectLiveStreams(
@@ -99,14 +119,20 @@ export function projectLiveStreams(
       markets: [],
     });
   }
+  const listings = new Map(registrations.flatMap(record => (record.markets ?? []).map(entry => [entry.account, { record, entry }] as const)));
+  const shown = new Set<string>();
   for (const update of Object.values(marketAccounts)) {
     const decoded = decodeStreamMarket(update, now);
     if (!decoded) continue;
-    const { fork, market, source, startPinnedAt, endPinnedAt, readingMarket, streamer } = decoded;
-    const start = byMarketAndPin.get(`${readingMarket}:${startPinnedAt}`);
-    const end = byMarketAndPin.get(`${readingMarket}:${endPinnedAt}`);
+    const { fork, market, streamer } = decoded;
+    const listing = listings.get(update.pubkey);
+    if (listing && (listing.entry.id !== String(market.marketId) || listing.entry.closesAt !== market.endTs)) continue;
+    const source = !fork && listing ? phaseOneListing(listing.entry, decoded.source) : decoded.source;
+    const readingMarket = source.readingPins?.market ?? decoded.readingMarket;
+    const start = byMarketAndPin.get(`${readingMarket}:${source.readingPins?.start ?? decoded.startPinnedAt}`);
+    const end = byMarketAndPin.get(`${readingMarket}:${source.readingPins?.end ?? decoded.endPinnedAt}`);
     const mint = (start ?? end)?.mint;
-    const matches = registrations.filter(record =>
+    const matches = listing ? [listing.record] : registrations.filter(record =>
       (mint ? record.mint === mint : !fork && !!record.coin && market.name.startsWith(`${record.coin} `))
       && (streamer === EMPTY_ADDRESS || streamer === record.streamer),
     );
@@ -115,14 +141,24 @@ export function projectLiveStreams(
     if (!stream) continue;
 
     const report: ReportSource["readings"] = [];
-    if (start?.finalized) report.push({ ...start, label: "Start Reading" });
-    if (end?.finalized) report.push({ ...end, label: "End Reading" });
+    if (start?.finalized && start.mint === matches[0].mint) report.push({ ...start, label: "Start Reading" });
+    if (end?.finalized && end.mint === matches[0].mint) report.push({ ...end, label: "End Reading" });
     if (report.length === 2) {
-      source.report = { readings: report };
+      source.report = { readings: report, topUp: reportTopUp(listing?.entry.topUp) };
       if (source.outcome === "split") source.splitWhy = report.some(reading => reading.thin) ? "thin" : "tie";
     }
     stream.markets.push(source);
+    shown.add(source.id);
     if (end?.finalized) readings[source.id] = { samples: end.sampleCount, needed: 20, slices: { filled: Math.max(0, 6 - end.emptySlices), total: 6 } };
+  }
+  for (const { record, entry } of listings.values()) {
+    if (entry.program !== PREDICT_PROGRAM || shown.has(entry.account) || now >= entry.closesAt) continue;
+    const stream = streams.get(record.id);
+    stream?.markets.push(phaseOneListing(entry, {
+      id: entry.account, title: entry.windowMin ? `Will ${entry.coin} be up in ${entry.windowMin} min?` : "Above a market cap",
+      template: entry.windowMin ? "updown" : "mcap", windowMin: entry.windowMin ?? 5, opensAt: entry.opensAt,
+      closesAt: entry.closesAt, lookbackSecs: LOOKBACK_SECS, chance: 50, history: [], waitingForOpen: true,
+    }));
   }
   return { streams: [...streams.values()], readings };
 }
@@ -138,7 +174,7 @@ export function attachSharedMarket(
     ?? streams.find(stream => stream.id === broadcast.id);
   const feedMarket = feedStream?.markets.find(item => item.id === market.account);
   const chance = market.yes ?? feedMarket?.chance ?? 50;
-  const source: StreamMarketSource = {
+  const state: StreamMarketSource = {
     ...feedMarket,
     id: market.account,
     title: market.title,
@@ -151,7 +187,11 @@ export function attachSharedMarket(
     history: feedMarket?.history ?? [chance],
     outcome: market.outcome,
     resolver: market.resolver,
+    waitingForOpen: false,
+    outcomeMints: market.outcomeMints ?? feedMarket?.outcomeMints,
   };
+  const source = market.program === PREDICT_PROGRAM ? phaseOneListing(market, state) : state;
+  if (source.report && market.topUp) source.report = { ...source.report, topUp: reportTopUp(market.topUp) };
   if (feedStream) {
     return streams.map(stream => stream === feedStream
       ? { ...stream, markets: [...stream.markets.filter(item => item !== feedMarket), source] }

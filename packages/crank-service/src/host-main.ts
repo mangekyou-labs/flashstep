@@ -52,6 +52,7 @@ const startLookback = (l: { market: string; mint: string; pinnedAt: number }) =>
   const sampler = new Sampler({
     programId, signer: signer as never, chain, endpoints, pyth: sponsoredFeedSource(chain),
     slots: s => slotTicks(chain, s),
+    retainSampleLogs: process.env.READINGS_RETAIN_SAMPLE_LOGS === "1",
     feeCapLamports: Number(process.env.CRANK_FEE_CAP_LAMPORTS ?? 2_000_000),
     log: e => alerts.onSamplerEvent(l.market, e),
   });

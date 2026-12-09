@@ -88,6 +88,7 @@ export type StreamMarketSource = {
   /** Why a Split: a Tie, or a thin Reading at either end. */
   splitWhy?: "tie" | "thin";
   report?: ReportSource;
+  readingPins?: { market: string; mint: string; start: number; end: number; thresholdLamports?: string; marketId: string };
   position?: StreamPosition;
   positions?: StreamPosition[];
   outcomeMints?: Record<Side, string>;
@@ -101,7 +102,7 @@ export type StreamMarketSource = {
 /** What the Crank published about a result: the two Readings and, on a Split, who was topped up. Amounts are base units (6 decimals). */
 export type ReportSource = {
   readings: { label: "Start Reading" | "End Reading"; address: string; pinnedAt: number; sampleCount: number; emptySlices: number; medianPrice: bigint; thin: boolean }[];
-  topUp?: { slot: number; holders: { owner: string; shares: bigint; paid: bigint }[] };
+  topUp?: { slot: number; holders: { owner: string; shares: bigint; paid: bigint; done?: boolean }[] };
 };
 
 export type StreamSource = {

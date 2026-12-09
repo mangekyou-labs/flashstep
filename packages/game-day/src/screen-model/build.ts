@@ -850,8 +850,8 @@ function buildReport(m: MarketState, ui: UiState, isFork: boolean): ReportView |
     topUp:
       split && top
         ? {
-            summary: `Top-up snapshot at slot ${top.slot.toLocaleString("en-US")}: ${top.holders.length} YES holders, ${usd(top.holders.reduce((t, h) => t + baseUnits(h.paid), 0))} Demo USDC sent.`,
-            holders: top.holders.map(h => `${shortKey(h.owner)}: ${shareText(baseUnits(h.shares))}, ${usd(baseUnits(h.paid))}`),
+            summary: `Top-up snapshot at slot ${top.slot.toLocaleString("en-US")}: ${top.holders.length} YES holders, ${usd(top.holders.reduce((t, h) => t + (h.done === false ? 0 : baseUnits(h.paid)), 0))} Demo USDC sent.`,
+            holders: top.holders.map(h => `${shortKey(h.owner)}: ${shareText(baseUnits(h.shares))}, ${usd(baseUnits(h.paid))}${h.done === false ? " pending" : ""}`),
           }
         : null,
     unresolvedNote: isFork ? "Anyone can call a Split 24 hours after the closing Reading if the market is still unsettled." : UNRESOLVED_NOTE,

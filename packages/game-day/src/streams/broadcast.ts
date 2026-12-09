@@ -9,6 +9,11 @@ export type BroadcastMarket = {
   opensAt: number;
   closesAt: number;
   split?: true;
+  mint?: string;
+  readingMarket?: string;
+  endPinnedAt?: number;
+  thresholdLamports?: string;
+  topUp?: { slot: number; holders: { owner: string; shares: string; paid: string; done: boolean }[] };
 };
 export type BroadcastStream = {
   id: string;
@@ -20,6 +25,7 @@ export type BroadcastStream = {
 export type BroadcastState = BroadcastMarket & {
   title: string;
   resolver: string;
+  outcomeMints?: { YES: string; NO: string };
   yes: number | null;
   outcome?: "yes" | "no" | "split";
 };
@@ -51,7 +57,7 @@ export function watchBroadcastMarket({
     const yes = marketChance(data, account, now());
     const title = market.windowMin ? `Will ${market.coin} be up in ${market.windowMin} min?` : account.name;
     lastSlot = slot;
-    onMarket({ ...market, title, resolver: account.authority, yes, outcome });
+    onMarket({ ...market, title, resolver: account.authority, yes, outcome, outcomeMints: { YES: account.yesMint, NO: account.noMint } });
   });
 }
 

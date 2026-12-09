@@ -1,3 +1,5 @@
+import { filePairStore } from "./streamer-jobs.ts";
+import { fileTopUpStore } from "./topup.ts";
 /**
  * The Streamer console's Crank endpoint (phase 1). Run on ONE box that is not a Crank host's only copy; accepted
  * jobs go to the shared jobs file, which both Crank hosts read (host-main.ts, STREAMER_JOBS).
@@ -54,6 +56,10 @@ const forkConfig = fork
   : undefined;
 
 const splits = splitMarkers(process.env.STREAM_SPLITS_DIR ?? "./stream-splits", process.env.TOPUP_DIR ?? "./topups");
-const broadcast = createBroadcastCatalog({ jobs: () => readJobs(jobsPath), isSplit: splits.has });
+const broadcast = createBroadcastCatalog({
+  jobs: () => readJobs(jobsPath), isSplit: splits.has,
+  pairStore: filePairStore(process.env.PAIR_DIR ?? "./pairs"),
+  topUps: fileTopUpStore(process.env.TOPUP_DIR ?? "./topups"),
+});
 await startStreamerServer({ broadcast, port: Number(process.env.PORT ?? 3500), desk, allowedOrigin: need("STREAMER_ALLOWED_ORIGIN"), fork: forkConfig });
 console.log(JSON.stringify({ streamerConsole: "listening", port: process.env.PORT ?? 3500 }));

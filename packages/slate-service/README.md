@@ -11,3 +11,5 @@ Keep standard WebSockets for now. The local test sends simulated confirmed Marke
 The load test starts at Slate's upstream callback. Measure notification delay and reconnect gaps with the configured production RPC provider before using the local result as an end-to-end freshness guarantee. Revisit LaserStream if provider delay or replay requirements exceed what WebSockets and HTTP catch-up can cover.
 
 Live Phase 1 Stream trading requires `NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC` and `NEXT_PUBLIC_DEMO_MINT` set to the Predict devnet Demo USDC mint. Use public, browser-restricted devnet URLs for both RPC settings. The connected Wallet pays transaction fees and token-account rent in devnet SOL. The app checks the signed message against the simulated transaction and submits through the configured trusted endpoint.
+
+Point `NEXT_PUBLIC_READINGS_RPC` at the cluster hosting the Readings program. To make Check available for new live reports, set `READINGS_RETAIN_SAMPLE_LOGS=1` on both Crank hosts. Logs already closed on-chain cannot be reread. The Streamer service reads the Crank's shared `PAIR_DIR`, `STREAM_SPLITS_DIR` and `TOPUP_DIR` for report metadata.

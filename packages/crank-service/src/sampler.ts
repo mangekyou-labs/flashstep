@@ -40,6 +40,7 @@ export type SamplerConfig = {
   sleep?: (ms: number) => Promise<void>;
   /** Hard cap on lamports one Reading may spend in fees. Default 0.002 SOL. */
   feeCapLamports?: number;
+  retainSampleLogs?: boolean;
   cuLimit?: number;
   baseFeeLamports?: number;
   log?: (event: SamplerEvent) => void;
@@ -140,7 +141,7 @@ export class Sampler {
 
     await this.finalize(r);
     const reading = await this.readReading(addr.reading);
-    await this.closeLog(r, addr.reading);
+    if (!this.c.retainSampleLogs) await this.closeLog(r, addr.reading);
     return { reading, ...stats, feesSpentLamports: governor.spentLamports };
   }
 

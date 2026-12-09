@@ -38,7 +38,11 @@ export async function startStreamerServer(c: { port: number; desk: StreamDesk; a
     if (req.method === "OPTIONS") return void res.writeHead(204, cors).end();
     const path = (req.url ?? "").split("?")[0];
     try {
-      if (req.method === "GET" && path === "/streams") return send(200, { streams: c.desk.list().map(s => publicView(c.desk, s)) });
+      if (req.method === "GET" && path === "/streams") {
+        const streams = c.desk.list();
+        const listings = await c.broadcast?.listings(streams.map(s => s.id));
+        return send(200, { streams: streams.map(s => ({ ...publicView(c.desk, s), markets: listings?.get(s.id) })) });
+      }
       const overlay = /^\/broadcast\/([\w-]{1,80})$/.exec(path);
       if (req.method === "GET" && overlay && c.broadcast) {
         const stream = await c.broadcast.stream(overlay[1]);

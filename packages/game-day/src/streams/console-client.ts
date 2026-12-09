@@ -1,3 +1,5 @@
+import type { BroadcastMarket } from "./broadcast";
+
 /** Browser side of the Streamer console. Every write is a message the Streamer's wallet signs; the Crank checks it (packages/crank-service/src/streams.ts). */
 
 export type OpenChoice = "updown-5" | "updown-15" | "pair-20" | "pair-50";
@@ -11,7 +13,7 @@ export const buildRegisterMessage = (f: { platformUrl: string; mint: string; coi
 
 export type MessageSigner = { address: string; signMessage(message: Uint8Array): Promise<Uint8Array> };
 
-export type ConsoleStream = { id: string; platform: string; platformUrl: string; mint: string; coin?: string; streamer: string; verified: boolean; ended: boolean; code?: string; openMarkets?: { choice: OpenChoice; endPinnedAt: number }[] };
+export type ConsoleStream = { id: string; platform: string; platformUrl: string; mint: string; coin?: string; streamer: string; verified: boolean; ended: boolean; code?: string; markets?: BroadcastMarket[]; openMarkets?: { choice: OpenChoice; endPinnedAt: number }[] };
 export type RegisterResult = { registered: true; stream: ConsoleStream & { code: string } } | { registered: false; reason: string; message: string };
 export type VerifyResult = { verified: true; via: "code" | "pumpfun-creator" } | { verified: false; reason: string };
 export type ForkLegView = { marketId: string; menu: "UpDown5" | "UpDown15" | "Pair20Low" | "Pair20High" | "Pair50Low" | "Pair50High"; readingId: string };

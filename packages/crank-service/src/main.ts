@@ -31,6 +31,7 @@ const sampler = new Sampler({
   endpoints,
   pyth: sponsoredFeedSource(chain),
   slots: s => slotTicks(chain, s),
+    retainSampleLogs: process.env.READINGS_RETAIN_SAMPLE_LOGS === "1",
   feeCapLamports: Number(process.env.CRANK_FEE_CAP_LAMPORTS ?? 2_000_000),
   log: e => console.log(JSON.stringify(e)),
 });

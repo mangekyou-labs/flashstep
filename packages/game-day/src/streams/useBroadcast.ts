@@ -92,6 +92,6 @@ export function useBroadcast(path: string | null) {
     };
   }, [accountKey]);
 
-  const markets = useMemo(() => (JSON.parse(accountKey) as BroadcastMarket[]).flatMap(m => states[m.id] ?? []), [accountKey, states]);
+  const markets = useMemo(() => (JSON.parse(accountKey) as BroadcastMarket[]).flatMap(m => states[m.id] ? [{ ...states[m.id], ...m, outcome: states[m.id].outcome === "no" && m.split ? "split" : states[m.id].outcome }] : []), [accountKey, states]);
   return { stream, markets };
 }

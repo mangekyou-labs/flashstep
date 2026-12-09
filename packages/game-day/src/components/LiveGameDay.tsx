@@ -4,6 +4,7 @@
  * The Game-day screen with the Games tab on the live Slate service, plus sign-in and the first-trade path.
  * Sign-in is asked only at the first trade, faucet or claim (`routeIntent`).
  */
+import { address } from "@solana/kit";
 import { claimFaucet, DEVNET_MUSDC } from "@flashstep/predict-client";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,11 +22,14 @@ import {
   sceneSnapshot,
   type Region,
   type Snapshot,
+  type ReportSource,
   type TabId,
   type TeamEntry,
   toggleFollow,
 } from "~/screen-model";
 import { fetchGamePositions, GameOrderError, runGameClaim, runGameOrder } from "~/games/orders";
+import { checkLiveReport, readLiveReport } from "~/check/chain";
+import { loadCheckerFromApp } from "~/check/check";
 import { withLivePositions } from "~/games/live-positions";
 import { jsonRpc, readMarketResults } from "~/games/market-result";
 import { planGameClaims, planGameTrade } from "~/games/plan";
@@ -35,7 +39,7 @@ import { connectSlate, fetchSuggested, fetchTeams, type SlatePayload } from "~/s
 import { type ConsoleStream, createConsoleClient } from "~/streams/console-client";
 import { isShortMarketId } from "~/streams/broadcast";
 import { useBroadcast } from "~/streams/useBroadcast";
-import { attachSharedMarket, projectLiveStreams } from "~/streams/live";
+import { attachSharedMarket, projectLiveStreams, reportTopUp } from "~/streams/live";
 import { livePredict, readPredictHoldings, withPredictHoldings } from "~/streams/predict-live";
 import type { OpenTarget } from "~/alerts/alerts";
 import { type DeepLink, openFromLink } from "~/share/deeplink";
@@ -66,7 +70,7 @@ const chainEnv = {
   predictRpc: env.devnetRpc,
   predictWs: process.env.NEXT_PUBLIC_PREDICT_WS ?? process.env.NEXT_PUBLIC_DEVNET_WS,
   readingsProgram: process.env.NEXT_PUBLIC_READINGS_PROGRAM,
-  readingsRpc: process.env.NEXT_PUBLIC_READINGS_RPC ?? env.devnetRpc,
+  readingsRpc: process.env.NEXT_PUBLIC_READINGS_RPC ?? env.mainnetRpc,
   readingsWs: process.env.NEXT_PUBLIC_READINGS_WS ?? process.env.NEXT_PUBLIC_DEVNET_WS,
 };
 const STREAMER_URL = process.env.NEXT_PUBLIC_STREAMER_URL;
@@ -239,8 +243,22 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
   const listedStreams = useMemo(() => sharedBroadcast.stream && sharedMarket
     ? attachSharedMarket(projected, sharedBroadcast.stream, sharedMarket, parentHost) : projected,
     [projected, sharedBroadcast.stream, sharedMarket, parentHost]);
+  const [sharedReport, setSharedReport] = useState<{ id: string; report: ReportSource }>();
+  const sharedSource = listedStreams.flatMap(stream => stream.markets).find(m => m.id === sharedMarket?.account);
+  const sharedPinsKey = sharedSource?.readingPins ? JSON.stringify(sharedSource.readingPins) : "";
+  useEffect(() => {
+    if (!sharedSource?.outcome || sharedSource.report || !sharedPinsKey || !chainEnv.readingsProgram || !chainEnv.readingsRpc) return;
+    let active = true;
+    void readLiveReport(address(chainEnv.readingsProgram), sharedSource, chainEnv.readingsRpc).then(report => {
+      if (active) setSharedReport({ id: sharedSource.id, report });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [sharedSource?.id, sharedSource?.outcome, !!sharedSource?.report, sharedPinsKey]);
+  const reportedStreams = useMemo(() => sharedReport
+    ? listedStreams.map(stream => ({ ...stream, markets: stream.markets.map(m => m.id === sharedReport.id && !m.report
+      ? { ...m, report: { ...sharedReport.report, topUp: reportTopUp(sharedMarket?.topUp) } } : m) })) : listedStreams, [listedStreams, sharedReport, sharedMarket]);
   const streams = useMemo(() => streamHoldings && streamHoldings.wallet === wallet
-    ? withPredictHoldings(listedStreams, streamHoldings.balances) : listedStreams, [listedStreams, streamHoldings, wallet]);
+    ? withPredictHoldings(reportedStreams, streamHoldings.balances) : reportedStreams, [reportedStreams, streamHoldings, wallet]);
   const resolvedUi = useMemo(() => ui.detail?.kind === "market" && ui.detail.id === marketLinkId && sharedMarket
     ? { ...ui, detail: { ...ui.detail, id: sharedMarket.account } }
     : ui, [ui, marketLinkId, sharedMarket]);
@@ -300,6 +318,17 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
   const dispatch = useCallback(
     (a: Action) => {
       if (isUiAction(a)) return setUi(u => reduceUi(u, a));
+      if (a.type === "check") {
+        const source = snapshot.streams.flatMap(stream => stream.markets).find(m => m.id === a.marketId);
+        const { readingsProgram, readingsRpc, predictRpc } = chainEnv;
+        if (!source || !readingsProgram || !readingsRpc || !predictRpc) return say("Live verification is unavailable.");
+        setUi(u => reduceUi(u, { type: "check-running", marketId: a.marketId }));
+        void loadCheckerFromApp()
+          .then(checker => checkLiveReport({ source, checker, readingsProgram: address(readingsProgram), readingsRpc, predictRpc }))
+          .catch(e => ({ error: e instanceof Error ? e.message : String(e) }))
+          .then(result => setUi(u => reduceUi(u, { type: "check-result", marketId: a.marketId, result })));
+        return;
+      }
       if (a.type === "toggle-follow") {
         const r = toggleFollow(snapshot, a.name);
         if (r.rejected) return say("Only Teams and leagues can be Followed.");

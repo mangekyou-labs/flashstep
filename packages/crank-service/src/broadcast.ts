@@ -1,9 +1,10 @@
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { forkPdas, FORK_PROGRAM, LOOKBACK_SECS, marketPda, PREDICT_PROGRAM } from "@flashstep/predict-client";
-import type { PlannedJob } from "./streamer-jobs.ts";
+import type { TopUpStore } from "./keeper.ts";
+import type { PairStore, PlannedJob } from "./streamer-jobs.ts";
 
-type CatalogDeps = { jobs: () => Promise<PlannedJob[]>; isSplit: (account: string) => Promise<boolean> };
+type CatalogDeps = { jobs: () => Promise<PlannedJob[]>; isSplit: (account: string) => Promise<boolean>; pairStore?: PairStore; topUps?: TopUpStore };
 
 export function createBroadcastCatalog(deps: CatalogDeps) {
   const ids = (job: PlannedJob["job"]) => job.kind === "updown" ? [job.marketId] : [job.lowId, job.highId];
@@ -12,11 +13,21 @@ export function createBroadcastCatalog(deps: CatalogDeps) {
     const { job, fork, endPinnedAt } = planned;
     const account = await (fork ? forkPdas.market : marketPda)(BigInt(id));
     const split = !fork && await deps.isSplit(account);
+    const pair = !fork && job.kind === "pair" ? await deps.pairStore?.load(job.lowId) : null;
+    if (pair?.offered === false) return null;
+    const top = split ? await deps.topUps?.load(account) : null;
     return {
       id,
       account,
       program: fork ? FORK_PROGRAM : PREDICT_PROGRAM,
       coin: job.coin,
+      mint: job.mint,
+      readingMarket: planned.lookbacks[0]?.market,
+      endPinnedAt,
+      thresholdLamports: pair?.offered ? pair.sides.find(side => side.market === account)?.thresholdLamports : undefined,
+      topUp: top && top.slot !== null ? { slot: top.slot, holders: top.holders.map(h => ({
+        owner: h.owner, shares: String(h.shares), paid: String(h.paid), done: h.done,
+      })) } : undefined,
       ...(job.kind === "updown" ? { windowMin: job.windowMin } : {}),
       opensAt: job.kind === "updown" ? job.startPinnedAt : job.openingPinnedAt,
       closesAt: endPinnedAt - LOOKBACK_SECS,
@@ -24,7 +35,19 @@ export function createBroadcastCatalog(deps: CatalogDeps) {
     };
   }
 
+  async function recent(planned: PlannedJob[]) {
+    const recentJobs = [
+      ...planned.filter(p => p.job.kind === "updown").slice(-8),
+      ...planned.filter(p => p.job.kind === "pair").slice(-4),
+    ];
+    return (await Promise.all(recentJobs.flatMap(p => ids(p.job).map(id => market(p, id))))).filter(m => m !== null);
+  }
+
   return {
+    async listings(streamIds: string[]) {
+      const jobs = await deps.jobs();
+      return new Map(await Promise.all(streamIds.map(async id => [id, await recent(jobs.filter(p => p.job.streamId === id))] as const)));
+    },
     async stream(streamId: string) {
       const jobs = (await deps.jobs()).filter(p => p.broadcast && p.job.streamId === streamId);
       const latest = jobs.at(-1);
@@ -34,13 +57,14 @@ export function createBroadcastCatalog(deps: CatalogDeps) {
         ...jobs.filter(p => p.job.kind === "updown").slice(-2),
         ...jobs.filter(p => p.job.kind === "pair").slice(-2),
       ];
-      const markets = await Promise.all(recent.flatMap(p => ids(p.job).map(id => market(p, id))));
+      const markets = (await Promise.all(recent.flatMap(p => ids(p.job).map(id => market(p, id))))).filter(m => m !== null);
       return { id: streamId, ...latest.broadcast, markets };
     },
     async market(marketId: string) {
       const p = (await deps.jobs()).find(p => p.broadcast && ids(p.job).includes(marketId));
       if (!p?.broadcast) return null;
-      return { id: p.job.streamId, ...p.broadcast, markets: [await market(p, marketId)] };
+      const entry = await market(p, marketId);
+      return entry ? { id: p.job.streamId, ...p.broadcast, markets: [entry] } : null;
     },
   };
 }

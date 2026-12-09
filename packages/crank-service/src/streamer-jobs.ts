@@ -1,6 +1,7 @@
 /** Turns an accepted menu choice into the Crank's work: the Sampler's lookbacks and the keeper's job. Pure apart from the PDA lookup. */
 import { forkPdas, LOOKBACK_SECS, marketPda } from "@flashstep/predict-client";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Address } from "@solana/kit";
 import type { Role } from "./heartbeat.ts";
@@ -98,13 +99,16 @@ export function filePairStore(dir: string): PairStore {
     async load(k) {
       try {
         return JSON.parse(await readFile(path(k), "utf8")) as SavedPair;
-      } catch {
-        return null;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw e;
       }
     },
     async save(k, v) {
       await mkdir(dir, { recursive: true });
-      await writeFile(path(k), JSON.stringify(v));
+      const temporary = `${path(k)}.${randomUUID()}.tmp`;
+      await writeFile(temporary, JSON.stringify(v));
+      await rename(temporary, path(k));
     },
   };
 }
@@ -115,16 +119,20 @@ export async function advancePair(
   keeper: PairKeeper,
   role: Role,
   job: PairJob,
-  deps: { now(): number; store: PairStore; inputs(job: PairJob): Promise<PairInputs>; onNotOffered(message: string): void },
+  deps: { now(): number; store: PairStore; inputs(job: PairJob): Promise<PairInputs | null>; onNotOffered(message: string): void },
 ): Promise<void> {
   if (role !== "leader") return;
   let saved = await deps.store.load(job.lowId);
   if (!saved) {
     if (deps.now() < job.openingPinnedAt) return;
-    let inputs: PairInputs;
+    let inputs: PairInputs | null;
     try {
       inputs = await deps.inputs(job);
-    } catch {
+    } catch (e) {
+      if (deps.now() <= job.openingPinnedAt + 30) throw e;
+      inputs = null;
+    }
+    if (!inputs) {
       const message = "No market data for this coin, so the pair is not offered";
       await deps.store.save(job.lowId, { offered: false, message });
       deps.onNotOffered(message);
@@ -154,15 +162,17 @@ export async function advancePair(
     await deps.store.save(job.lowId, saved);
   }
   if (!saved.offered || deps.now() < saved.endPinnedAt) return;
+  const failed = [];
   for (const s of saved.sides) {
-    if ((await keeper.marketState(s.market as Address)) === "resolved") {
-      await keeper.resumeTopUp(s.market as Address);
-      continue;
-    }
     try {
+      if ((await keeper.marketState(s.market as Address)) === "resolved") {
+        await keeper.resumeTopUp(s.market as Address);
+        continue;
+      }
       await keeper.resolveAboveCap({ market: s.market as Address, readingKey: saved.readingKey as Address, thresholdLamports: BigInt(s.thresholdLamports), endPinnedAt: saved.endPinnedAt });
     } catch (e) {
-      if (!/not finalized|no Reading|Cutoff/.test(String(e))) throw e;
+      if (!/not finalized|no Reading|Cutoff/.test(String(e))) failed.push(e);
     }
   }
+  if (failed.length) throw new Error(failed.map(String).join("; "));
 }

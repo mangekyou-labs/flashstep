@@ -94,7 +94,7 @@ describe("advancing a mirrored pair", () => {
       advancePair({ openAbovePair: async () => { throw new Error("must not be called"); }, resolveAboveCap: async () => ({}) as never, marketState: async () => "open", resumeTopUp: async () => {} }, "leader", job, {
         now: () => t.clock.now,
         store: t.store,
-        inputs: async () => { throw new Error("no feed"); },
+        inputs: async () => null,
         onNotOffered: m => void t.refused.push(m),
       });
     await pass();

@@ -15,7 +15,7 @@
  * filed under the Predict market's address, so run it for the same schedule.
  */
 import { readFileSync } from "node:fs";
-import { address } from "@solana/kit";
+import { address, type Address } from "@solana/kit";
 import { rpcChain } from "./chain.ts";
 import { MarketKeeper } from "./keeper.ts";
 import { fileTopUpStore, rpcSplitPayout, rpcYesHolders } from "./topup.ts";
@@ -37,7 +37,6 @@ const keeper = new MarketKeeper({
   topUp: { yesHolders: rpcYesHolders(need("KEEPER_PREDICT_RPC")), getSlot: predict.getSlot, payout: rpcSplitPayout(need("KEEPER_PREDICT_RPC"), resolver as never, process.env.TOPUP_DIR ?? "./topups"), store: fileTopUpStore(process.env.TOPUP_DIR ?? "./topups") },
 });
 
-let opened: Awaited<ReturnType<typeof keeper.openAbovePair>> | undefined;
 const untilClock = async (unix: number) => {
   while ((await predict.getClockUnix()) < unix) await sleep(1000);
 };
@@ -46,11 +45,10 @@ type UpDown = { kind?: "updown"; marketId: string; coin: string; startPinnedAt: 
 type Above = { kind: "above"; coin: string; lowId: string; highId: string; openingPinnedAt: number; durationSecs: number; menuBps: number; quoteLamports: string; priceHistory: [number, number][]; mayhem?: boolean; currentBuyPath?: boolean };
 const schedule = JSON.parse(readFileSync(need("KEEPER_SCHEDULE"), "utf8")) as (UpDown | Above)[];
 
-const retryUntilFinalized = async (f: () => Promise<unknown>) => {
+const retryUntilFinalized = async <T>(f: () => Promise<T>): Promise<T> => {
   for (;;) {
     try {
-      await f();
-      return;
+      return await f();
     } catch (e) {
       if (!/not finalized|no Reading/.test(String(e))) throw e; // the Sampler is still finalizing: try again
       await sleep(2000);
@@ -58,12 +56,21 @@ const retryUntilFinalized = async (f: () => Promise<unknown>) => {
   }
 };
 
+const resolveAndResume = (market: Address, resolve: () => Promise<unknown>) => retryUntilFinalized(async () => {
+  try {
+    if (await keeper.marketState(market) === "resolved") await keeper.resumeTopUp(market);
+    else await resolve();
+  } catch (e) {
+    if (!/awaiting finalization/.test(String(e))) throw e;
+    throw new Error("Split payout not finalized yet", { cause: e });
+  }
+});
+
 await Promise.all(
   schedule.map(async s => {
     if (s.kind === "above") {
       await untilClock(s.openingPinnedAt);
-      const r = await retryUntilFinalized(async () => {
-        opened = await keeper.openAbovePair({
+      const r = await retryUntilFinalized(() => keeper.openAbovePair({
           coin: s.coin,
           marketIds: { low: BigInt(s.lowId), high: BigInt(s.highId) },
           openingPinnedAt: s.openingPinnedAt,
@@ -72,13 +79,11 @@ await Promise.all(
           quoteLamports: BigInt(s.quoteLamports),
           priceHistory: s.priceHistory,
           coinFacts: { isMayhem: s.mayhem ?? false, currentBuyPath: s.currentBuyPath ?? true },
-        });
-      }).then(() => opened);
+      }));
       if (!r?.offered) return console.log(JSON.stringify({ event: "not-offered", coin: s.coin, reason: r?.reason, message: r?.message }));
       await untilClock(r.endPinnedAt);
-      for (const side of [r.low, r.high]) {
-        await retryUntilFinalized(() => keeper.resolveAboveCap({ market: side.market, readingKey: r.readingKey, thresholdLamports: side.thresholdLamports, endPinnedAt: r.endPinnedAt }));
-      }
+      await Promise.all([r.low, r.high].map(side => resolveAndResume(side.market, () =>
+        keeper.resolveAboveCap({ market: side.market, readingKey: r.readingKey, thresholdLamports: side.thresholdLamports, endPinnedAt: r.endPinnedAt }))));
       return;
     }
     const m = await keeper.createUpOrDown({ marketId: BigInt(s.marketId), coin: s.coin, startPinnedAt: s.startPinnedAt, windowMin: s.windowMin });
@@ -88,6 +93,6 @@ await Promise.all(
       if (!seed.seeded && seed.reason === "reading-pending") throw new Error("Opening Reading not finalized");
     });
     await untilClock(m.endPinnedAt);
-    await retryUntilFinalized(() => keeper.resolve({ market: m.market, startPinnedAt: s.startPinnedAt, endPinnedAt: m.endPinnedAt }));
+    await resolveAndResume(m.market, () => keeper.resolve({ market: m.market, startPinnedAt: s.startPinnedAt, endPinnedAt: m.endPinnedAt }));
   }),
 );

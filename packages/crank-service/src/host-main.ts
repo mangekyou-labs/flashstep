@@ -15,6 +15,7 @@ import { rpcChain, rpcEndpoint, slotTicks } from "./chain.ts";
 import { Coordinator } from "./heartbeat.ts";
 import { httpHeartbeatStore } from "./heartbeat-http.ts";
 import { splitMarkers } from "./broadcast.ts";
+import { hostedPairInputs } from "./pair-inputs.ts";
 import { readJobs } from "./jobs-file.ts";
 import { advanceMarket, endPinnedAt, type MarketJob } from "./keeper-jobs.ts";
 import { advancePair, filePairStore, keeperJob, type PairJob } from "./streamer-jobs.ts";
@@ -82,6 +83,7 @@ for (const j of jobs) alerts.expectResolve(String(j.marketId), endPinnedAt(j));
 // Jobs the Streamer console accepted: both hosts start their Sampler lookbacks, the leader advances the markets.
 const pairStore = filePairStore(process.env.PAIR_DIR ?? "./pairs");
 const pairs: PairJob[] = [];
+const pairInputs = hostedPairInputs(process.env.PAIR_INPUTS_DIR, need("KEEPER_READINGS_RPC"));
 const seen = new Set<string>();
 const pollStreamerJobs = async () => {
   if (!process.env.STREAMER_JOBS) return;
@@ -112,8 +114,7 @@ for (;;) {
       await advancePair(keeper, role, j, {
         now: () => Math.floor(Date.now() / 1000),
         store: pairStore,
-        // No feed for these yet (ticket 07 note): a deployment supplies them. Until then a pair is refused rather than guessed.
-        inputs: async () => { throw new Error("pair inputs (Q, price history, coin facts) have no feed yet"); },
+        inputs: pairInputs,
         onNotOffered: m => log({ pair: "not-offered", streamId: j.streamId, message: m }),
       }).catch(e => log({ keeper: "failed", pair: j.lowId, error: String(e) }));
     }

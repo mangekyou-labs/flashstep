@@ -18,14 +18,14 @@ function wallet(features: Record<string, unknown>, over: Partial<StdWallet> = {}
 
 const api = (): AccountApi & { calls: unknown[] } => {
   const calls: unknown[] = [];
-  return {
-    calls,
-    challenge: async address => ({ message: `msg for ${address}`, fields: { domain: "game.example", address, nonce: "n1", issuedAt: "t0", expiresAt: "t1" } }),
-    wallet: async body => {
+  const impl: AccountApi = {
+    challenge: async (address: string) => ({ message: `msg for ${address}`, fields: { domain: "game.example", address, nonce: "n1", issuedAt: "t0", expiresAt: "t1" } }),
+    wallet: async (body: { address: string; message: string; signature: string }) => {
       calls.push(body);
       return { wallet: body.address };
     },
-  } as never;
+  };
+  return Object.assign(impl, { calls });
 };
 
 describe("listSolanaWallets", () => {

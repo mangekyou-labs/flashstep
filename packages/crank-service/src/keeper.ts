@@ -92,7 +92,7 @@ export function memoryTopUpStore(): TopUpStore {
 /** 0.5 Demo USDC a share. Shares and Demo USDC both have 6 decimals, so it is half the shares, rounded down. The Check uses `game-day-math`'s `topup_units`, which does the same. */
 export const topUpUnits = (sharesUnits: bigint) => sharesUnits / 2n;
 
-export type SeedResult = { seeded: true } | { seeded: false; reason: "lookback-open" | "early-seed" | "thin-start" };
+export type SeedResult = { seeded: true } | { seeded: false; reason: "lookback-open" | "reading-pending" | "early-seed" | "thin-start" | "cutoff" };
 
 export class MarketKeeper {
   readonly #c: KeeperConfig;
@@ -127,17 +127,22 @@ export class MarketKeeper {
    * Deposits the seed once the start lookback has closed. Swaps fail while the pool is empty, and
    * anyone may deposit, so a stranger can seed first: that is noticed and left alone (and disclosed).
    */
-  async seed(a: { market: Address; startPinnedAt: number }): Promise<SeedResult> {
-    if ((await this.#c.chain.getClockUnix()) < a.startPinnedAt) return { seeded: false, reason: "lookback-open" };
+  async seed(a: { market: Address; startPinnedAt: number; readingKey?: Address }): Promise<SeedResult> {
+    const now = await this.#c.chain.getClockUnix();
+    if (now < a.startPinnedAt) return { seeded: false, reason: "lookback-open" };
     const data = await this.#c.chain.getAccountData(a.market);
     if (!data) throw new Error("market account not found");
-    if (decodeMarket(data).lZero > 0n) {
+    const market = decodeMarket(data);
+    if (now >= market.endTs) return { seeded: false, reason: "cutoff" };
+    if (market.lZero > 0n) {
       this.#c.log({ event: "early-seed", market: a.market });
       return { seeded: false, reason: "early-seed" };
     }
-    const { reading } = await readingAddresses(this.#c.readingsProgram, { market: a.market, pinnedAt: a.startPinnedAt });
+    const { reading } = await readingAddresses(this.#c.readingsProgram, { market: a.readingKey ?? a.market, pinnedAt: a.startPinnedAt });
     const r = await (this.#c.readingsChain ?? this.#c.chain).getAccountData(reading);
-    if (r && decodeReading(r).finalized && decodeReading(r).thin) return { seeded: false, reason: "thin-start" };
+    const opening = r && decodeReading(r);
+    if (!opening?.finalized) return { seeded: false, reason: "reading-pending" };
+    if (opening.thin) return { seeded: false, reason: "thin-start" };
     // the seed's Newton solver costs more than the 200k default (the first deposit is the dearest)
     await this.#c.send([setComputeUnitLimitIx(1_400_000), await depositLiquidityIx({ signer: this.#c.resolver.address, market: a.market, amount: SEED_AMOUNT, collateralMint: this.#mint })]);
     this.#c.log({ event: "seeded", market: a.market });
@@ -294,7 +299,7 @@ export class MarketKeeper {
       const created = await this.#create({ marketId: id, endTs, name: aboveCapName(a.coin, side.thresholdUsd, endTs), initialPriceBps: side.seedBps });
       out.push({ market: created, thresholdLamports: thresholdLamports(side.thresholdUsd, solUsd), thresholdUsd: side.thresholdUsd, seedBps: side.seedBps, capUsdc: side.capUsdc });
     }
-    for (const s of out) await this.seed({ market: s.market, startPinnedAt: a.openingPinnedAt });
+    for (const s of out) await this.seed({ market: s.market, readingKey: lowAddr, startPinnedAt: a.openingPinnedAt });
     return { offered: true, readingKey: lowAddr, endTs, endPinnedAt: endTs + LOOKBACK_SECS, low: out[0], high: out[1] };
   }
 

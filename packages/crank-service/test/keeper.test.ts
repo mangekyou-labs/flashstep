@@ -70,10 +70,17 @@ describe("Market keeper: the seed", () => {
     expect(w.sent).toHaveLength(0);
   });
 
-  it("deposits $50 once the lookback has closed", async () => {
+  it("waits for the start Reading and deposits $50 once it is finalized", async () => {
     const w = await world();
     const market = await seeded(w, 0n);
     w.setNow(T0 + 400);
+    const { reading } = await readingAddresses(READINGS, { market, pinnedAt: T0 + 400 });
+    const start = { market, mint: MINT, pinnedAt: T0 + 400, opener: w.resolver.address, median: 5n };
+    expect(await w.keeper.seed({ market, startPinnedAt: T0 + 400 })).toMatchObject({ seeded: false });
+    w.accounts.set(reading, encodeReading({ ...start, finalized: false }));
+    expect(await w.keeper.seed({ market, startPinnedAt: T0 + 400 })).toMatchObject({ seeded: false });
+    expect(w.sent).toHaveLength(0);
+    w.accounts.set(reading, encodeReading(start));
     expect(await w.keeper.seed({ market, startPinnedAt: T0 + 400 })).toEqual({ seeded: true });
     const dep = w.sent[0].at(-1)!;
     expect(new DataView(dep.data!.buffer, dep.data!.byteOffset).getBigUint64(8, true)).toBe(50_000_000n);

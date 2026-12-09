@@ -1,11 +1,12 @@
 /** Jupiter's onchain `MarketResult`: exists only once Polymarket's result is recorded. Claimable flips on it, not on `/positions`. */
+import type { MarketOutcome } from "~/screen-model/types";
 import { type Address, getProgramDerivedAddress, getUtf8Encoder } from "@solana/kit";
 
 export const JUPITER_PREDICTION_PROGRAM = "3ZZuTbwC6aJbvteyVxXUS7gtFYdf7AuXeitx6VyvjvUp";
 const DISCRIMINATOR = [0xe4, 0x74, 0xc0, 0xea, 0x7d, 0x36, 0x45, 0x8e];
-const OUTCOMES = ["no", "yes", "split", "refund"] as const;
+const OUTCOMES: MarketOutcome[] = ["no", "yes", "split", "refund"];
 
-export type ChainOutcome = (typeof OUTCOMES)[number];
+export type ChainOutcome = MarketOutcome;
 
 /** PDA `["market_result", marketIdHash]`, with the 32-hex hash as the seed string. */
 export async function marketResultAddress(marketIdHash: string): Promise<Address> {
@@ -25,7 +26,7 @@ export function decodeMarketResult(data: Uint8Array): { marketIdHash: string; ou
   return { marketIdHash: new TextDecoder().decode(data.subarray(12, 12 + len)), outcome };
 }
 
-type Rpc = (method: string, params: unknown[]) => Promise<{ value: ({ owner: string; data: [string, string] } | null)[] }>;
+type Rpc = (method: string, params: unknown[]) => Promise<{ value: ({ owner: string; data: string[] } | null)[] }>;
 
 /** One `getMultipleAccounts` for up to 100 hashes. Returns the hashes that have a result. Throws on RPC failure (the caller keeps what it had). */
 export async function readMarketResults(hashes: string[], rpc: Rpc): Promise<Record<string, ChainOutcome>> {

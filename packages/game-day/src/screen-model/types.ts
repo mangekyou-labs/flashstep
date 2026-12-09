@@ -56,7 +56,12 @@ export type GamePosition = {
   contracts: number;
   cost: number;
   claimed?: boolean;
+  /** Jupiter's 32-hex market id, the seed of the market's `MarketResult` PDA. Absent only in fixtures. */
+  marketIdHash?: string;
 };
+
+/** What Polymarket's result became on Jupiter's `MarketResult`: a Split pays 50¢ a share, a refund returns the cost. */
+export type MarketOutcome = "yes" | "no" | "split" | "refund";
 
 export type Template = "updown" | "mcap";
 
@@ -141,6 +146,8 @@ export type Snapshot = {
   suggested?: string[];
   slate: SlateGame[];
   positions: GamePosition[];
+  /** `MarketResult`s read from chain, by `marketIdHash`. A position is claimable once its market is here. */
+  marketResults?: Record<string, MarketOutcome>;
   streams: StreamSource[];
   readings: Record<string, ReadingProgress>; // by market id
   /** The Crank's leader heartbeat (unix s, null = never seen). Absent = not known (fixtures): no banner. */

@@ -50,6 +50,8 @@ export type WhatIfGameView = {
 export type PositionsView = {
   claim: PositionRowView[];
   next: PositionRowView[];
+  /** Under Ready to claim when a Game win is waiting: Jupiter auto-claims within 24 hours. */
+  claimNote: string | null;
   emptyText: string | null;
   /** The rail (at most 5, `rail: true`) then any other unheld live Stream markets. */
   find: { key: string; title: string; sub: string; open: Target; rail?: boolean }[];
@@ -185,7 +187,7 @@ export type DetailView =
       results: { result: Result; label: string; price: string; selected: boolean }[] | null;
       sides: { side: Side; selected: boolean }[] | null;
       ticket: TicketView | null;
-      settled: { text: string; claim: string | null } | null;
+      settled: { text: string; claim: string | null; note: string | null } | null;
       follows: { name: string; label: string; followed: boolean }[];
     }
   | {

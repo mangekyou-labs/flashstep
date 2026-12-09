@@ -341,7 +341,7 @@ describe("detail panel and trade preview", () => {
 
   it("claims a settled Game from its detail", () => {
     const d = screen("live", { detail: { kind: "game", id: "liv-new", mode: "buy" } }).detail!;
-    expect(d.kind === "game" && d.settled).toEqual({ text: "Result: Liverpool.", claim: "Claim $40.00" });
+    expect(d.kind === "game" && d.settled).toEqual({ text: "Result: Liverpool.", claim: "Claim $40.00", note: expect.stringContaining("auto-claim") });
   });
 
   it("shows Liquidity on the market and in its own panel, outside Exposure", () => {

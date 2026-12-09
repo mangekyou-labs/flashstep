@@ -131,7 +131,7 @@ describe("building a Game buy", () => {
 describe("selling and executing", () => {
   it("builds a sell only for a position the session wallet owns, and only at Full", async () => {
     fake.positions[WALLET] = [{ pubkey: "PosMinezzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", ownerPubkey: WALLET }];
-    expect((await post("/game/orders", { kind: "sell", positionPubkey: "PosOtherrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr" })).status).toBe(404);
+    expect((await post("/game/orders", { kind: "sell", positionPubkey: "PosAnotherrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr" })).status).toBe(404);
     expect((await post("/game/orders", { kind: "sell", positionPubkey: "PosMinezzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" }, "US")).status).toBe(403);
     expect(fake.built).toHaveLength(0);
     const ok = await post("/game/orders", { kind: "sell", positionPubkey: "PosMinezzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" });

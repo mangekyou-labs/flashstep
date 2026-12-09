@@ -30,3 +30,8 @@ body {
     transform: none;
   }
 }
+
+html:has([aria-label="Live Stream markets"]),
+body:has([aria-label="Live Stream markets"]) {
+  background: transparent;
+}

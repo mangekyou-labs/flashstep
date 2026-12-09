@@ -18,7 +18,7 @@ export type StreamerJob = UpDownJob | PairJob;
 /** The Sampler's schedule entry shape. */
 export type Lookback = { market: string; mint: string; pinnedAt: number };
 /** `fork` jobs are Streamer-signed (ticket 23): the hosts sample their Readings and never create the markets. */
-export type PlannedJob = { job: StreamerJob; endPinnedAt: number; lookbacks: Lookback[]; fork?: true; plan?: ForkPlan };
+export type PlannedJob = { job: StreamerJob; endPinnedAt: number; lookbacks: Lookback[]; fork?: true; plan?: ForkPlan; broadcast?: Pick<StreamRecord, "streamer" | "platform" | "platformUrl"> };
 
 /** What the keeper may open for a planned job: nothing for a fork job, whose Streamer signs the opening. */
 export const keeperJob = (p: PlannedJob): StreamerJob | null => (p.fork ? null : p.job);

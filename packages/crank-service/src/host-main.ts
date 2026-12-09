@@ -14,6 +14,7 @@ import { AlertMonitor, telegramNotifier } from "./alerts.ts";
 import { rpcChain, rpcEndpoint, slotTicks } from "./chain.ts";
 import { Coordinator } from "./heartbeat.ts";
 import { httpHeartbeatStore } from "./heartbeat-http.ts";
+import { splitMarkers } from "./broadcast.ts";
 import { readJobs } from "./jobs-file.ts";
 import { advanceMarket, endPinnedAt, type MarketJob } from "./keeper-jobs.ts";
 import { advancePair, filePairStore, keeperJob, type PairJob } from "./streamer-jobs.ts";
@@ -60,6 +61,8 @@ for (const l of samplerSchedule) startLookback(l);
 
 // Market keeper: only the leader acts.
 const predict = rpcChain(need("KEEPER_PREDICT_RPC"));
+const topUpDir = process.env.TOPUP_DIR ?? "./topups";
+const splits = splitMarkers(process.env.STREAM_SPLITS_DIR ?? "./stream-splits", topUpDir);
 const keeper = new MarketKeeper({
   resolver: signer as never,
   readingsProgram: programId,
@@ -68,7 +71,8 @@ const keeper = new MarketKeeper({
   send: rpcSender(need("KEEPER_PREDICT_RPC"), signer as never),
   canOpenMarkets: () => coordinator.canOpenMarkets(),
   log,
-  topUp: { yesHolders: rpcYesHolders(need("KEEPER_PREDICT_RPC")), getSlot: predict.getSlot, store: fileTopUpStore(process.env.TOPUP_DIR ?? "./topups") },
+  recordSplit: splits.record,
+  topUp: { yesHolders: rpcYesHolders(need("KEEPER_PREDICT_RPC")), getSlot: predict.getSlot, store: fileTopUpStore(topUpDir) },
 });
 const jobs = (JSON.parse(readFileSync(need("KEEPER_SCHEDULE"), "utf8")) as { marketId: string; coin: string; startPinnedAt: number; windowMin: number }[])
   .map((s): MarketJob => ({ ...s, marketId: BigInt(s.marketId) }));

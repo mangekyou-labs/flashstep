@@ -59,6 +59,7 @@ export type KeeperConfig = {
   send(ixs: Instruction[]): Promise<void>;
   /** Splits: where YES holders are read, and where the snapshot is kept and published. Absent = a Split just resolves No. */
   topUp?: TopUpConfig;
+  recordSplit?: (market: Address) => Promise<void>;
   /** False while the Crank heartbeat is stale ("Crank delayed"): no new market opens then. */
   canOpenMarkets?: () => Promise<boolean>;
   log(e: Record<string, unknown>): void;
@@ -152,6 +153,7 @@ export class MarketKeeper {
 
   /** Sends the resolve. The other host may have sent the same one first (both hold the day's resolver key): Predict rejects the second, which is fine. */
   async #report(market: Address, outcome: Outcome) {
+    if (outcome.outcome === "split") await this.#c.recordSplit?.(market);
     try {
       await this.#c.send([await resolveMarketIx({ signer: this.#c.resolver.address, market, side: winningSideFor(outcome) })]);
     } catch (e) {

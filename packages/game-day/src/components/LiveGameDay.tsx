@@ -33,7 +33,9 @@ import { type JupPosition, positionsFromJupiter } from "~/games/positions";
 import { chainTargets } from "~/slate/chain-rpc";
 import { connectSlate, fetchSuggested, fetchTeams, type SlatePayload } from "~/slate/client";
 import { type ConsoleStream, createConsoleClient } from "~/streams/console-client";
-import { projectLiveStreams } from "~/streams/live";
+import { isShortMarketId } from "~/streams/broadcast";
+import { useBroadcast } from "~/streams/useBroadcast";
+import { attachSharedMarket, projectLiveStreams } from "~/streams/live";
 import type { OpenTarget } from "~/alerts/alerts";
 import { type DeepLink, openFromLink } from "~/share/deeplink";
 import { inAppBrowser } from "~/share/links";
@@ -69,7 +71,7 @@ const STREAMER_URL = process.env.NEXT_PUBLIC_STREAMER_URL;
 const PREDICT_URL = process.env.NEXT_PUBLIC_PREDICT_URL;
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 
-export function LiveGameDay(props: { url: string; tab: TabId; region?: Region; link: DeepLink | null }) {
+export function LiveGameDay(props: { url?: string; tab: TabId; region?: Region; link: DeepLink | null }) {
   // Privy loads only when configured, so the rest works without an app id.
   return PRIVY_APP_ID ? (
     <PrivyRoot appId={PRIVY_APP_ID}>
@@ -80,7 +82,7 @@ export function LiveGameDay(props: { url: string; tab: TabId; region?: Region; l
   );
 }
 
-function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; region?: Region; link: DeepLink | null }) {
+function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; region?: Region; link: DeepLink | null }) {
   const privy: PrivyApi | null = usePrivyApi();
   const account = useAccount(env, privy);
   const { me, client } = account;
@@ -110,7 +112,7 @@ function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; re
   // Follows live on this device until there is an account. Read after mount so the server and first client render agree.
   useEffect(() => setLocalFollows(loadFollows(window.localStorage)), []);
   useEffect(() => {
-    void fetchTeams(url).then(setTeams);
+    if (url) void fetchTeams(url).then(setTeams);
   }, [url]);
   useEffect(() => {
     const id = setInterval(() => setClock(Date.now()), 1000);
@@ -137,7 +139,7 @@ function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; re
   const chain = useLiveChain(wallet, targets);
   const { marketResults, setMarketResults, resultRevision, receive, onReady, startFallback } = chain;
   useEffect(() => {
-    if (!wallet) return setSuggested([]);
+    if (!url || !wallet) return setSuggested([]);
     void fetchSuggested(url, wallet).then(setSuggested);
   }, [url, wallet]);
   useEffect(() => {
@@ -155,7 +157,7 @@ function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; re
     }
   }, [url, wallet]);
   useEffect(() => {
-    positionRequest.current = wallet ? { wallet, url, revision: 0 } : null;
+    positionRequest.current = wallet && url ? { wallet, url, revision: 0 } : null;
     void refreshPositions();
     return () => { positionRequest.current = null; };
   }, [url, wallet, refreshPositions]);
@@ -184,7 +186,7 @@ function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; re
   }, [waitingKey, resultRevision, setMarketResults]);
 
   useEffect(
-    () =>
+    () => url ?
       connectSlate({
         url,
         onPayload: payload => {
@@ -198,14 +200,24 @@ function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; re
         onChainReady: onReady,
         startChainFallback: targets.length ? startFallback : undefined,
         held: heldKey ? heldKey.split(",") : undefined,
-      }),
+      }) : undefined,
     [url, heldKey, wallet, receive, onReady, startFallback, targets],
   );
   const follows = useMemo(() => [...new Set([...(me?.follows ?? []), ...(localFollows ?? [])])], [me, localFollows]);
 
   const now = Math.floor((clock + (slate?.offsetMs ?? 0)) / 1000);
-  const { streams, readings } = useMemo(() => projectLiveStreams(streamCatalog, chain.markets, chain.readings, now, parentHost),
+  const { streams: projected, readings } = useMemo(() => projectLiveStreams(streamCatalog, chain.markets, chain.readings, now, parentHost),
     [streamCatalog, chain.markets, chain.readings, now, parentHost]);
+  const marketLinkId = link?.kind === "market" && isShortMarketId(link.id) ? link.id : undefined;
+  const sharedBroadcast = useBroadcast(marketLinkId ? `/market/${marketLinkId}` : null);
+  const sharedMarket = sharedBroadcast.markets[0];
+  const streams = useMemo(() => sharedBroadcast.stream && sharedMarket
+    ? attachSharedMarket(projected, sharedBroadcast.stream, sharedMarket, parentHost) : projected,
+    [projected, sharedBroadcast.stream, sharedMarket, parentHost]);
+  const resolvedUi = useMemo(() => ui.detail?.kind === "market" && ui.detail.id === marketLinkId && sharedMarket
+    ? { ...ui, detail: { ...ui.detail, id: sharedMarket.account } }
+    : ui, [ui, marketLinkId, sharedMarket]);
+  const sharedLink = link?.kind === "market" && sharedMarket ? { ...link, id: sharedMarket.account } : link;
   const snapshot: Snapshot = useMemo(() => {
     const base = sceneSnapshot("new");
     const b = account.balances;
@@ -234,7 +246,7 @@ function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; re
       },
     };
   }, [now, slate, follows, teams, suggested, me, account.balances, account.via, account.noDevnet, region, mapped.positions, marketResults, streams, readings]);
-  const view = useMemo(() => buildScreen(snapshot, ui), [snapshot, ui]);
+  const view = useMemo(() => buildScreen(snapshot, resolvedUi), [snapshot, resolvedUi]);
 
   const openTarget = useCallback((t: OpenTarget) => setUi(u => reduceUi(u, t.kind === "game" ? { type: "open-game", id: t.id } : { type: "open-market", id: t.id })), []);
   const alerts = useAlerts({ client, wallet: me?.wallet, snapshot, say, onOpen: openTarget });
@@ -285,7 +297,7 @@ function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; re
       if (a.type === "claim-game") {
         const ids = planGameClaims(a, mapped.positions, marketResults);
         if (ids.length === 0) return say(mapped.positions.some(p => p.gameId === a.gameId && p.marketIdHash && marketResults[p.marketIdHash]) ? "Nothing to claim here. Jupiter closes lost positions itself." : "Polymarket hasn't settled this yet.");
-        if (!env.mainnetRpc) return say("Games aren't set up in this build.");
+        if (!url || !env.mainnetRpc) return say("Games aren't set up in this build.");
         void (async () => {
           let sent = 0;
           for (const positionPubkey of ids) {
@@ -301,7 +313,7 @@ function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; re
       if (isGameTrade) {
         const plan = planGameTrade(a, ui.detail, (slate?.payload.games ?? []) as never, mapped.positions);
         if ("error" in plan) return say(plan.error);
-        if (!env.mainnetRpc) return say("Games aren't set up in this build.");
+        if (!url || !env.mainnetRpc) return say("Games aren't set up in this build.");
         void runGameOrder({ base: url, rpc: env.mainnetRpc, order: plan, sign: tx => account.signTransaction(tx, "solana:mainnet") })
           .then(async () => {
             say(plan.kind === "buy" ? "Order sent. It fills on Polymarket in a moment." : "Sell sent. It fills on Polymarket in a moment.");
@@ -333,10 +345,10 @@ function Live({ url, tab, region = "full", link }: { url: string; tab: TabId; re
     </details>
   ) : null;
 
-  if (!slate) return <p className="p-6">{down ? "Games are unavailable right now." : "Loading the Slate…"}</p>;
+  if (url && !slate && !marketLinkId) return <p className="p-6">{down ? "Games are unavailable right now." : "Loading the Slate…"}</p>;
   return (
     <>
-      <GameDayScreen view={view} dispatch={dispatch} toast={toast} accountSlot={accountSlot} shared={link} followToast={followToast} />
+      <GameDayScreen view={view} dispatch={dispatch} toast={toast} accountSlot={accountSlot} shared={sharedLink} followToast={followToast} />
       {sheet === "sign-in" && !me && (
         <SignInSheet
           onClose={() => setSheet(null)}

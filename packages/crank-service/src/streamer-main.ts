@@ -4,6 +4,7 @@
  *   STREAMER_ALLOWLIST     comma-separated Streamer wallets (the curated list)
  *   STREAMER_JOBS          path of the shared jobs file
  *   STREAMER_ALLOWED_ORIGIN  the app origin allowed to call this (CORS)
+ *   STREAM_SPLITS_DIR / TOPUP_DIR   same volumes as on the Crank hosts (used to display a Predict Split)
  *   PORT                   default 3500
  *   STREAMER_MODE          `predict` (default: the keeper opens the market on Predict) or `fork` (the Streamer signs the opening on
  *                          the fork, Kora pays the fee, the Crank only samples). `fork` also needs KORA_URL, KORA_FEE_PAYER,
@@ -11,7 +12,8 @@
  *                          holding forkLookupTableAddresses(FORK_COLLATERAL_MINT); a pair needs it).
  */
 import { randomBytes } from "node:crypto";
-import { appendJob } from "./jobs-file.ts";
+import { createBroadcastCatalog, splitMarkers } from "./broadcast.ts";
+import { appendJob, readJobs } from "./jobs-file.ts";
 import { fetchPumpCreator, fetchStreamPage } from "./stream-page.ts";
 import { forkLookupTableAddresses } from "@flashstep/predict-client";
 import { koraRpc } from "./kora.ts";
@@ -35,7 +37,8 @@ const desk = new StreamDesk({
   open: async ({ stream, choice }) => {
     // fork: the Streamer signs the opening, so the job carries a plan for the console and the hosts only sample.
     const planned = await (fork ? planForkJob : planJob)({ now: now(), choice, stream, ids });
-    await appendJob(jobsPath, planned);
+    const { streamer, platform, platformUrl } = stream;
+    await appendJob(jobsPath, { ...planned, broadcast: { streamer, platform, platformUrl } });
     return { offered: true, endPinnedAt: planned.endPinnedAt, ...(planned.plan ? { plan: planned.plan } : {}) };
   },
 });
@@ -50,5 +53,7 @@ const forkConfig = fork
     }
   : undefined;
 
-await startStreamerServer({ port: Number(process.env.PORT ?? 3500), desk, allowedOrigin: need("STREAMER_ALLOWED_ORIGIN"), fork: forkConfig });
+const splits = splitMarkers(process.env.STREAM_SPLITS_DIR ?? "./stream-splits", process.env.TOPUP_DIR ?? "./topups");
+const broadcast = createBroadcastCatalog({ jobs: () => readJobs(jobsPath), isSplit: splits.has });
+await startStreamerServer({ broadcast, port: Number(process.env.PORT ?? 3500), desk, allowedOrigin: need("STREAMER_ALLOWED_ORIGIN"), fork: forkConfig });
 console.log(JSON.stringify({ streamerConsole: "listening", port: process.env.PORT ?? 3500 }));

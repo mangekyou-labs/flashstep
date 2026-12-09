@@ -1,7 +1,8 @@
 import { getAddressDecoder } from "@solana/kit";
-import { decodeMarket } from "@flashstep/predict-client";
+import { decodeMarket, LOOKBACK_SECS, phi } from "@flashstep/predict-client";
 import type { ReadingProgress, ReportSource, StreamMarketSource, StreamSource } from "~/screen-model";
 import type { ChainUpdate } from "~/slate/client";
+import type { BroadcastState, BroadcastStream } from "./broadcast";
 import type { ConsoleStream } from "./console-client";
 import { playerFor } from "./player";
 
@@ -20,14 +21,6 @@ function decode(update: ChainUpdate, discriminator: number[], minimumLength: num
     // Discard invalid accounts.
   }
   return undefined;
-}
-
-// The Predict pm-AMM spot price is Phi((reserveNo - reserveYes) / (L0 * sqrt(secondsLeft))).
-function chanceFor(z: number) {
-  const k = 1 / (1 + 0.2316419 * Math.abs(z));
-  const tail = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI) * k
-    * (0.319381530 + k * (-0.356563782 + k * (1.781477937 + k * (-1.821255978 + k * 1.330274429))));
-  return Math.round(100 * (z < 0 ? tail : 1 - tail));
 }
 
 function readingData(update: ChainUpdate) {
@@ -56,10 +49,10 @@ export function decodeStreamMarket(update: ChainUpdate, now: number) {
   const view = new DataView(bytes.buffer);
   const opensAt = fork ? Number(view.getBigInt64(397, true)) : market.startTs;
   const startPinnedAt = fork ? Number(view.getBigInt64(448, true)) : market.startTs;
-  const endPinnedAt = fork ? Number(view.getBigInt64(456, true)) : market.endTs + 30;
+  const endPinnedAt = fork ? Number(view.getBigInt64(456, true)) : market.endTs + LOOKBACK_SECS;
   const remaining = Math.max(1, market.endTs - Math.max(now, opensAt));
   const z = Number(u128(view, 224) - u128(view, 208)) / (Number(market.lZero) * Math.sqrt(remaining));
-  const chance = chanceFor(z);
+  const chance = Math.round(100 * phi(z));
   const source: StreamMarketSource = {
     id: update.pubkey,
     title: market.name,
@@ -135,4 +128,42 @@ export function projectLiveStreams(
     if (end?.finalized) readings[source.id] = { samples: end.sampleCount, needed: 20, slices: { filled: Math.max(0, 6 - end.emptySlices), total: 6 } };
   }
   return { streams: [...streams.values()], readings };
+}
+
+/** Shared markets remain addressable after they leave the Slate's live account feed. */
+export function attachSharedMarket(
+  streams: StreamSource[],
+  broadcast: BroadcastStream,
+  market: BroadcastState,
+  parentHost: string,
+): StreamSource[] {
+  const feedStream = streams.find(stream => stream.markets.some(item => item.id === market.account))
+    ?? streams.find(stream => stream.id === broadcast.id);
+  const feedMarket = feedStream?.markets.find(item => item.id === market.account);
+  const chance = market.yes ?? feedMarket?.chance ?? 50;
+  const source: StreamMarketSource = {
+    ...feedMarket,
+    id: market.account,
+    title: market.title,
+    template: market.windowMin ? "updown" : "mcap",
+    windowMin: market.windowMin ?? feedMarket?.windowMin ?? 5,
+    opensAt: feedMarket?.opensAt ?? market.opensAt,
+    closesAt: market.closesAt,
+    lookbackSecs: feedMarket?.lookbackSecs ?? LOOKBACK_SECS,
+    chance,
+    history: feedMarket?.history ?? [chance],
+    outcome: market.outcome,
+    resolver: market.resolver,
+  };
+  if (feedStream) {
+    return streams.map(stream => stream === feedStream
+      ? { ...stream, markets: [...stream.markets.filter(item => item !== feedMarket), source] }
+      : stream);
+  }
+  const player = playerFor(broadcast.platformUrl, { parentHost });
+  if (!player) return streams;
+  return [...streams, {
+    id: broadcast.id, coin: market.coin, platform: player.platform, streamer: broadcast.streamer,
+    viewers: 0, player, markets: [source],
+  }];
 }

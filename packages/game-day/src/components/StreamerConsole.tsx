@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { listSolanaWallets, type StdWallet } from "~/auth/wallet-signin";
 import { type ConsoleStream, createConsoleClient, type MessageSigner, type OpenChoice } from "~/streams/console-client";
 import { openNow } from "~/streams/open-now";
+import { StreamerBroadcast } from "./StreamerBroadcast";
 import { Badge, card, fieldClass, ghostButton, hair, inkButton } from "./kit";
 
 const MENU: { choice: OpenChoice; label: string; note: string }[] = [
@@ -173,6 +174,7 @@ export function StreamerConsole({ crankUrl, fork }: { crankUrl?: string; fork?: 
                   })}
                 </div>
               )}
+              {s.verified && <StreamerBroadcast streamId={s.id} />}
               {s.verified && fork && (s.openMarkets?.length ?? 0) > 0 && (
                 <div className="space-y-1 text-sm">
                   <p>Requested. When the opening price has been read, press Open now: your wallet signs it and the fee is covered.</p>

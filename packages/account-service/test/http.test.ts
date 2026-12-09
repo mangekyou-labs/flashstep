@@ -49,6 +49,46 @@ describe("account HTTP", () => {
   });
 });
 
+it("carries a short link's first touch through wallet sign-in and keeps the attributed Streamer", async () => {
+  const appOrigin = "http://localhost:3100";
+  const first = { streamer: "first-streamer", marketId: "42" };
+  const second = { streamer: "second-streamer", marketId: "43" };
+  let now = 1_000_000;
+  const service = new AccountService({ store: createMemoryStore(), domain: "game.example", secret: "s", secureCookie: false, now: () => now });
+  const server = createAccountServer({
+    service,
+    allowedOrigin: appOrigin,
+    findReferral: async id => id === first.marketId ? first : id === second.marketId ? second : null,
+  });
+  await new Promise<void>(r => server.listen(0, r));
+  close = () => server.close();
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const visit = (id: string, cookie?: string) => fetch(`${base}/referral/${id}`, { redirect: "manual", headers: cookie ? { cookie } : {} });
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const address = base58.encode(publicKey.export({ format: "der", type: "spki" }).subarray(-32));
+  const signIn = async (cookie: string) => {
+    const { message } = (await (await post(`${base}/auth/challenge`, { address })).json()) as { message: string };
+    const signature = sign(null, Buffer.from(message), privateKey).toString("base64");
+    return post(`${base}/auth/wallet`, { address, message, signature }, cookie);
+  };
+
+  const hit = await visit(first.marketId);
+  expect(hit.status).toBe(303);
+  expect(hit.headers.get("location")).toBe(`${appOrigin}/m/42`);
+  const touch = hit.headers.get("set-cookie")!;
+  expect(touch).toMatch(/HttpOnly.*Max-Age=2592000/);
+  const cookie = touch.split(";")[0];
+  now += 1000;
+  expect((await visit(second.marketId, cookie)).headers.get("set-cookie")).toBeNull();
+  expect((await signIn(`${cookie}invalid`)).status).toBe(200);
+  expect(service.attributionForWallet(address)).toBeNull();
+  expect((await signIn(cookie)).status).toBe(200);
+  expect(service.attributionForWallet(address)).toEqual({ ...first, touchedAt: 1_000_000 });
+  const later = (await visit(second.marketId)).headers.get("set-cookie")!.split(";")[0];
+  expect((await signIn(later)).status).toBe(200);
+  expect(service.attributionForWallet(address)).toEqual({ ...first, touchedAt: 1_000_000 });
+});
+
 describe("privyVerifier", () => {
   const client = (accounts: Array<Record<string, unknown>>) => ({
     utils: () => ({ auth: () => ({ verifyAccessToken: async ({ access_token }: { access_token: string }) => { if (access_token !== "good") throw new Error("bad"); return { userId: "did:privy:1" }; } }) }),

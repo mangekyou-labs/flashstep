@@ -1,6 +1,8 @@
 import { generateKeyPair, getAddressFromPublicKey, signBytes } from "@solana/kit";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createBroadcastCatalog } from "../src/broadcast.ts";
+import { planJob, type PlannedJob } from "../src/streamer-jobs.ts";
 import { startStreamerServer } from "../src/streamer-http.ts";
 import { buildOpenMessage, buildRegisterMessage, StreamDesk } from "../src/streams.ts";
 
@@ -12,6 +14,7 @@ let wallet: string;
 let sign: (t: string) => Promise<string>;
 let pageText = "";
 const opened: string[] = [];
+const jobs: PlannedJob[] = [];
 
 beforeAll(async () => {
   const kp = await generateKeyPair();
@@ -25,10 +28,12 @@ beforeAll(async () => {
     pumpCreator: async () => null,
     open: async a => {
       opened.push(a.choice);
+      const { streamer, platform, platformUrl } = a.stream;
+      jobs.push({ ...await planJob({ ...a, now: NOW, ids: { next: () => 42n } }), broadcast: { streamer, platform, platformUrl } });
       return { offered: true, endPinnedAt: NOW + 450 };
     },
   });
-  server = await startStreamerServer({ port: 0, desk, allowedOrigin: "http://app" });
+  server = await startStreamerServer({ port: 0, desk, allowedOrigin: "http://app", broadcast: createBroadcastCatalog({ jobs: async () => jobs, isSplit: async () => false }) });
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => server.close());
@@ -62,6 +67,12 @@ describe("the Streamer console API", () => {
     const list = (await (await fetch(`${url}/streams`)).json()) as { streams: Record<string, unknown>[] };
     expect(list.streams[0]).toMatchObject({ id: stream.id, verified: true, openMarkets: [{ choice: "updown-5", endPinnedAt: NOW + 450 }] });
     expect(JSON.stringify(list)).not.toContain("FS-CODE1234");
+
+    const overlay = await fetch(`${url}/broadcast/${stream.id}`);
+    expect(await overlay.json()).toMatchObject({ id: stream.id, streamer: wallet, markets: [{ id: "42", windowMin: 5 }] });
+    expect(await (await fetch(`${url}/referral/42`)).json()).toEqual({ marketId: "42", streamer: wallet });
+    expect((await fetch(`${url}/referral/43`)).status).toBe(404);
+    expect(await (await fetch(`${url}/market/42`)).json()).toMatchObject({ id: stream.id, markets: [{ id: "42" }] });
   });
 
   it("answers a bad body with 400 and an unknown route with 404", async () => {

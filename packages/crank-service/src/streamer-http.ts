@@ -9,6 +9,7 @@
  *   POST /kora/submit          { wallet, transaction }          fork only: vet the Streamer-signed opening, Kora signs and sends
  */
 import { createServer, type Server } from "node:http";
+import type { BroadcastCatalog } from "./broadcast.ts";
 import type { KoraPort } from "./kora.ts";
 import { vetOpening } from "./kora.ts";
 import type { ForkPlan, StreamDesk, StreamRecord } from "./streams.ts";
@@ -30,7 +31,7 @@ const publicView = (desk: StreamDesk, s: StreamRecord) => {
   return { ...rest, openMarkets: desk.openMarkets(s.id) };
 };
 
-export async function startStreamerServer(c: { port: number; desk: StreamDesk; allowedOrigin: string; fork?: ForkConfig }): Promise<Server> {
+export async function startStreamerServer(c: { port: number; desk: StreamDesk; allowedOrigin: string; fork?: ForkConfig; broadcast?: BroadcastCatalog }): Promise<Server> {
   const server = createServer(async (req, res) => {
     const cors = { "access-control-allow-origin": c.allowedOrigin, "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, POST, OPTIONS", "cache-control": "no-store" };
     const send = (status: number, body?: unknown) => void res.writeHead(status, { ...cors, "content-type": "application/json" }).end(body === undefined ? undefined : JSON.stringify(body));
@@ -38,6 +39,17 @@ export async function startStreamerServer(c: { port: number; desk: StreamDesk; a
     const path = (req.url ?? "").split("?")[0];
     try {
       if (req.method === "GET" && path === "/streams") return send(200, { streams: c.desk.list().map(s => publicView(c.desk, s)) });
+      const overlay = /^\/broadcast\/([\w-]{1,80})$/.exec(path);
+      if (req.method === "GET" && overlay && c.broadcast) {
+        const stream = await c.broadcast.stream(overlay[1]);
+        return stream ? send(200, stream) : send(404, { error: "Unknown Stream" });
+      }
+      const shared = /^\/(market|referral)\/(0|[1-9]\d{0,19})$/.exec(path);
+      if (req.method === "GET" && shared && c.broadcast) {
+        const market = await c.broadcast.market(shared[2]);
+        if (!market) return send(404, { error: "Unknown market" });
+        return send(200, shared[1] === "referral" ? { marketId: shared[2], streamer: market.streamer } : market);
+      }
       const plan = /^\/plan\/([\w-]+)$/.exec(path);
       if (req.method === "GET" && plan) {
         if (!c.fork) return send(501, { error: "Streamer-signed markets are not enabled here" });

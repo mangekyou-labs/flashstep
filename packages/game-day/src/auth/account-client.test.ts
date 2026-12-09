@@ -35,4 +35,12 @@ describe("account client", () => {
     expect(await client.setFollows(["c"])).toEqual(["c"]);
     expect(await client.acknowledge("game")).toEqual({ recorded: true });
   });
+  it("reads and saves the Trader's alert settings", async () => {
+    const prefs = { settle: true, prices: [] };
+    const { calls, client } = fake({ "GET /alerts": { body: { settle: false, prices: [] } }, "PUT /alerts": { body: prefs } });
+    expect(await client.alerts()).toEqual({ settle: false, prices: [] });
+    expect(await client.setAlerts(prefs)).toEqual(prefs);
+    expect(calls[1].init?.method).toBe("PUT");
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual(prefs);
+  });
 });

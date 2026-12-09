@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sceneSnapshot } from "~/screen-model/fixtures";
 import type { GamePosition, SlateGame, Snapshot, StreamSource } from "~/screen-model/types";
-import { type AlertPrefs, deepLink, evaluateAlerts, NO_ALERTS, openFromSearch } from "./alerts";
+import { type AlertPrefs, alertTargets, deepLink, evaluateAlerts, NO_ALERTS, openFromSearch } from "./alerts";
 
 const game = (over: Partial<SlateGame> = {}): SlateGame => ({
   id: "g1", league: "Premier League", home: "Arsenal", away: "Chelsea", kickoffAt: 1000, phase: "inplay", minute: 30,
@@ -94,5 +94,23 @@ describe("wording and links", () => {
     expect(openFromSearch("?open=game:g%201")).toEqual({ kind: "game", id: "g 1" });
     expect(openFromSearch("?open=junk")).toBeNull();
     expect(openFromSearch("")).toBeNull();
+  });
+});
+
+describe("what a Trader can set an alert on", () => {
+  it("lists each result of a Game and each side of a Stream market, Stream ones labelled Demo", () => {
+    const t = alertTargets(snap({ slate: [game()], streams: [stream()] }));
+    expect(t.map(x => x.label)).toEqual([
+      "Arsenal v Chelsea: Arsenal",
+      "Arsenal v Chelsea: Draw",
+      "Arsenal v Chelsea: Chelsea",
+      "Demo: $DOG up in 5 min: Yes",
+      "Demo: $DOG up in 5 min: No",
+    ]);
+    expect(t[0]).toMatchObject({ kind: "game", targetId: "g1", result: "home" });
+    expect(t[4]).toMatchObject({ kind: "market", targetId: "m1", side: "NO" });
+  });
+  it("leaves out Games that are over", () => {
+    expect(alertTargets(snap({ slate: [game({ phase: "resolved", result: "home" })] }))).toEqual([]);
   });
 });

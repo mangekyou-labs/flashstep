@@ -82,3 +82,23 @@ export function evaluateAlerts(prefs: AlertPrefs, snap: Snapshot, memory: AlertM
   }
   return { notices, memory: { told: [...told], last } };
 }
+
+export type AlertTarget = Pick<PriceAlert, "kind" | "targetId" | "result" | "side"> & { label: string };
+
+/** Everything a price alert can watch right now: each result of a live or upcoming Game, each side of an open Stream market. */
+export function alertTargets(snap: Snapshot): AlertTarget[] {
+  const out: AlertTarget[] = [];
+  for (const g of gameStates(snap)) {
+    if (g.src.phase === "fulltime" || g.src.phase === "resolved") continue;
+    const name = `${g.src.home} v ${g.src.away}`;
+    out.push({ kind: "game", targetId: g.id, result: "home", label: `${name}: ${g.src.home}` });
+    out.push({ kind: "game", targetId: g.id, result: "draw", label: `${name}: Draw` });
+    out.push({ kind: "game", targetId: g.id, result: "away", label: `${name}: ${g.src.away}` });
+  }
+  for (const m of streamStates(snap).flatMap(s => s.markets)) {
+    if (m.status === "closed" || m.src.outcome) continue;
+    out.push({ kind: "market", targetId: m.id, side: "YES", label: `Demo: ${m.src.title}: Yes` });
+    out.push({ kind: "market", targetId: m.id, side: "NO", label: `Demo: ${m.src.title}: No` });
+  }
+  return out;
+}

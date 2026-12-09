@@ -35,6 +35,23 @@ describe("GameDayScreen", () => {
     expect(first).toContain("Anyone can add liquidity before our crank seeds the market");
   });
 
+  it("renders the first screen for a new Trader: top Games, Team search, league row, live Streams", () => {
+    const out = html("new");
+    expect(out).toContain("Search Teams");
+    expect(out).toContain("Top Games today");
+    expect(out).toContain("Live Streams");
+    expect(out).toContain("$BONKER");
+    expect(html("live")).not.toContain("Live Streams");
+  });
+
+  it("renders held Games as tiles and followed ones as rows, with the sign-in nudge dismissible", () => {
+    const snap = { ...sceneSnapshot("live"), follows: ["Arsenal", "Inter", "La Liga", "Bayern"] };
+    const out = renderToString(<GameDayScreen view={buildScreen({ ...snap, wallet: { ...snap.wallet, signedIn: false } }, initialUi({ tab: "games" }))} dispatch={() => {}} toast={null} />);
+    expect(out).toContain("Sign in to keep your Follows on every device.");
+    expect(out).toContain("Dismiss");
+    expect(out).toContain("Bayern 0–0 Dortmund");
+  });
+
   it("renders only the notice when blocked", () => {
     expect(html("blocked")).toContain("Not available in your region");
   });

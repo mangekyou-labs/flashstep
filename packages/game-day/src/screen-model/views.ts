@@ -204,6 +204,8 @@ export type ScreenView =
       kind: "screen";
       header: HeaderView;
       banners: string[];
+      /** "Sign in to keep your Follows on every device.", once, until dismissed. */
+      followNudge: string | null;
       tab: TabId;
       positions: PositionsView;
       games: GamesView;

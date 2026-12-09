@@ -811,10 +811,12 @@ function buildBanners(snap: Snapshot, ui: UiState, games: GameState[], streams: 
   if (watched.some(g => g.scoreStale)) banners.push("Scores delayed.");
   const late = streams.flatMap(s => s.markets).filter(m => m.late).length;
   if (late > 0) banners.push(`Crank delayed. ${late} market${late > 1 ? "s" : ""} waiting for a result.`);
-  if (!snap.wallet.signedIn && snap.follows.length >= 3 && !ui.nudgeDismissed)
-    banners.push("Sign in to keep your Follows on every device.");
   return banners;
 }
+
+/** One dismissible line after the third Follow, for a signed-out Trader. It blocks nothing. */
+const followNudge = (snap: Snapshot, ui: UiState): string | null =>
+  !snap.wallet.signedIn && snap.follows.length >= 3 && !ui.nudgeDismissed ? "Sign in to keep your Follows on every device." : null;
 
 export function buildScreen(snap: Snapshot, ui: UiState): ScreenView {
   if (snap.region === "blocked")
@@ -829,6 +831,7 @@ export function buildScreen(snap: Snapshot, ui: UiState): ScreenView {
     kind: "screen",
     header: buildHeader(snap, games, streams),
     banners: buildBanners(snap, ui, games, streams),
+    followNudge: followNudge(snap, ui),
     tab: ui.tab,
     positions: buildPositions(snap, ui, games, streams),
     games: buildGames(snap, ui, games),

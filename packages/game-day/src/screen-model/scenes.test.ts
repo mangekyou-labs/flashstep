@@ -160,10 +160,11 @@ describe("scene: new", () => {
   it("offers a Follow nudge only once the Trader has three Follows and is signed out", () => {
     const snap = { ...sceneSnapshot("new"), follows: ["Arsenal", "Inter", "La Liga"] };
     const v = buildScreen(snap, initialUi());
-    expect(v.kind === "screen" && v.banners).toEqual(["Sign in to keep your Follows on every device."]);
+    expect(v.kind === "screen" && v.followNudge).toBe("Sign in to keep your Follows on every device.");
+    expect(v.kind === "screen" && v.banners).toEqual([]); // a nudge is not a warning
     const dismissed = buildScreen(snap, initialUi({ nudgeDismissed: true }));
-    expect(dismissed.kind === "screen" && dismissed.banners).toEqual([]);
-    expect(screen("new").banners).toEqual([]);
+    expect(dismissed.kind === "screen" && dismissed.followNudge).toBeNull();
+    expect(screen("new").followNudge).toBeNull();
   });
 
   it("asks a signed-out Trader to sign in before trading", () => {

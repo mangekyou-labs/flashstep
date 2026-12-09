@@ -211,7 +211,7 @@ describe("What can be Followed", () => {
 describe("The sign-in nudge", () => {
   const three = ["Arsenal", "Inter", "La Liga"];
   const banners = (follows: string[], over: Partial<Snapshot> = {}, ui: Partial<UiState> = {}) =>
-    screen(snap({ follows, ...over }), ui).banners.filter(b => b.startsWith("Sign in"));
+    [screen(snap({ follows, ...over }), ui).followNudge].filter(Boolean);
   it("shows one line after the third Follow, not before", () => {
     expect(banners(three.slice(0, 2))).toEqual([]);
     expect(banners(three)).toEqual(["Sign in to keep your Follows on every device."]);

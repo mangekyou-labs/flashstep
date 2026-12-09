@@ -25,6 +25,19 @@ describe("GameDayScreen", () => {
     expect(html("live", initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" } }))).toContain("Buy YES · $5.00");
   });
 
+  it("offers sharing from Game and Stream market details", () => {
+    expect(html("live", initialUi({ detail: { kind: "game", id: "ars-che", mode: "buy" } }))).toContain(">Share</button>");
+    expect(html("live", initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" } }))).toContain(">Share</button>");
+  });
+
+  it("shows the shared card above the visitor's own Game detail", () => {
+    const view = buildScreen(sceneSnapshot("new"), initialUi({ detail: { kind: "game", id: "ars-che", mode: "buy" } }));
+    const out = renderToString(<GameDayScreen view={view} dispatch={() => {}} toast={null} shared={{ kind: "game", id: "ars-che", card: { kind: "game", home: "Arsenal", away: "Chelsea", result: "home", side: "NO", entry: 30, now: 45 } }} />);
+    expect(out).toContain("Return +50%.");
+    expect(out.indexOf('aria-label="Shared card"')).toBeLessThan(out.indexOf('aria-label="Result"'));
+    expect(out).toContain("Sign in to trade");
+  });
+
   it("renders the resolver key and the Predict disclosure on a Stream market", () => {
     const out = html("new", initialUi({ detail: { kind: "market", id: "bonker-up", mode: "buy" } }));
     expect(out).toContain("Resolver key: 8Fq3…vN2k");

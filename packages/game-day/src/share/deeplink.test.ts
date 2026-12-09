@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildScreen, initialUi, sceneSnapshot, type SlateGame, type Snapshot } from "~/screen-model";
 import { NOW } from "~/screen-model/fixtures";
-import { followFromLink, openFromLink, type DeepLink } from "./deeplink";
+import { cardFromQuery } from "./card";
+import { followFromLink, openFromLink, parseDeepLink, type DeepLink } from "./deeplink";
 
 const game = (id: string, over: Partial<SlateGame> = {}): SlateGame => ({
   id,
@@ -77,5 +78,24 @@ describe("Follow links", () => {
     expect(followFromLink(snap({ teams, follows: ["arsenal"] }), { kind: "team", slug: "arsenal" })).toBeNull();
     expect(followFromLink(snap({ teams }), { kind: "team", slug: "dogwifhat" })).toBeNull();
     expect(followFromLink(snap(), { kind: "league", name: "Nowhere League" })).toBeNull();
+  });
+});
+
+describe("reading a link", () => {
+  const parse = (path: string, q = "") => parseDeepLink(path, new URLSearchParams(q), cardFromQuery);
+  it("reads share links, with the card", () => {
+    expect(parse("/g/evt-1", "k=game&h=A&a=B&r=away")).toMatchObject({ kind: "game", id: "evt-1", result: "away", card: { kind: "game", home: "A" } });
+    expect(parse("/m/pnut%205", "k=market&t=PNUT")).toMatchObject({ kind: "market", id: "pnut 5" });
+    expect(parse("/t/arsenal")).toEqual({ kind: "team", slug: "arsenal" });
+    expect(parse("/l/Premier%20League")).toEqual({ kind: "league", name: "Premier League" });
+  });
+  it("reads an alert's link, /?open=game:<id>, as the same thing", () => {
+    expect(parse("/", "open=game:evt-1")).toEqual({ kind: "game", id: "evt-1", card: null });
+    expect(parse("/", "open=market:m1")).toEqual({ kind: "market", id: "m1", card: null });
+  });
+  it("anything else is no link", () => {
+    expect(parse("/")).toBeNull();
+    expect(parse("/settle")).toBeNull();
+    expect(parse("/x/y")).toBeNull();
   });
 });

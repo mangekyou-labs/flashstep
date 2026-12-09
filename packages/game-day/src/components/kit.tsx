@@ -48,13 +48,14 @@ export function Spark({ data, w = 72, h = 22 }: { data: number[]; w?: number; h?
   );
 }
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose, onEscape, children }: { title: string; onClose: () => void; onEscape?: () => void; children: ReactNode }) {
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={onClose}>
       <div
         role="dialog"
         aria-label={title}
         onClick={e => e.stopPropagation()}
+        onKeyDown={onEscape ? e => { if (e.key === "Escape") onEscape(); } : undefined}
         className="h-full w-full overflow-y-auto bg-white p-4 text-[#1c1c1a] shadow-xl sm:w-[28rem] dark:bg-[#171a18] dark:text-[#f3f4f2]"
       >
         <div className="mb-3 flex items-center justify-between">

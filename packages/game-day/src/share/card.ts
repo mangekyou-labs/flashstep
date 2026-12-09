@@ -5,9 +5,9 @@
  */
 import type { Result, Side } from "~/screen-model";
 
-export type Outcome = "won" | "lost" | "split";
+export type Outcome = "won" | "lost" | "split" | "refund";
 
-type Position = { side?: Side; entry?: number; now?: number; outcome?: Outcome; usdIn?: number; showUsd?: boolean };
+type Position = { side?: Side; entry?: number; now?: number; outcome?: Outcome; usdIn?: number; showUsd?: boolean; subject?: string };
 
 export type CardSpec =
   | ({ kind: "game"; home: string; away: string; result: Result; prices?: Record<Result, number> } & Position)
@@ -17,7 +17,7 @@ export type ShareCard = { title: string; line: string; footer: string };
 
 const RESULTS: Result[] = ["home", "draw", "away"];
 const SIDES: Side[] = ["YES", "NO"];
-const OUTCOMES: Outcome[] = ["won", "lost", "split"];
+const OUTCOMES: Outcome[] = ["won", "lost", "split", "refund"];
 
 const pct = (entry: number, value: number) => {
   const r = Math.round((value / entry - 1) * 100);
@@ -27,7 +27,8 @@ const pct = (entry: number, value: number) => {
 function positionLine(subject: string, p: Position, demo: boolean): string | null {
   if (!p.side || p.entry === undefined) return null;
   let s = `A Trader's ${p.side}${subject ? ` on ${subject}` : ""}: bought at ${p.entry}¢`;
-  if (p.outcome) {
+  if (p.outcome === "refund") s += ". Settled, refunded. Return +0%.";
+  else if (p.outcome) {
     const paid = p.outcome === "won" ? 100 : p.outcome === "lost" ? 0 : 50;
     const what = p.outcome === "split" ? "split at 50¢ a share" : `${p.side} ${p.outcome}`;
     s += `. Settled, ${what}. Return ${pct(p.entry, paid)}.`;
@@ -48,7 +49,7 @@ export function buildCard(spec: CardSpec): ShareCard {
   const name = { home: spec.home, draw: "Draw", away: spec.away } as const;
   const pick = spec.result === "draw" ? "the Draw" : `${name[spec.result]} to win`;
   const line =
-    positionLine(pick, spec, false) ??
+    positionLine(spec.subject ?? pick, spec, false) ??
     (spec.outcome
       ? `Settled: ${spec.result === "draw" ? "Draw" : `${name[spec.result]} won`}.`
       : spec.prices
@@ -69,20 +70,23 @@ export function cardToQuery(spec: CardSpec): string {
   if (spec.entry !== undefined) q.set("e", String(spec.entry));
   if (spec.now !== undefined) q.set("n", String(spec.now));
   if (spec.outcome) q.set("o", spec.outcome);
-  if (spec.kind === "game" && spec.usdIn !== undefined) q.set("u", String(spec.usdIn));
-  if (spec.kind === "game" && spec.showUsd) q.set("usd", "1");
+  if (spec.kind === "game" && spec.subject) q.set("subject", spec.subject);
+  if (spec.kind === "game" && spec.showUsd && spec.usdIn !== undefined) {
+    q.set("u", String(spec.usdIn));
+    q.set("usd", "1");
+  }
   return q.toString();
 }
 
 const text = (v: string | null): string | null => {
-  const t = (v ?? "").replace(/[<>]/g, "").replace(/\p{Cc}/gu, "").trim().slice(0, 60);
-  if (!t || /^[1-9A-HJ-NP-Za-km-z]{32,}$/.test(t)) return null; // a name is never an address
-  return t;
+  const t = (v ?? "").replace(/[<>]/g, "").replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
+  if (!t || /\b(?:[1-9A-HJ-NP-Za-km-z]{32,}|0x[a-f\d]{40})\b/i.test(t) || /\b(?:bet|odds)\b/i.test(t)) return null;
+  return t.slice(0, 60);
 };
 const cents = (v: string | null): number | undefined => {
   if (v === null) return undefined;
   const n = Number(v);
-  return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n) : Number.NaN;
+  return v.trim() !== "" && Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n) : Number.NaN;
 };
 
 /** Parses a card from a link. Anything malformed gives null, never a half-built card. */
@@ -91,7 +95,7 @@ export function cardFromQuery(q: URLSearchParams): CardSpec | null {
   const outcome = q.get("o") as Outcome | null;
   const entry = cents(q.get("e"));
   const now = cents(q.get("n"));
-  if ((side && !SIDES.includes(side)) || (outcome && !OUTCOMES.includes(outcome)) || Number.isNaN(entry) || Number.isNaN(now)) return null;
+  if ((side && !SIDES.includes(side)) || (outcome && !OUTCOMES.includes(outcome)) || Number.isNaN(entry) || Number.isNaN(now) || entry === 0 || (!!side !== (entry !== undefined))) return null;
   const pos: Position = {};
   if (side) pos.side = side;
   if (entry !== undefined) pos.entry = entry;
@@ -100,7 +104,7 @@ export function cardFromQuery(q: URLSearchParams): CardSpec | null {
   const kind = q.get("k");
   if (kind === "market") {
     const title = text(q.get("t"));
-    return title ? { kind, title, ...pos } : null;
+    return title && outcome !== "refund" ? { kind, title, ...pos } : null;
   }
   if (kind !== "game") return null;
   const home = text(q.get("h"));
@@ -114,8 +118,12 @@ export function cardFromQuery(q: URLSearchParams): CardSpec | null {
     if ([h, d, a].some(v => !Number.isFinite(v) || v < 0 || v > 100)) return null;
     spec.prices = { home: h, draw: d, away: a };
   }
+  const subject = text(q.get("subject"));
+  if (side && subject) spec.subject = subject;
   const u = q.get("u");
-  if (u !== null && Number.isFinite(Number(u)) && Number(u) >= 0) spec.usdIn = Number(u);
-  if (q.get("usd") === "1") spec.showUsd = true;
+  if (side && q.get("usd") === "1" && u && Number.isFinite(Number(u)) && Number(u) >= 0 && Number(u) < 1e12) {
+    spec.usdIn = Number(u);
+    spec.showUsd = true;
+  }
   return spec;
 }

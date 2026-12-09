@@ -57,3 +57,14 @@ describe("share card query", () => {
     expect(cardFromQuery(q)).toBeNull();
   });
 });
+
+it("only puts dollar amounts in a position link when the Trader opts in", () => {
+  const spec: CardSpec = { ...game, side: "YES", entry: 40, now: 50, usdIn: 12.4 };
+  expect(new URLSearchParams(cardToQuery(spec)).has("u")).toBe(false);
+  expect(new URLSearchParams(cardToQuery({ ...spec, showUsd: true })).get("u")).toBe("12.4");
+});
+
+it("rejects a card with an address embedded in its title or a zero entry", () => {
+  expect(cardFromQuery(new URLSearchParams("k=market&t=Coin%208Fq3aTgZu4mWk1cXrLhJ9aYb7sDe5nQ2oVxCzPrv9sWe"))).toBeNull();
+  expect(cardFromQuery(new URLSearchParams("k=market&t=Coin&side=YES&e=0&n=10"))).toBeNull();
+});

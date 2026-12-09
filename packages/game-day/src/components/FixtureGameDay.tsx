@@ -23,6 +23,7 @@ import { useFollowLink } from "./useFollowLink";
 import { loadCheckerFromApp } from "~/check/check";
 import { fixtureSamples, runCheck } from "~/check/run";
 import { GameDayScreen } from "./GameDayScreen";
+import { LocalForkGameDay } from "./LocalForkGameDay";
 import { LiveGameDay } from "./LiveGameDay";
 
 export function FixtureGameDay({ region = "full", link = null }: { region?: Region; link?: DeepLink | null }) {
@@ -30,10 +31,11 @@ export function FixtureGameDay({ region = "full", link = null }: { region?: Regi
   const raw = sp.get("scene");
   // NEXT_PUBLIC_SLATE_URL points at the Slate service; ?scene= keeps the fixtures.
   if (region === "blocked") return <Inner key="blocked" scene="blocked" tab="positions" region={region} link={null} />;
-  if (raw === "fork" && region !== "full") return <Inner key="readonly" scene="readonly" tab="positions" region={region} link={null} />;
+  if ((raw === "fork" || raw === "fork-local") && region !== "full") return <Inner key="readonly" scene="readonly" tab="positions" region={region} link={null} />;
   const slateUrl = process.env.NEXT_PUBLIC_SLATE_URL;
   const targetTab = sp.get("tab");
   const tab = targetTab === "games" || targetTab === "streams" ? targetTab : undefined;
+  if (raw === "fork-local" && process.env.NODE_ENV === "development") return <LocalForkGameDay tab={tab ?? "streams"} />;
   const followLink = link?.kind === "team" || link?.kind === "league";
   if (slateUrl && raw === null) return <LiveGameDay url={slateUrl} region={region} tab={followLink ? "games" : tab ?? "games"} link={link} />;
   const scene = isScene(raw) ? raw : "live";

@@ -47,6 +47,40 @@ function readingData(update: ChainUpdate) {
   };
 }
 
+export function decodeStreamMarket(update: ChainUpdate, now: number) {
+  const bytes = decode(update, MARKET, 379);
+  if (!bytes) return undefined;
+  const market = decodeMarket(bytes);
+  if (market.lZero <= 0n) return undefined;
+  const fork = bytes.length >= 600;
+  const view = new DataView(bytes.buffer);
+  const opensAt = fork ? Number(view.getBigInt64(397, true)) : market.startTs;
+  const startPinnedAt = fork ? Number(view.getBigInt64(448, true)) : market.startTs;
+  const endPinnedAt = fork ? Number(view.getBigInt64(456, true)) : market.endTs + 30;
+  const remaining = Math.max(1, market.endTs - Math.max(now, opensAt));
+  const z = Number(u128(view, 224) - u128(view, 208)) / (Number(market.lZero) * Math.sqrt(remaining));
+  const chance = chanceFor(z);
+  const source: StreamMarketSource = {
+    id: update.pubkey,
+    title: market.name,
+    template: (fork ? bytes[407] === 1 : / above /i.test(market.name)) ? "mcap" : "updown",
+    windowMin: (fork ? endPinnedAt - startPinnedAt > 600 : /\b15\b/.test(market.name)) ? 15 : 5,
+    opensAt,
+    closesAt: market.endTs,
+    lookbackSecs: endPinnedAt - market.endTs,
+    chance,
+    history: [chance],
+    feeBps: fork ? view.getUint16(405, true) : undefined,
+    resolver: market.authority,
+    outcome: market.resolved ? (["", "yes", "no", "split"] as const)[market.winningSide] || undefined : undefined,
+  };
+  return {
+    fork, market, source, startPinnedAt, endPinnedAt,
+    readingMarket: fork ? keyAt(bytes, 416) : update.pubkey,
+    streamer: fork ? keyAt(bytes, 536) : EMPTY_ADDRESS,
+  };
+}
+
 export function projectLiveStreams(
   catalog: ConsoleStream[],
   marketAccounts: Record<string, ChainUpdate>,
@@ -76,20 +110,12 @@ export function projectLiveStreams(
     });
   }
   for (const update of Object.values(marketAccounts)) {
-    const bytes = decode(update, MARKET, 379);
-    if (!bytes) continue;
-    const market = decodeMarket(bytes);
-    if (market.lZero <= 0n) continue;
-    const fork = bytes.length >= 600;
-    const view = new DataView(bytes.buffer);
-    const opensAt = fork ? Number(view.getBigInt64(397, true)) : market.startTs;
-    const readingMarket = fork ? keyAt(bytes, 416) : update.pubkey;
-    const endPinnedAt = fork ? Number(view.getBigInt64(456, true)) : market.endTs + 30;
-    const startPinnedAt = fork ? Number(view.getBigInt64(448, true)) : market.startTs;
+    const decoded = decodeStreamMarket(update, now);
+    if (!decoded) continue;
+    const { fork, market, source, startPinnedAt, endPinnedAt, readingMarket, streamer } = decoded;
     const start = byMarketAndPin.get(`${readingMarket}:${startPinnedAt}`);
     const end = byMarketAndPin.get(`${readingMarket}:${endPinnedAt}`);
     const mint = (start ?? end)?.mint;
-    const streamer = fork ? keyAt(bytes, 536) : EMPTY_ADDRESS;
     const matches = registrations.filter(record =>
       (mint ? record.mint === mint : !fork && !!record.coin && market.name.startsWith(`${record.coin} `))
       && (streamer === EMPTY_ADDRESS || streamer === record.streamer),
@@ -98,28 +124,13 @@ export function projectLiveStreams(
     const stream = streams.get(matches[0].id);
     if (!stream) continue;
 
-    const remaining = Math.max(1, market.endTs - Math.max(now, opensAt));
-    const z = Number(u128(view, 224) - u128(view, 208)) / (Number(market.lZero) * Math.sqrt(remaining));
-    const chance = chanceFor(z);
-    const outcome = market.resolved ? (["", "yes", "no", "split"] as const)[market.winningSide] || undefined : undefined;
     const report: ReportSource["readings"] = [];
     if (start?.finalized) report.push({ ...start, label: "Start Reading" });
     if (end?.finalized) report.push({ ...end, label: "End Reading" });
-    const source: StreamMarketSource = {
-      id: update.pubkey,
-      title: market.name,
-      template: (fork ? bytes[407] === 1 : / above /i.test(market.name)) ? "mcap" : "updown",
-      windowMin: (fork ? endPinnedAt - startPinnedAt > 600 : /\b15\b/.test(market.name)) ? 15 : 5,
-      opensAt,
-      closesAt: market.endTs,
-      lookbackSecs: endPinnedAt - market.endTs,
-      chance,
-      history: [chance],
-      resolver: market.authority,
-      outcome,
-      splitWhy: outcome === "split" && report.length === 2 ? report.some(reading => reading.thin) ? "thin" : "tie" : undefined,
-      report: report.length === 2 ? { readings: report } : undefined,
-    };
+    if (report.length === 2) {
+      source.report = { readings: report };
+      if (source.outcome === "split") source.splitWhy = report.some(reading => reading.thin) ? "thin" : "tie";
+    }
     stream.markets.push(source);
     if (end?.finalized) readings[source.id] = { samples: end.sampleCount, needed: 20, slices: { filled: Math.max(0, 6 - end.emptySlices), total: 6 } };
   }

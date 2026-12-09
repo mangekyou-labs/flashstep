@@ -147,8 +147,8 @@ export type LiquidityVaultPosition = {
 };
 
 export type Snapshot = {
-  /** Fork data is only presented in the gated preview until the phase 2 launch conditions are met. */
-  streamMarketMode?: "fork-preview";
+  /** Fork trading is enabled only in the loopback development runtime. */
+  streamMarketMode?: "fork-preview" | "fork-local";
   liquidityVault?: LiquidityVaultPosition;
   now: number; // unix s, the clock
   region: Region;

@@ -64,8 +64,10 @@ const leagueChips = (games: GameState[]): string[] => {
 const resultLabel = (g: GameState, r: Result): string => (r === "draw" ? "Draw" : r === "home" ? g.src.home : g.src.away);
 const gameName = (g: GameState): string =>
   `${g.src.home} ${g.status === "upcoming" ? "v" : `${g.src.score[0]}–${g.src.score[1]}`} ${g.src.away}`;
+const forkMarket = (snap: Snapshot): boolean => snap.streamMarketMode !== undefined;
+const unknownMoney = { text: "--", tone: "flat" } as const;
 const forkPreview = (snap: Snapshot): boolean => snap.streamMarketMode === "fork-preview";
-const streamDemoTag = (snap: Snapshot): string => forkPreview(snap) ? "" : " · Demo";
+const streamDemoTag = (snap: Snapshot): string => forkMarket(snap) ? "" : " · Demo";
 const isFollowed = (follows: string[], g: GameState): boolean => isFollowedGame(follows, g.src);
 
 /* ---------- chips and labels ---------- */
@@ -185,12 +187,12 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
         key: m.id,
         at,
         dot: settled ? (v > 0 ? "claim" : "idle") : at < 120 ? "soon" : "idle",
-        demo: !forkPreview(snap),
+        demo: !forkMarket(snap),
         title: `${s.src.coin} ${m.src.title}`,
         side: pos.side,
         sub: marketChip(m).label,
         value: usd(v),
-        pl: signedMoney(v - pos.cost),
+        pl: snap.streamMarketMode === "fork-local" ? unknownMoney : signedMoney(v - pos.cost),
         action: forkPreview(snap) ? undefined : settled
           ? { label: v > 0 ? "Claim" : "Clear", kind: v > 0 ? "claim" : "sell", disabled: false, intent: { type: "claim-market", marketId: m.id } }
           : m.status === "trading"
@@ -309,7 +311,7 @@ function buildPositions(snap: Snapshot, ui: UiState, games: GameState[], streams
       })),
     }));
 
-  const isFork = forkPreview(snap);
+  const isFork = forkMarket(snap);
   const vault = isFork ? snap.liquidityVault : undefined;
   const liquidity = isFork ? [] : streams.flatMap(s =>
     s.markets
@@ -337,7 +339,7 @@ function buildPositions(snap: Snapshot, ui: UiState, games: GameState[], streams
         : null,
     whatIfGames,
     exposure: {
-      real: isFork ? exposureLine("USDC", false, {
+      real: snap.streamMarketMode === "fork-local" ? { title: "USDC", demo: false, ifSoldNow: usd(ex.demo.value), mostWin: "--", mostLose: "--" } : isFork ? exposureLine("USDC", false, {
         value: ex.real.value + ex.demo.value,
         maxWin: ex.real.maxWin + ex.demo.maxWin,
         maxLoss: ex.real.maxLoss + ex.demo.maxLoss,
@@ -511,7 +513,7 @@ function streamerPositionText(m: MarketState): string | null {
   return p === null ? "Streamer holds nothing here" : `Streamer holds ${p.side} · ${p.shares} shares`;
 }
 
-function marketCard(m: MarketState, isFork: boolean): MarketCardView {
+function marketCard(m: MarketState, mode: Snapshot["streamMarketMode"]): MarketCardView {
   const settled = marketSettled(m);
   const trade = m.status === "trading";
   const pos = m.src.position;
@@ -540,8 +542,8 @@ function marketCard(m: MarketState, isFork: boolean): MarketCardView {
     position: pos
       ? {
           text: `You hold ${pos.side} · ${usd(v)}`,
-          pl: signedMoney(v - pos.cost),
-          action: isFork ? null : settled
+          pl: mode === "fork-local" ? unknownMoney : signedMoney(v - pos.cost),
+          action: mode === "fork-preview" ? null : settled
             ? { label: "Claim", intent: { type: "claim-market", marketId: m.id } }
             : trade
               ? { label: "Sell", intent: { type: "open-market", id: m.id, mode: "sell" } }
@@ -555,7 +557,7 @@ function buildStreams(snap: Snapshot, ui: UiState, streams: StreamState[]): Stre
   const sel = streams.find(s => s.src.id === ui.streamId) ?? streams[0];
   const nextClose = sel?.markets.filter(m => m.status === "trading").sort((a, b) => a.closesIn - b.closesIn)[0];
   return {
-    forkPreview: forkPreview(snap),
+    forkPreview: forkMarket(snap),
     tabs: streams.map(s => ({
       id: s.src.id,
       coin: s.src.coin,
@@ -576,7 +578,7 @@ function buildStreams(snap: Snapshot, ui: UiState, streams: StreamState[]): Stre
           ),
           platform: sel.src.platform,
           viewers: `${sel.src.viewers.toLocaleString("en-US")} watching`,
-          markets: sel.markets.map(m => marketCard(m, forkPreview(snap))),
+          markets: sel.markets.map(m => marketCard(m, snap.streamMarketMode)),
         }
       : null,
   };
@@ -624,7 +626,7 @@ const STREAM_AMOUNTS = [5, 10, 50, 250];
 function buildTicket(i: TicketInput): TicketView {
   const { snap, ui, isGame, mode, side } = i;
   const w = snap.wallet;
-  const isFork = !isGame && forkPreview(snap);
+  const isFork = !isGame && forkMarket(snap);
   const feeRate = (isFork ? i.streamFeeBps ?? 500 : 200) / 10_000;
   const feeLabel = `Fee ${feeRate * 100}%`;
   const amountText = ui.amountText ?? (isGame ? "10" : "5");
@@ -646,12 +648,12 @@ function buildTicket(i: TicketInput): TicketView {
       "This would push the chance past the 10¢–90¢ limit. We won't ask your wallet to sign. Try a smaller amount.";
   } else if (mode === "sell") {
     rows.push(
-      { label: "You hold", value: `${i.heldUnits.toFixed(1)} ${unit}, paid ${usd(i.heldCost)}` },
+      { label: "You hold", value: `${i.heldUnits.toFixed(1)} ${unit}${snap.streamMarketMode === "fork-local" ? "" : `, paid ${usd(i.heldCost)}`}` },
       { label: "You receive about", value: usd(sellValue) },
-      { label: "Profit or loss", value: usd(sellValue - i.heldCost, true) },
+      { label: "Profit or loss", value: snap.streamMarketMode === "fork-local" ? "Cost basis unavailable" : usd(sellValue - i.heldCost, true) },
     );
     if (!isGame) rows.push({ label: feeLabel, value: usd(i.heldValue * feeRate) });
-    if (isFork) rows.push({ label: "Network fee", value: "Paid in USDC through Kora" });
+    if (isFork) rows.push({ label: "Network fee", value: snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora" });
   } else {
     rows.push(
       { label: "You get about", value: `${pv.out.toFixed(1)} ${unit}` },
@@ -665,7 +667,7 @@ function buildTicket(i: TicketInput): TicketView {
         value: `${usd(pv.payout)} (${usd(pv.payout - amount, true)})`,
       },
       { label: "If it loses", value: usd(-amount) },
-      { label: "Network fee", value: isGame ? "about 0.00001 SOL, you pay" : isFork ? "Paid in USDC through Kora" : "Free in the demo" },
+      { label: "Network fee", value: isGame ? "about 0.00001 SOL, you pay" : isFork ? (snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora") : "Free in the demo" },
       ...(isGame ? [{ label: "What was checked", value: "Only your deposit. The fill happens on Polymarket." }] : []),
     );
   }
@@ -673,7 +675,7 @@ function buildTicket(i: TicketInput): TicketView {
   type Button = TicketView["button"];
   const none = (label: string, note: string | null = null): Button => ({ label, kind: "none", disabled: true, note });
   let button: Button;
-  if (isFork) button = none("Stream trading unavailable", "This is a preview. Real-money launch is pending.");
+  if (!isGame && forkPreview(snap)) button = none("Stream trading unavailable", "This is a preview. Real-money launch is pending.");
   else if (mode === "sell") {
     button = stale
       ? none(staleMsg)
@@ -684,7 +686,8 @@ function buildTicket(i: TicketInput): TicketView {
   else if (!isGame && w.noDevnet && w.signedIn)
     button = none("Your wallet doesn't support the demo network", "Sign in with email to use the embedded wallet.");
   else if (!w.signedIn) button = { label: "Sign in to trade", kind: "sign-in", disabled: false, note: null };
-  else if (!isGame && w.demo < amount) button = { label: "Get $100 demo USDC", kind: "faucet", disabled: false, note: null };
+  else if (isFork && w.usdc < amount + 0.01) button = none("Insufficient test USDC for the order and network fee");
+  else if (!isGame && !isFork && w.demo < amount) button = { label: "Get $100 demo USDC", kind: "faucet", disabled: false, note: null };
   else if (isGame && (w.usdc < amount || w.sol < 0.005))
     button = { label: "Add USDC to trade Games", kind: "deposit", disabled: false, note: null };
   else if (isGame ? !w.ackGame : !w.ackStream)
@@ -735,7 +738,7 @@ function buildGameDetail(snap: Snapshot, ui: UiState, games: GameState[]): Detai
     whoSettles: {
       title: "Who settles this?",
       body: "Polymarket decides the result, not us. Jupiter places your order on Polymarket and pays out. If Polymarket's market is disputed or voided, you wait for it.",
-      worstCase: `Worst case: you lose ${usd(g.held.reduce((a, p) => a + (gameSettled(g) ? 0 : p.cost), 0) + (showTicket && d.mode === "buy" ? (Number(ui.amountText ?? "10") || 0) : 0))}, what you paid for positions here${showTicket && d.mode === "buy" ? " plus this ticket" : ""}.`,
+      worstCase: snap.streamMarketMode === "fork-local" ? "An outcome share can become worthless." : `Worst case: you lose ${usd(g.held.reduce((a, p) => a + (gameSettled(g) ? 0 : p.cost), 0) + (showTicket && d.mode === "buy" ? (Number(ui.amountText ?? "10") || 0) : 0))}, what you paid for positions here${showTicket && d.mode === "buy" ? " plus this ticket" : ""}.`,
     },
     regionNote:
       gamesClosed(snap) === "wallet"
@@ -861,7 +864,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
   const settled = marketSettled(m);
   const side: Side = d.side ?? pos?.side ?? "YES";
   const trading = m.status === "trading";
-  const isFork = forkPreview(snap);
+  const isFork = forkMarket(snap);
   const title = `${s.src.coin} · ${m.src.title}`;
   const matching = pos?.side === side ? streamPosValue(m) : 0;
   const v = pos ? streamPosValue(m) : 0;
@@ -889,7 +892,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     whoSettles: {
       title: "Who settles this?",
       body: isFork ? "The program settles from the public opening and closing Readings. Anyone can settle a market when the Readings are ready." : "Demo. Our crank reports the result from two Readings of the coin's price. Predict can't check it, so every Reading is public.",
-      worstCase: `Worst case: you lose ${usd(m.src.position?.cost ?? 0)} of ${isFork ? "USDC" : "Demo USDC"}, what you paid.${isFork ? "" : " Demo USDC has no value."}`,
+      worstCase: snap.streamMarketMode === "fork-local" ? "An outcome share can become worthless." : `Worst case: you lose ${usd(m.src.position?.cost ?? 0)} of ${isFork ? "USDC" : "Demo USDC"}, what you paid.${isFork ? "" : " Demo USDC has no value."}`,
     },
     resolver: !isFork && m.src.resolver ? `Resolver key: ${shortKey(m.src.resolver)}` : null,
     sides: trading
@@ -918,7 +921,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     position: pos
       ? {
           text: `Your position: ${pos.side} ${pos.shares.toFixed(0)} shares, worth ${usd(v)}.`,
-          claim: settled && !isFork ? `Claim ${usd(v)} Demo USDC` : null,
+          claim: settled && !forkPreview(snap) ? `Claim ${usd(v)} ${isFork ? "USDC" : "Demo USDC"}` : null,
         }
       : null,
     liquidity: !isFork && m.src.liquidity
@@ -951,9 +954,9 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
 function buildHeader(snap: Snapshot, games: GameState[], streams: StreamState[]): HeaderView {
   if (!snap.wallet.signedIn) return { signedIn: false, title: "Game day" };
   const t = totals(games, streams);
-  if (forkPreview(snap)) return {
+  if (forkMarket(snap)) return {
     signedIn: true,
-    games: { label: "in positions", value: usd(t.real.value + t.demo.value), pl: signedMoney(t.real.pl + t.demo.pl + snap.realized.real + snap.realized.demo) },
+    games: { label: "in positions", value: usd(t.real.value + t.demo.value), pl: snap.streamMarketMode === "fork-local" ? unknownMoney : signedMoney(t.real.pl + t.demo.pl + snap.realized.real + snap.realized.demo) },
     streams: null,
     balances: { usdc: usd(snap.wallet.usdc + snap.wallet.demo), demo: null },
   };
@@ -967,8 +970,9 @@ function buildHeader(snap: Snapshot, games: GameState[], streams: StreamState[])
 
 function buildBanners(snap: Snapshot, ui: UiState, games: GameState[], streams: StreamState[]): string[] {
   const banners: string[] = [];
-  const isFork = forkPreview(snap);
-  if (isFork) banners.push("Fork preview · Stream trading and vault deposits are unavailable.");
+  const isFork = forkMarket(snap);
+  if (snap.streamMarketMode === "fork-local") banners.push("Local fork · Test collateral and a local fee sponsor.");
+  else if (isFork) banners.push("Fork preview · Stream trading and vault deposits are unavailable.");
   const streamStatus = isFork ? "" : " Streams still trade.";
   if (snap.region === "readonly") banners.push(`Games are read-only in your region.${streamStatus}`);
   else if (snap.region === "full" && snap.wallet.ofac) banners.push(`Games aren't available for this wallet.${streamStatus}`);

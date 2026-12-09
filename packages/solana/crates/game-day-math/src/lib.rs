@@ -4,6 +4,8 @@
 //! Prices are SOL (in lamports) per whole token, scaled by [`PRICE_SCALE`] so a sub-lamport
 //! price keeps precision. A Reading is the median of the Samples in its lookback.
 
+pub mod above_cap;
+
 /// Share price in cents for a chance expressed as parts per 10_000, rounded to the nearest cent.
 pub fn cents_from_bps(bps: u32) -> u32 {
     (bps.min(10_000) + 50) / 100

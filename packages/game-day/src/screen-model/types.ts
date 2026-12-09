@@ -116,6 +116,8 @@ export type Snapshot = {
   positions: GamePosition[];
   streams: StreamSource[];
   readings: Record<string, ReadingProgress>; // by market id
+  /** The Crank's leader heartbeat (unix s, null = never seen). Absent = not known (fixtures): no banner. */
+  crank?: { leaderBeatAt: number | null };
   /** P/L already locked in this session by selling or claiming, so selling never lowers the headline. */
   realized: { real: number; demo: number };
 };

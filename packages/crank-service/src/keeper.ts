@@ -55,6 +55,8 @@ export type KeeperConfig = {
   readingsChain?: Pick<KeeperChain, "getAccountData">;
   /** Signs with the resolver key, sends and waits for the transaction to land. */
   send(ixs: Instruction[]): Promise<void>;
+  /** False while the Crank heartbeat is stale ("Crank delayed"): no new market opens then. */
+  canOpenMarkets?: () => Promise<boolean>;
   log(e: Record<string, unknown>): void;
 };
 
@@ -74,6 +76,7 @@ export class MarketKeeper {
    * accounts are made in the same transaction because every swap pays its fee into them.
    */
   async createUpOrDown(a: { marketId: bigint; coin: string; startPinnedAt: number; windowMin: number }) {
+    if (this.#c.canOpenMarkets && !(await this.#c.canOpenMarkets())) throw new Error("Crank delayed: no new markets open while the heartbeat is stale");
     const now = await this.#c.chain.getClockUnix();
     const plan = planUpOrDown({ now, startPinnedAt: a.startPinnedAt, windowMin: a.windowMin });
     const market = await this.#create({ marketId: a.marketId, endTs: plan.endTs, name: `${a.coin} Up in ${a.windowMin} min`, initialPriceBps: SEED_PRICE_BPS });
@@ -109,6 +112,26 @@ export class MarketKeeper {
     return { seeded: true };
   }
 
+  /** Where a scheduled market stands, for a keeper pass that may run on either host. */
+  async marketState(market: Address): Promise<"missing" | "open" | "resolved"> {
+    const d = await this.#c.chain.getAccountData(market);
+    if (!d) return "missing";
+    return decodeMarket(d).resolved ? "resolved" : "open";
+  }
+
+  /** Sends the resolve. The other host may have sent the same one first (both hold the day's resolver key): Predict rejects the second, which is fine. */
+  async #report(market: Address, outcome: Outcome) {
+    try {
+      await this.#c.send([await resolveMarketIx({ signer: this.#c.resolver.address, market, side: winningSideFor(outcome) })]);
+    } catch (e) {
+      const again = await this.#c.chain.getAccountData(market);
+      if (!again || !decodeMarket(again).resolved) throw e;
+      this.#c.log({ event: "duplicate-resolve", market });
+      return;
+    }
+    this.#c.log({ event: "resolved", market, outcome });
+  }
+
   async #resolvable(marketAddr: Address) {
     const bytes = await this.#c.chain.getAccountData(marketAddr);
     if (!bytes) throw new Error("market account not found");
@@ -129,8 +152,7 @@ export class MarketKeeper {
   async resolve(a: { market: Address; startPinnedAt: number; endPinnedAt: number }): Promise<Outcome> {
     await this.#resolvable(a.market);
     const outcome = decideUpOrDown(await this.#readReading(a.market, a.startPinnedAt), await this.#readReading(a.market, a.endPinnedAt));
-    await this.#c.send([await resolveMarketIx({ signer: this.#c.resolver.address, market: a.market, side: winningSideFor(outcome) })]);
-    this.#c.log({ event: "resolved", market: a.market, outcome });
+    await this.#report(a.market, outcome);
     return outcome;
   }
 
@@ -197,8 +219,7 @@ export class MarketKeeper {
   async resolveAboveCap(a: { market: Address; readingKey: Address; thresholdLamports: bigint; endPinnedAt: number }): Promise<Outcome> {
     await this.#resolvable(a.market);
     const outcome = decideAboveCap(a.thresholdLamports, await this.#readReading(a.readingKey, a.endPinnedAt));
-    await this.#c.send([await resolveMarketIx({ signer: this.#c.resolver.address, market: a.market, side: winningSideFor(outcome) })]);
-    this.#c.log({ event: "resolved", market: a.market, outcome });
+    await this.#report(a.market, outcome);
     return outcome;
   }
 }

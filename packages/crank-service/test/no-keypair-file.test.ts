@@ -11,6 +11,7 @@ describe("no keypair file sits on the host", () => {
       // the only files it reads are the lookback and market schedules
       const reads = [...src.matchAll(/readFileSync\(([^)]*)\)/g)].map(m => m[1]);
       if (f === "main.ts") expect(reads).toEqual(['need("CRANK_SCHEDULE"']);
+      else if (f === "host-main.ts") expect(reads).toEqual(['need("CRANK_SCHEDULE"', 'need("KEEPER_SCHEDULE"']);
       else if (f === "keeper-main.ts") expect(reads).toEqual(['need("KEEPER_SCHEDULE"']);
       else expect(reads, f).toEqual([]);
     }

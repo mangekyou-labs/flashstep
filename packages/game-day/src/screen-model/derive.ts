@@ -24,6 +24,14 @@ export const LIVE_TARGET_S = 5;
 export const NO_BUY_STALE_S = 30;
 /** How long after full time Jupiter normally writes the result onchain. */
 export const SETTLE_WAIT_S = 45;
+/** The Crank is "delayed" once its leader heartbeat is older than this. */
+export const CRANK_HEARTBEAT_STALE_S = 15;
+
+export function crankStale(snap: Pick<Snapshot, "now" | "crank">): boolean {
+  if (!snap.crank) return false;
+  return snap.crank.leaderBeatAt === null || snap.now - snap.crank.leaderBeatAt > CRANK_HEARTBEAT_STALE_S;
+}
+
 /** A market this long past its end Reading's lookback with no result is Late. */
 export const CRANK_LATE_AFTER_S = 600;
 
@@ -106,6 +114,8 @@ export type MarketState = {
   /** Seconds past the end Reading's lookback with no result, once Late. */
   lateFor: number;
   late: boolean;
+  /** Not open yet and the Crank is delayed: it will not open until the heartbeat is back. */
+  openingPaused: boolean;
   reading?: ReadingProgress;
 };
 
@@ -113,6 +123,7 @@ export function marketState(
   m: StreamMarketSource,
   now: number,
   readings: Record<string, ReadingProgress>,
+  crankIsStale = false,
 ): MarketState {
   const lookbackEnd = m.closesAt + m.lookbackSecs;
   const status: MarketStatus = m.outcome
@@ -132,6 +143,7 @@ export function marketState(
     lookbackLeft: Math.max(0, lookbackEnd - now),
     lateFor: late ? Math.max(0, now - lookbackEnd) : 0,
     late,
+    openingPaused: status === "opens" && crankIsStale,
     reading: readings[m.id],
   };
 }
@@ -152,7 +164,7 @@ export function streamPosValue(m: MarketState): number {
 export type StreamState = { src: StreamSource; markets: MarketState[] };
 
 export const streamStates = (snap: Snapshot): StreamState[] =>
-  snap.streams.map(s => ({ src: s, markets: s.markets.map(m => marketState(m, snap.now, snap.readings)) }));
+  snap.streams.map(s => ({ src: s, markets: s.markets.map(m => marketState(m, snap.now, snap.readings, crankStale(snap))) }));
 
 export const gameStates = (snap: Snapshot): GameState[] =>
   snap.slate.map(g => gameState(g, snap.positions, snap.now));

@@ -17,6 +17,7 @@ import {
   previewStream,
   sideCents,
   streamPosValue,
+  crankStale,
   streamStates,
   totals,
 } from "./derive";
@@ -73,6 +74,7 @@ function gameChip(g: GameState): Chip {
 }
 
 function marketChip(m: MarketState): Chip {
+  if (m.openingPaused) return { label: "Opening paused", tone: "warn" };
   if (m.status === "opens") return { label: `Opens in ${untilLabel(m.opensIn)}`, tone: "ink" };
   if (m.status === "trading")
     return { label: `Closes in ${untilLabel(m.closesIn)}`, tone: m.closesIn < 60 ? "warn" : "live" };
@@ -708,7 +710,8 @@ function buildBanners(snap: Snapshot, ui: UiState, games: GameState[], streams: 
   if (watched.some(g => g.stale)) banners.push("Game prices delayed.");
   if (watched.some(g => g.scoreStale)) banners.push("Scores delayed.");
   const late = streams.flatMap(s => s.markets).filter(m => m.late).length;
-  if (late > 0) banners.push(`Crank delayed. ${late} market${late > 1 ? "s" : ""} waiting for a result.`);
+  if (crankStale(snap)) banners.push("Crank delayed. No new markets are opening; open markets keep trading.");
+  else if (late > 0) banners.push(`Crank delayed. ${late} market${late > 1 ? "s" : ""} waiting for a result.`);
   if (!snap.wallet.signedIn && snap.follows.length >= 3 && !ui.nudgeDismissed)
     banners.push("Sign in to keep your Follows on every device.");
   return banners;

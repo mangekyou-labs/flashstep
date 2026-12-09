@@ -37,10 +37,10 @@ export function GameDayScreen({ view, dispatch: dispatchOut, toast, accountSlot 
                   {h.games.value} <span className="text-xs font-normal">{h.games.label}</span>{" "}
                   <span style={{ color: moneyColor(h.games.pl) }}>{h.games.pl.text}</span>
                 </p>
-                <p className={`${num} text-xs`}>
+                {h.streams && <p className={`${num} text-xs`}>
                   {h.streams.value} {h.streams.label} <Badge tone="demo">{h.streams.tag}</Badge>{" "}
                   <span style={{ color: moneyColor(h.streams.pl) }}>{h.streams.pl.text}</span>
-                </p>
+                </p>}
               </>
             ) : (
               <p className="font-semibold">{h.title}</p>
@@ -48,9 +48,8 @@ export function GameDayScreen({ view, dispatch: dispatchOut, toast, accountSlot 
           </div>
           {h.signedIn ? (
             <p className={`${ghostButton} !min-h-10 text-left ${num} text-xs leading-tight`}>
-              USDC {h.balances.usdc}
-              <br />
-              Demo {h.balances.demo}
+              {`USDC ${h.balances.usdc}`}
+              {h.balances.demo !== null && <><br />Demo {h.balances.demo}</>}
             </p>
           ) : (
             <button type="button" className={`${inkButton} !min-h-10`} onClick={() => dispatch({ type: "sign-in" })}>

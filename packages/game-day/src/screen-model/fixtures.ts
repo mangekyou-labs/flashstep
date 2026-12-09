@@ -9,7 +9,7 @@ import type { GamePosition, SlateGame, Snapshot, StreamSource, WalletState } fro
 const RESOLVER = "8Fq3pTgZu4mWk1cXrLhJ9aYb7sDe5nQ2oVxCzPrvN2k";
 export const NOW = 1_800_000_000;
 
-export const SCENES = ["live", "new", "stale", "crank-late", "readonly", "blocked", "no-devnet"] as const;
+export const SCENES = ["live", "fork", "new", "stale", "crank-late", "readonly", "blocked", "no-devnet"] as const;
 export type Scene = (typeof SCENES)[number];
 export const isScene = (v: string | null | undefined): v is Scene => SCENES.includes(v as Scene);
 
@@ -275,6 +275,19 @@ const base = (): Snapshot => ({
 export function sceneSnapshot(scene: Scene): Snapshot {
   const s = base();
   switch (scene) {
+    case "fork":
+      return {
+        ...s,
+        streamMarketMode: "fork-preview",
+        liquidityVault: {
+          shares: 1_200,
+          lastEpochValue: 1_245,
+          estimatedValue: 1_273.92,
+          feesToday: 9.42,
+          atRisk: 520,
+          queued: [{ kind: "withdrawal", amount: 50 }],
+        },
+      };
     case "new":
       // A first visit: nothing held, nobody signed in, nothing followed.
       return {

@@ -3,7 +3,7 @@ import { Badge, ChipBadge, Spark, card, ghostButton, hair, moneyColor, num, sele
 
 type Dispatch = (a: Action) => void;
 
-function MarketCard({ m, dispatch }: { m: MarketCardView; dispatch: Dispatch }) {
+function MarketCard({ m, dispatch, forkPreview }: { m: MarketCardView; dispatch: Dispatch; forkPreview: boolean }) {
   return (
     <article className={`${card} p-3`}>
       <div className="flex items-start justify-between gap-2">
@@ -11,7 +11,7 @@ function MarketCard({ m, dispatch }: { m: MarketCardView; dispatch: Dispatch }) 
           <h3 className="text-base font-semibold">{m.title}</h3>
           <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm">
             <ChipBadge chip={m.state} />
-            <Badge tone="demo">Demo</Badge>
+            {!forkPreview && <Badge tone="demo">Demo</Badge>}
           </p>
         </div>
         {m.chance && (
@@ -122,10 +122,10 @@ export function StreamsTab({ v, dispatch }: { v: StreamsView; dispatch: Dispatch
         )}
       </div>
       <div className="space-y-3">
-        {s.markets.map(m => <MarketCard key={m.id} m={m} dispatch={dispatch} />)}
+        {s.markets.map(m => <MarketCard key={m.id} m={m} dispatch={dispatch} forkPreview={v.forkPreview} />)}
       </div>
       <p className="text-sm">
-        Demo markets on a test network, settled by our crank from Readings.{" "}
+        {v.forkPreview ? "Settled by Reading." : "Demo markets on a test network, settled by our crank from Readings."}{" "}
         <button type="button" className="underline" onClick={() => dispatch({ type: "about" })}>How things settle</button>
       </p>
     </div>

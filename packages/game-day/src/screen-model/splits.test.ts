@@ -70,6 +70,6 @@ describe("the Check button", () => {
     expect(detail(() => {}, r).report!.check).toEqual({ label: "Check", state: "disagrees", message: "Report disagrees with Readings (Reading R2: median)" });
   });
   it("disables while running", () => {
-    expect(detail(() => {}, reduceUi(ui({}), { type: "check-running", marketId: "pnut2-thin" })).report!.check.state).toBe("running");
+    expect(detail(() => {}, reduceUi(ui({}), { type: "check-running", marketId: "pnut2-thin" })).report!.check!.state).toBe("running");
   });
 });

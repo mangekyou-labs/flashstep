@@ -148,14 +148,30 @@ export function PositionsTab({ v, discover, dispatch }: { v: PositionsView; disc
         <div className={`${card} p-3`}>
           <div className="flex flex-wrap gap-4">
             <Line l={v.exposure.real} />
-            <Line l={v.exposure.demo} />
+            {v.exposure.demo && <Line l={v.exposure.demo} />}
           </div>
           {v.exposure.whatIfText && <p className="mt-2 border-t pt-2 text-sm">{v.exposure.whatIfText}</p>}
         </div>
       )}
       {v.panel === "liquidity" && (
         <div className={`${card} p-3`}>
-          {v.liquidity.length === 0 ? (
+          {v.liquidityVault ? (
+            <section aria-label="Liquidity">
+              <H2>Liquidity</H2>
+              <dl className="grid grid-cols-2 gap-1 text-sm">
+                {v.liquidityVault.rows.map(row => (
+                  <div key={row.label} className="contents">
+                    <dt>{row.label}</dt>
+                    <dd className={`${num} text-right`}>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <h3 className="mt-3 text-sm font-medium">Queued actions</h3>
+              {v.liquidityVault.queued.length > 0 ? (
+                <ul className="text-sm">{v.liquidityVault.queued.map((action, i) => <li key={i}>{action}</li>)}</ul>
+              ) : <p className="text-sm">No queued actions.</p>}
+            </section>
+          ) : v.liquidity.length === 0 ? (
             <p className="text-sm">No liquidity positions.</p>
           ) : (
             <>

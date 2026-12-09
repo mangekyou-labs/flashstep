@@ -68,3 +68,34 @@ describe("the report on a Split", () => {
     expect(html).toContain("pair redemption");
   });
 });
+
+describe("the fork preview", () => {
+  it("renders one set of Trader totals and keeps the LP vault in its own card", () => {
+    const exposure = html("fork", initialUi({ panel: "details" }));
+    expect(exposure).toContain("$192.75");
+    expect(exposure).toContain("USDC $340.00");
+    expect(exposure).not.toContain("Demo USDC");
+    expect(exposure).not.toContain("Last-epoch value");
+
+    const liquidity = html("fork", initialUi({ panel: "liquidity" }));
+    for (const label of ["Shares", "Last-epoch value", "Estimated value now", "Fees today", "Amount at risk"]) {
+      expect(liquidity).toContain(label);
+    }
+    expect(liquidity).toContain("executes after today");
+    expect(liquidity).not.toContain("If sold now");
+  });
+
+  it("displays Reading settlement and keeps the real-money gate closed", () => {
+    const settled = html("fork", initialUi({ tab: "streams", detail: { kind: "market", id: "pnut2-thin", mode: "buy" } }));
+    expect(settled).toContain("Settled by Reading");
+    expect(settled).toContain("End Reading");
+    expect(settled).not.toContain(">Check</button>");
+    expect(settled).not.toContain("Top-up");
+
+    const trade = html("fork", initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" } }));
+    expect(trade).toContain("Fee 5%");
+    expect(trade).toContain("Paid in USDC through Kora");
+    expect(trade).toContain("Stream trading unavailable");
+    expect(trade).not.toContain("SOL rent");
+  });
+});

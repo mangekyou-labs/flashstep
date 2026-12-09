@@ -253,9 +253,9 @@ export function totals(games: GameState[], streams: StreamState[]) {
 export type Preview = { out: number; avg: number; impact: number; fee: number; minOut: number; payout: number };
 
 /** Stream: pm-AMM-ish. The depth constant stands in for pool depth until the AMM is wired. */
-export function previewStream(chance: number, side: Side, amount: number, slippage: number): Preview {
+export function previewStream(chance: number, side: Side, amount: number, slippage: number, feeRate = 0.02): Preview {
   const p = sideCents(chance, side) / 100;
-  const fee = amount * 0.02;
+  const fee = amount * feeRate;
   const depth = 90;
   const impact = Math.min(0.4, (amount / depth) * 0.45);
   const avg = Math.min(0.97, p + impact / 2);

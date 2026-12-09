@@ -398,3 +398,102 @@ fn compute_units_are_recorded() {
     assert!(max("deposit_liquidity") < 600_000);
     assert!(max("settle") < 100_000);
 }
+
+#[test]
+fn the_trader_gets_the_payout_and_a_different_sponsor_gets_its_token_account_rent_back() {
+    use anchor_spl::{
+        associated_token::{get_associated_token_address, spl_associated_token_account},
+        token::spl_token::{self, instruction::AuthorityType},
+    };
+    use litesvm::LiteSVM;
+    use solana_message::{v0, VersionedMessage};
+    use solana_transaction::versioned::VersionedTransaction;
+
+    let (mut f, _lp, mut trader) = seeded(100 * USDC);
+    let sponsor = Keypair::new();
+    f.svm.airdrop(&sponsor.pubkey(), 100_000_000).unwrap();
+    let sponsor_usdc = Pk::new_unique();
+    f.svm
+        .set_account(
+            sponsor_usdc,
+            token_account(f.collateral, sponsor.pubkey(), 0),
+        )
+        .unwrap();
+    let trader_key = trader.kp.pubkey();
+    trader.yes = get_associated_token_address(&trader_key, &f.yes_mint);
+    let create = spl_associated_token_account::instruction::create_associated_token_account(
+        &sponsor.pubkey(),
+        &trader_key,
+        &f.yes_mint,
+        &spl_token::ID,
+    );
+    let set_close = spl_token::instruction::set_authority(
+        &spl_token::ID,
+        &trader.yes,
+        Some(&sponsor.pubkey()),
+        AuthorityType::CloseAccount,
+        &trader.kp.pubkey(),
+        &[],
+    )
+    .unwrap();
+    let send_sponsored = |svm: &mut LiteSVM, instructions: &[solana_instruction::Instruction]| {
+        svm.expire_blockhash();
+        let message =
+            v0::Message::try_compile(&sponsor.pubkey(), instructions, &[], svm.latest_blockhash())
+                .unwrap();
+        let tx =
+            VersionedTransaction::try_new(VersionedMessage::V0(message), &[&sponsor, &trader.kp])
+                .unwrap();
+        svm.send_transaction(tx).unwrap()
+    };
+    let fee = 10_000;
+    let pay = spl_token::instruction::transfer(
+        &spl_token::ID,
+        &trader.usdc,
+        &sponsor_usdc,
+        &trader_key,
+        &[],
+        fee,
+    )
+    .unwrap();
+    let swap = f.swap_ix(&trader, SwapDirection::UsdcToYes, 5 * USDC, 0);
+    let sponsor_start = f.svm.get_balance(&sponsor.pubkey()).unwrap();
+    let trader_start = f.svm.get_balance(&trader_key).unwrap();
+    let trade = send_sponsored(&mut f.svm, &[cu_limit(), create, set_close, swap, pay]);
+    let rent = f.svm.get_balance(&trader.yes).unwrap();
+    assert_eq!(
+        f.svm.get_balance(&sponsor.pubkey()).unwrap(),
+        sponsor_start - rent - trade.fee
+    );
+    assert_eq!(f.svm.get_balance(&trader_key).unwrap(), trader_start);
+    assert_eq!(f.balance(&sponsor_usdc), fee);
+    assert_eq!(f.balance(&trader.usdc), 95 * USDC - fee);
+    assert_eq!(settle_and_get(&mut f, 100, 110), Outcome::Yes);
+
+    let claim = f.claim_ix(&trader);
+    let close = spl_token::instruction::close_account(
+        &spl_token::ID,
+        &trader.yes,
+        &sponsor.pubkey(),
+        &sponsor.pubkey(),
+        &[],
+    )
+    .unwrap();
+    let own_rent = f.svm.get_balance(&trader.no).unwrap();
+    let sponsor_before = f.svm.get_balance(&sponsor.pubkey()).unwrap();
+    let trader_before = f.svm.get_balance(&trader.kp.pubkey()).unwrap();
+    let (usdc_before, payout) = (f.balance(&trader.usdc), f.balance(&trader.yes));
+    let result = send_sponsored(&mut f.svm, &[claim, close]);
+
+    assert_eq!(f.balance(&trader.usdc), usdc_before + payout);
+    assert_eq!(f.svm.get_balance(&trader.yes).unwrap_or(0), 0);
+    assert_eq!(f.svm.get_balance(&trader.no).unwrap_or(0), 0);
+    assert_eq!(
+        f.svm.get_balance(&trader.kp.pubkey()).unwrap(),
+        trader_before + own_rent
+    );
+    assert_eq!(
+        f.svm.get_balance(&sponsor.pubkey()).unwrap(),
+        sponsor_before + rent - result.fee
+    );
+}

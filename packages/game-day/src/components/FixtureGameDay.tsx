@@ -1,6 +1,6 @@
 "use client";
 
-/** The Game-day screen over fixture sources: pick a scene with ?scene=live|new|stale|crank-late|readonly|blocked|no-devnet. */
+/** The Game-day screen over fixture sources: pick a scene with ?scene=live|fork|new|stale|crank-late|readonly|blocked|no-devnet. */
 import { useSearchParams } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import {
@@ -25,6 +25,8 @@ export function FixtureGameDay({ region = "full" }: { region?: Region }) {
   const sp = useSearchParams();
   const raw = sp.get("scene");
   // NEXT_PUBLIC_SLATE_URL points at the Slate service; ?scene= keeps the fixtures.
+  if (region === "blocked") return <Inner key="blocked" scene="blocked" tab="positions" />;
+  if (raw === "fork" && region !== "full") return <Inner key="readonly" scene="readonly" tab="positions" />;
   const slateUrl = process.env.NEXT_PUBLIC_SLATE_URL;
   if (slateUrl && raw === null) return <LiveGameDay url={slateUrl} region={region} tab={(["games", "streams"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "games") as TabId} />;
   const scene = isScene(raw) ? raw : "live";
@@ -40,6 +42,7 @@ function Inner({ scene, tab }: { scene: Scene; tab: TabId }) {
   const dispatch = useCallback((a: Action) => {
     if (isUiAction(a)) return setUi(u => reduceUi(u, a));
     if (a.type === "check") {
+      if (snapshot.streamMarketMode === "fork-preview") return;
       const report = snapshot.streams.flatMap(s => s.markets).find(m => m.id === a.marketId)?.report;
       if (!report) return;
       setUi(u => reduceUi(u, { type: "check-running", marketId: a.marketId }));

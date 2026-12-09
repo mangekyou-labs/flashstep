@@ -94,8 +94,8 @@ function Report({ r, marketId, dispatch }: { r: NonNullable<Extract<Detail, { ki
           <ul className="list-disc pl-4">{r.topUp.holders.map(h => <li key={h} className={num}>{h}</li>)}</ul>
         </div>
       )}
-      <button type="button" disabled={r.check.state === "running"} onClick={() => dispatch({ type: "check", marketId })} className={`${ghostButton} mt-2 w-full`}>{r.check.label}</button>
-      {r.check.message && <p role="status" className="mt-1 font-medium" style={r.check.state === "disagrees" ? { color: NO_COLOR } : undefined}>{r.check.message}</p>}
+      {r.check && <button type="button" disabled={r.check.state === "running"} onClick={() => dispatch({ type: "check", marketId })} className={`${ghostButton} mt-2 w-full`}>{r.check.label}</button>}
+      {r.check?.message && <p role="status" className="mt-1 font-medium" style={r.check.state === "disagrees" ? { color: NO_COLOR } : undefined}>{r.check.message}</p>}
       <p className="mt-2 opacity-70">{r.unresolvedNote}</p>
     </section>
   );

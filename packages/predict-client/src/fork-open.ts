@@ -43,6 +43,10 @@ export const forkPdas = {
   streamer: (wallet: Address) => pda(text.encode("streamer"), key(wallet)),
   coinBook: (mint: Address) => pda(text.encode("coin"), key(mint)),
   market: (id: bigint) => pda(text.encode("market"), le(id, 8)),
+  yesMint: (market: Address) => pda(text.encode("yes_mint"), key(market)),
+  noMint: (market: Address) => pda(text.encode("no_mint"), key(market)),
+  marketVault: (market: Address) => pda(text.encode("vault"), key(market)),
+  feeVault: (market: Address) => pda(text.encode("fee_vault"), key(market)),
 };
 
 export async function advanceRentIx(a: { streamer: Address; mint: Address; legs: 1 | 2 }): Promise<Instruction> {
@@ -104,10 +108,10 @@ export async function openMarketIx(p: OpenMarketParams): Promise<Instruction> {
       meta(await pda(t("vmkt"), m), W),
       meta(market, W),
       meta(p.collateralMint, R),
-      meta(await pda(t("yes_mint"), m), W),
-      meta(await pda(t("no_mint"), m), W),
-      meta(await pda(t("vault"), m), W),
-      meta(await pda(t("fee_vault"), m), W),
+      meta(await forkPdas.yesMint(market), W),
+      meta(await forkPdas.noMint(market), W),
+      meta(await forkPdas.marketVault(market), W),
+      meta(await forkPdas.feeVault(market), W),
       meta(await pda(t("vyes"), m), W),
       meta(await pda(t("vno"), m), W),
       meta(await pda(t("lp"), m, key(vault)), W),

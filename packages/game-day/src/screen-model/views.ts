@@ -59,8 +59,8 @@ export type PositionsView = {
   whatIfLabel: string;
   whatIfNote: string | null; // shown while What if is on and the details panel is closed
   whatIfGames: WhatIfGameView[];
-  /** Real and Demo lines side by side, never summed. */
-  exposure: { real: ExposureLineView; demo: ExposureLineView; whatIfText: string | null };
+  exposure: { real: ExposureLineView; demo: ExposureLineView | null; whatIfText: string | null };
+  liquidityVault: { rows: { label: string; value: string }[]; queued: string[] } | null;
   liquidity: { key: string; title: string; sub: string; state: "Withdraw" | "locked"; open: Target }[];
 };
 
@@ -117,6 +117,7 @@ export type PlayerView =
   | { kind: "placeholder"; label: string };
 
 export type StreamsView = {
+  forkPreview: boolean;
   tabs: { id: string; coin: string; held: boolean; selected: boolean }[];
   stream: null | {
     id: string;
@@ -169,7 +170,7 @@ export type ReportView = {
   rule: string;
   topUp: { summary: string; holders: string[] } | null;
   unresolvedNote: string;
-  check: { label: "Check"; state: "idle" | "running" | "ok" | "disagrees" | "unavailable"; message: string | null };
+  check: { label: "Check"; state: "idle" | "running" | "ok" | "disagrees" | "unavailable"; message: string | null } | null;
 };
 
 export type DetailView =
@@ -231,8 +232,8 @@ export type HeaderView =
   | {
       signedIn: true;
       games: { label: string; value: string; pl: Money };
-      streams: { label: string; value: string; pl: Money; tag: "Demo" };
-      balances: { usdc: string; demo: string };
+      streams: { label: string; value: string; pl: Money; tag: "Demo" } | null;
+      balances: { usdc: string; demo: string | null };
     };
 
 export type ScreenView =

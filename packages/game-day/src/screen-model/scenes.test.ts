@@ -127,7 +127,7 @@ describe("scene: live", () => {
       "If those results happen, your Games are worth $94.10 (-$42.60 vs now). Streams don't change.",
     );
     expect(p.exposure.real).toMatchObject({ ifSoldNow: "$94.10", mostWin: "+$21.00", mostLose: "-$24.00" });
-    expect(p.exposure.demo.ifSoldNow).toBe("$56.05");
+    expect(p.exposure.demo!.ifSoldNow).toBe("$56.05");
     expect(p.whatIfGames.map(g => g.gameId)).toEqual(["ars-che", "int-mil"]);
     expect(p.whatIfGames[0].options.map(o => [o.label, o.selected])).toEqual([
       ["Arsenal", false],

@@ -1,5 +1,5 @@
 //! Claim: burn ALL the holder's tokens, pay the Outcome (1 USDC a winning share, 50 cents
-//! a share on a Split), close empty token accounts to reclaim rent.
+//! a share on a Split), close empty Trader-funded token accounts to reclaim rent.
 //! Only callable after market is resolved.
 
 use anchor_lang::prelude::*;
@@ -133,30 +133,21 @@ pub fn handler(ctx: Context<ClaimWinnings>, _amount: u64) -> Result<()> {
         )?;
     }
 
-    // --- Close empty token accounts → rent back to signer ---
-    // Reload after burns to check balances
-    ctx.accounts.user_yes.reload()?;
-    ctx.accounts.user_no.reload()?;
-
-    if ctx.accounts.user_yes.amount == 0 {
-        token::close_account(CpiContext::new(
-            tp,
-            CloseAccount {
-                account: ctx.accounts.user_yes.to_account_info(),
-                destination: ctx.accounts.signer.to_account_info(),
-                authority: ctx.accounts.signer.to_account_info(),
-            },
-        ))?;
-    }
-    if ctx.accounts.user_no.amount == 0 {
-        token::close_account(CpiContext::new(
-            tp,
-            CloseAccount {
-                account: ctx.accounts.user_no.to_account_info(),
-                destination: ctx.accounts.signer.to_account_info(),
-                authority: ctx.accounts.signer.to_account_info(),
-            },
-        ))?;
+    let signer = &ctx.accounts.signer;
+    for account in [&mut ctx.accounts.user_yes, &mut ctx.accounts.user_no] {
+        account.reload()?;
+        // A sponsor with its own SPL close authority gets the rent by closing
+        // this account separately, including in the same transaction as the claim.
+        if account.amount == 0 && account.close_authority.unwrap_or(account.owner) == signer.key() {
+            token::close_account(CpiContext::new(
+                tp,
+                CloseAccount {
+                    account: account.to_account_info(),
+                    destination: signer.to_account_info(),
+                    authority: signer.to_account_info(),
+                },
+            ))?;
+        }
     }
 
     msg!("Claimed: {} paid", payout);

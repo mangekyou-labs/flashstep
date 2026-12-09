@@ -309,7 +309,20 @@ impl Fx {
         amount_in: u64,
         min_output: u64,
     ) -> TransactionResult {
-        let i = ix(
+        let i = self.swap_ix(u, d, amount_in, min_output);
+        let r = send(&mut self.svm, &u.kp, &[i]);
+        self.record("swap", &r);
+        r
+    }
+
+    pub fn swap_ix(
+        &self,
+        u: &User,
+        d: SwapDirection,
+        amount_in: u64,
+        min_output: u64,
+    ) -> Instruction {
+        ix(
             predict_fork::instruction::Swap {
                 direction: d,
                 amount_in,
@@ -328,10 +341,7 @@ impl Fx {
                 fee_vault: self.fee_vault,
                 token_program: spl_token::ID,
             },
-        );
-        let r = send(&mut self.svm, &u.kp, &[i]);
-        self.record("swap", &r);
-        r
+        )
     }
 
     /// Writes a Reading account the way the Readings program would leave it.
@@ -442,8 +452,8 @@ impl Fx {
         r
     }
 
-    pub fn claim(&mut self, u: &User) -> TransactionResult {
-        let i = ix(
+    pub fn claim_ix(&self, u: &User) -> Instruction {
+        ix(
             predict_fork::instruction::ClaimWinnings { amount: 0 },
             predict_fork::accounts::ClaimWinnings {
                 signer: u.kp.pubkey(),
@@ -457,7 +467,11 @@ impl Fx {
                 user_collateral: u.usdc,
                 token_program: spl_token::ID,
             },
-        );
+        )
+    }
+
+    pub fn claim(&mut self, u: &User) -> TransactionResult {
+        let i = self.claim_ix(u);
         let r = send(&mut self.svm, &u.kp, &[i]);
         self.record("claim_winnings", &r);
         r

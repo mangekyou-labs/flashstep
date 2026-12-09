@@ -18,7 +18,7 @@ export type GameStatus = "upcoming" | "live" | "awaiting" | "claimable" | "done"
 export type MarketStatus = "opens" | "trading" | "closed" | "yes" | "no" | "split";
 
 export type Line = { value: number; maxWin: number; maxLoss: number; claimable: number };
-/** Real USDC and Demo USDC are two lines and are never summed. */
+/** Separate Game and Stream calculations. Phase 1 displays them as separate currencies. */
 export type Exposure = { real: Line; demo: Line };
 
 /** A Game on the Slate cache. `phase` is the market's own state; the clock decides the rest. */
@@ -80,6 +80,8 @@ export type StreamMarketSource = {
   outcome?: "yes" | "no" | "split"; // present once the result is reported
   /** Phase 1: the key that reports the result, which is `market.authority` on Predict. */
   resolver?: string;
+  /** Per-market swap fee on the USDC leg of a fork market. */
+  feeBps?: number;
   /** Why a Split: a Tie, or a thin Reading at either end. */
   splitWhy?: "tie" | "thin";
   report?: ReportSource;
@@ -135,7 +137,19 @@ export type WalletState = {
   ofac?: boolean;
 };
 
+export type LiquidityVaultPosition = {
+  shares: number;
+  lastEpochValue: number;
+  estimatedValue: number;
+  feesToday: number;
+  atRisk: number;
+  queued: { kind: "deposit" | "withdrawal"; amount: number }[];
+};
+
 export type Snapshot = {
+  /** Fork data is only presented in the gated preview until the phase 2 launch conditions are met. */
+  streamMarketMode?: "fork-preview";
+  liquidityVault?: LiquidityVaultPosition;
   now: number; // unix s, the clock
   region: Region;
   wallet: WalletState;

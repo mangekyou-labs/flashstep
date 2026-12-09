@@ -31,7 +31,7 @@ describe("Exposure", () => {
     expect(p.exposure.real.ifSoldNow).toBe("$0.00");
     // pnut2-thin: 20 Split shares = $10.00; pnut2-cap is still unsettled and adds its own value.
     expect(p.claim[0]).toMatchObject({ demo: true, value: "$10.00" });
-    expect(p.exposure.demo.demo).toBe(true);
+    expect(p.exposure.demo!.demo).toBe(true);
   });
 
   it("leaves Liquidity out of both lines", () => {
@@ -47,7 +47,7 @@ describe("Exposure", () => {
   it("keeps real and Demo USDC as two lines that are never added", () => {
     const p = positions(() => {});
     expect(p.exposure.real.title).toBe("USDC · Games");
-    expect(p.exposure.demo.title).toBe("Demo USDC · Streams");
+    expect(p.exposure.demo!.title).toBe("Demo USDC · Streams");
     expect(JSON.stringify(p)).not.toContain("192.75");
   });
 });

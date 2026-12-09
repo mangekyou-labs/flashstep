@@ -1,10 +1,11 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { buildSignInMessage, verifyWalletSignature } from "./siws.ts";
-import type { Account, Store } from "./store.ts";
+import type { Account, AlertPrefs, PriceAlert, Store } from "./store.ts";
 
 const DAY = 86_400_000;
 const SESSION_MS = 30 * DAY;
 const CHALLENGE_MS = 5 * 60_000;
+const MAX_PRICE_ALERTS = 20;
 export const COOKIE = "fs_session";
 
 /** Checks a Privy access token with Privy's server SDK and returns the user and their one embedded Solana wallet. */
@@ -131,6 +132,39 @@ export class AccountService {
     const acc = this.d.store.data.accounts[accountId];
     const has = (k: string) => !!acc && this.d.store.data.acks.some(x => x.wallet === acc.wallet && x.kind === k);
     return { stream: has("stream"), game: has("game") };
+  }
+
+  alerts(accountId: string): AlertPrefs {
+    const acc = this.d.store.data.accounts[accountId];
+    if (!acc) throw new Error("No account");
+    return acc.alerts ?? { settle: false, prices: [] };
+  }
+
+  /** Replaces the Trader's alert settings. Refuses a malformed rule instead of storing half of it. */
+  setAlerts(accountId: string, input: unknown): AlertPrefs {
+    const acc = this.d.store.data.accounts[accountId];
+    if (!acc) throw new Error("No account");
+    const o = (input ?? {}) as { settle?: unknown; prices?: unknown };
+    const raw = Array.isArray(o.prices) ? o.prices : [];
+    if (raw.length > MAX_PRICE_ALERTS) throw new Error(`At most ${MAX_PRICE_ALERTS} price alerts`);
+    const prices = raw.map((r): PriceAlert => {
+      const x = r as Record<string, unknown>;
+      if (typeof x.id !== "string" || typeof x.targetId !== "string" || (x.kind !== "game" && x.kind !== "market")) throw new Error("Bad price alert");
+      if (typeof x.cents !== "number" || !Number.isInteger(x.cents) || x.cents < 1 || x.cents > 99) throw new Error("Price must be whole cents from 1 to 99");
+      if (x.dir !== "above" && x.dir !== "below") throw new Error("Unknown direction");
+      const rule: PriceAlert = { id: x.id, kind: x.kind, targetId: x.targetId, cents: x.cents, dir: x.dir };
+      if (x.kind === "game") {
+        if (x.result !== "home" && x.result !== "draw" && x.result !== "away") throw new Error("Pick a result");
+        rule.result = x.result;
+      } else {
+        if (x.side !== "YES" && x.side !== "NO") throw new Error("Pick a side");
+        rule.side = x.side;
+      }
+      return rule;
+    });
+    acc.alerts = { settle: o.settle === true, prices };
+    this.d.store.save();
+    return acc.alerts;
   }
 
   private create(wallet: string, privyUserId?: string): Account {

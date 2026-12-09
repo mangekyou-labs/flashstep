@@ -7,7 +7,7 @@
  */
 import { claimFaucet } from "@flashstep/predict-client";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FAUCET_FAILED, getDemoUsdc } from "~/auth/faucet";
 import { type Sheet, routeIntent } from "~/auth/sheets";
 import { fetchSolUsd, getUsdcPlan, runSwap, type SwapPlan, topUpPlan } from "~/auth/swap";
@@ -32,6 +32,9 @@ import { jsonRpc, readMarketResults } from "~/games/market-result";
 import { planGameClaims, planGameTrade } from "~/games/plan";
 import { type JupPosition, positionsFromJupiter } from "~/games/positions";
 import { connectSlate, fetchSuggested, fetchTeams, type SlatePayload } from "~/slate/client";
+import { type OpenTarget, openFromSearch } from "~/alerts/alerts";
+import { AlertSettings } from "./AlertSettings";
+import { useAlerts } from "./useAlerts";
 import { DepositSheet, FirstTradeSheetView, SignInSheet } from "./AuthSheets";
 import { GameDayScreen } from "./GameDayScreen";
 import { type PrivyApi, usePrivyApi } from "./privy-context";
@@ -175,6 +178,17 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
   }, [clock, slate, follows, teams, suggested, me, account.balances, account.via, account.noDevnet, region, mapped.positions, marketResults]);
   const view = useMemo(() => buildScreen(snapshot, ui), [snapshot, ui]);
 
+  const openTarget = useCallback((t: OpenTarget) => setUi(u => reduceUi(u, t.kind === "game" ? { type: "open-game", id: t.id } : { type: "open-market", id: t.id })), []);
+  const alerts = useAlerts({ client, wallet: me?.wallet, snapshot, say, onOpen: openTarget });
+  // A notification link (`?open=game:<id>`) opens that market's detail once the Slate is here.
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (!slate || deepLinked.current) return;
+    deepLinked.current = true;
+    const t = openFromSearch(window.location.search);
+    if (t) openTarget(t);
+  }, [slate, openTarget]);
+
   const ackKind: "stream" | "game" = ui.detail?.kind === "game" ? "game" : "stream";
 
   const swap = useCallback(
@@ -250,6 +264,7 @@ function Live({ url, tab, region = "full" }: { url: string; tab: TabId; region?:
             Export key
           </button>
         )}{" "}
+        <AlertSettings prefs={alerts.prefs} targets={alerts.targets} permission={alerts.permission} onChange={alerts.change} onAllow={alerts.allow} />
         <button type="button" className={ghostButton} onClick={() => void account.signOut()}>
           Sign out
         </button>

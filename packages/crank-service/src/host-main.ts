@@ -16,7 +16,7 @@ import { Coordinator } from "./heartbeat.ts";
 import { httpHeartbeatStore } from "./heartbeat-http.ts";
 import { readJobs } from "./jobs-file.ts";
 import { advanceMarket, endPinnedAt, type MarketJob } from "./keeper-jobs.ts";
-import { advancePair, filePairStore, type PairJob } from "./streamer-jobs.ts";
+import { advancePair, filePairStore, keeperJob, type PairJob } from "./streamer-jobs.ts";
 import { rpcSender } from "./keeper-send.ts";
 import { MarketKeeper } from "./keeper.ts";
 import { fileTopUpStore, rpcYesHolders } from "./topup.ts";
@@ -85,13 +85,16 @@ const pollStreamerJobs = async () => {
     if (seen.has(key)) continue;
     seen.add(key);
     for (const l of p.lookbacks) startLookback(l);
-    if (p.job.kind === "updown") {
-      const j: MarketJob = { marketId: BigInt(p.job.marketId), coin: p.job.coin, startPinnedAt: p.job.startPinnedAt, windowMin: p.job.windowMin };
+    // A fork job is opened by its Streamer (ticket 23): the Crank only samples its Readings.
+    const kj = keeperJob(p);
+    if (!kj) continue;
+    if (kj.kind === "updown") {
+      const j: MarketJob = { marketId: BigInt(kj.marketId), coin: kj.coin, startPinnedAt: kj.startPinnedAt, windowMin: kj.windowMin };
       jobs.push(j);
       alerts.expectResolve(String(j.marketId), endPinnedAt(j));
     } else {
-      pairs.push(p.job);
-      alerts.expectResolve(p.job.lowId, p.endPinnedAt);
+      pairs.push(kj);
+      alerts.expectResolve(kj.lowId, p.endPinnedAt);
     }
   }
 };

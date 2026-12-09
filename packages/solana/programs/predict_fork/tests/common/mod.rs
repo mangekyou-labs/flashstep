@@ -50,7 +50,7 @@ pub fn set_clock(svm: &mut LiteSVM, ts: i64) {
 
 /// `SetComputeUnitLimit(1_400_000)`. Predict's own clients ask for the same: the seed
 /// deposit's Newton solver costs more than the 200k default.
-fn cu_limit() -> Instruction {
+pub fn cu_limit() -> Instruction {
     let mut data = vec![2u8];
     data.extend_from_slice(&1_400_000u32.to_le_bytes());
     Instruction::new_with_bytes(
@@ -344,6 +344,20 @@ impl Fx {
         thin: bool,
         finalized: bool,
     ) -> Pk {
+        self.put_reading_for(reading_market, Pk::new_unique(), pinned_at, price, cap, thin, finalized)
+    }
+
+    /// Like `put_reading`, for a named coin mint.
+    pub fn put_reading_for(
+        &mut self,
+        reading_market: Pk,
+        mint: Pk,
+        pinned_at: i64,
+        price: u64,
+        cap: Option<u64>,
+        thin: bool,
+        finalized: bool,
+    ) -> Pk {
         let (key, bump) = Pk::find_program_address(
             &[
                 b"reading",
@@ -354,7 +368,7 @@ impl Fx {
         );
         let r = Reading {
             market: reading_market,
-            mint: Pk::new_unique(),
+            mint,
             pinned_at,
             opened_by: Pk::new_unique(),
             finalized,

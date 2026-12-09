@@ -40,3 +40,14 @@ export async function runSwap(a: {
   if (res.status !== "Success" || !res.signature) throw new Error(res.error ?? "The swap did not go through");
   return { signature: res.signature };
 }
+
+/** Dollars per SOL, from a quote for 0.1 SOL. Null when Jupiter has no quote. */
+export async function fetchSolUsd(a: { base: string; taker: string; fetchFn?: typeof fetch }): Promise<number | null> {
+  try {
+    const q = new URLSearchParams({ inputMint: SOL_MINT, outputMint: USDC_MINT, amount: "100000000", taker: a.taker });
+    const r = (await (await (a.fetchFn ?? fetch)(`${a.base}/swap/order?${q}`)).json()) as { outAmount?: string };
+    return r.outAmount ? (Number(r.outAmount) / 1e6) * 10 : null;
+  } catch {
+    return null;
+  }
+}

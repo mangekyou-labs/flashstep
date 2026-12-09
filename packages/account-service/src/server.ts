@@ -26,7 +26,7 @@ export function createAccountServer({ service, allowedOrigin, swap }: ServerDeps
       res.writeHead(status, {
         "content-type": "application/json",
         "cache-control": "no-store",
-        ...(allowedOrigin ? { "access-control-allow-origin": allowedOrigin, "access-control-allow-credentials": "true", "access-control-allow-headers": "content-type", vary: "Origin" } : {}),
+        ...(allowedOrigin ? { "access-control-allow-origin": allowedOrigin, "access-control-allow-credentials": "true", "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, POST, PUT, OPTIONS", vary: "Origin" } : {}),
         ...(setCookie ? { "set-cookie": setCookie } : {}),
       });
       res.end(JSON.stringify(body));
@@ -62,11 +62,16 @@ export function createAccountServer({ service, allowedOrigin, swap }: ServerDeps
       if (!s) return send(401, { error: "Sign in first" });
       const roll = s.setCookie;
       if (req.method === "GET" && path === "/me")
-        return send(200, { wallet: s.account.wallet, follows: s.account.follows, acks: service.acksFor(s.account.id) }, roll);
+        return send(200, { wallet: s.account.wallet, via: s.account.privyUserId ? "email" : "wallet", follows: s.account.follows, acks: service.acksFor(s.account.id) }, roll);
       if (req.method === "POST" && path === "/follows/merge") {
         const { follows } = await readJson(req);
         const list = Array.isArray(follows) ? follows.filter((x): x is string => typeof x === "string") : [];
         return send(200, { follows: service.mergeFollows(s.account.id, list) }, roll);
+      }
+      if (req.method === "PUT" && path === "/follows") {
+        const { follows } = await readJson(req);
+        const list = Array.isArray(follows) ? follows.filter((x): x is string => typeof x === "string") : [];
+        return send(200, { follows: service.setFollows(s.account.id, list) }, roll);
       }
       if (req.method === "POST" && path === "/acks") {
         const { kind } = await readJson(req);

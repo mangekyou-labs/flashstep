@@ -104,6 +104,15 @@ export class AccountService {
     return acc.follows;
   }
 
+  /** The Trader's own edit (a Follow or an unfollow) replaces the list. */
+  setFollows(accountId: string, follows: string[]): string[] {
+    const acc = this.d.store.data.accounts[accountId];
+    if (!acc) throw new Error("No account");
+    acc.follows = [...new Set(follows)];
+    this.d.store.save();
+    return acc.follows;
+  }
+
   acknowledge(accountId: string, kind: "stream" | "game", country: string): { recorded: boolean } {
     const acc = this.d.store.data.accounts[accountId];
     if (!acc) throw new Error("No account");

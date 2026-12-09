@@ -123,6 +123,15 @@ describe("Follows merge", () => {
   });
 });
 
+describe("setFollows", () => {
+  it("replaces the list, so an unfollow sticks across devices", async () => {
+    const { svc } = setup();
+    const r = await signInWith(svc, wallet());
+    svc.mergeFollows(r.account.id, ["arsenal", "chelsea"]);
+    expect(svc.setFollows(r.account.id, ["chelsea", "chelsea", "Premier League"])).toEqual(["chelsea", "Premier League"]);
+  });
+});
+
 describe("acknowledgements", () => {
   it("are stored once per wallet and kind with timestamp and IP country", async () => {
     const { svc, store, clock, advance } = setup();

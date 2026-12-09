@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getUsdcPlan, runSwap, topUpPlan, SOL_MINT, USDC_MINT } from "./swap";
+import { fetchSolUsd, getUsdcPlan, runSwap, topUpPlan, SOL_MINT, USDC_MINT } from "./swap";
 
 describe("getUsdcPlan", () => {
   it("swaps everything above 0.02 SOL, keeping 0.02 SOL back for Game fees", () => {
@@ -43,5 +43,20 @@ describe("runSwap", () => {
     const fetchFn = (async (url: string) =>
       url.includes("/order") ? new Response(JSON.stringify({ transaction: btoa("x"), requestId: "r" })) : new Response(JSON.stringify({ status: "Failed", error: "slippage" }))) as typeof fetch;
     await expect(runSwap({ base: "http://p", taker: "T", plan, fetchFn, sign: async b => b })).rejects.toThrow(/slippage/);
+  });
+});
+
+describe("fetchSolUsd", () => {
+  it("prices 0.1 SOL through an order quote, in dollars per SOL", async () => {
+    let url = "";
+    const fetchFn = (async (u: string) => {
+      url = u;
+      return new Response(JSON.stringify({ transaction: "x", requestId: "r", outAmount: "15000000" }));
+    }) as typeof fetch;
+    expect(await fetchSolUsd({ base: "http://p", taker: "T", fetchFn })).toBe(150);
+    expect(url).toContain("amount=100000000");
+  });
+  it("is null when there is no quote", async () => {
+    expect(await fetchSolUsd({ base: "http://p", taker: "T", fetchFn: (async () => new Response("{}", { status: 500 })) as typeof fetch })).toBeNull();
   });
 });

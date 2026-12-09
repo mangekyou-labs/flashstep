@@ -38,8 +38,8 @@ describe("account HTTP", () => {
     const ack = await post(`${base}/acks`, { kind: "game" }, cookie, { "cf-ipcountry": "GB" });
     expect(await ack.json()).toEqual({ recorded: true });
 
-    const me = (await (await fetch(`${base}/me`, { headers: { cookie } })).json()) as { wallet: string; follows: string[]; acks: { game: boolean; stream: boolean } };
-    expect(me).toMatchObject({ wallet: address, follows: ["arsenal"], acks: { game: true, stream: false } });
+    const me = (await (await fetch(`${base}/me`, { headers: { cookie } })).json()) as { wallet: string; via: string; follows: string[]; acks: { game: boolean; stream: boolean } };
+    expect(me).toMatchObject({ wallet: address, via: "wallet", follows: ["arsenal"], acks: { game: true, stream: false } });
   });
   it("answers 401 without a session and 400 on a bad signature", async () => {
     const base = await boot();

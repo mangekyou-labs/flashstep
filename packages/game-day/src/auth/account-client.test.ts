@@ -13,8 +13,8 @@ function fake(responses: Record<string, { status?: number; body: unknown }>) {
 
 describe("account client", () => {
   it("always sends the session cookie", async () => {
-    const { calls, client } = fake({ "GET /me": { body: { wallet: "W", follows: ["a"], acks: { stream: false, game: true } } } });
-    expect(await client.me()).toEqual({ wallet: "W", follows: ["a"], acks: { stream: false, game: true } });
+    const { calls, client } = fake({ "GET /me": { body: { wallet: "W", via: "wallet", follows: ["a"], acks: { stream: false, game: true } } } });
+    expect(await client.me()).toEqual({ wallet: "W", via: "wallet", follows: ["a"], acks: { stream: false, game: true } });
     expect(calls[0].init?.credentials).toBe("include");
   });
   it("answers null from me() when there is no session, and throws the server's message on other failures", async () => {
@@ -27,10 +27,12 @@ describe("account client", () => {
       "POST /auth/privy": { body: { wallet: "W" } },
       "POST /follows/merge": { body: { follows: ["a", "b"] } },
       "POST /acks": { body: { recorded: true } },
+      "PUT /follows": { body: { follows: ["c"] } },
     });
     await client.privy("tok");
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ accessToken: "tok" });
     expect(await client.mergeFollows(["b"])).toEqual(["a", "b"]);
+    expect(await client.setFollows(["c"])).toEqual(["c"]);
     expect(await client.acknowledge("game")).toEqual({ recorded: true });
   });
 });

@@ -1,6 +1,6 @@
 import type { AccountApi } from "./wallet-signin";
 
-export type Me = { wallet: string; follows: string[]; acks: { stream: boolean; game: boolean } };
+export type Me = { wallet: string; via: "email" | "wallet"; follows: string[]; acks: { stream: boolean; game: boolean } };
 
 /** Browser side of the account service. The session lives in an httpOnly cookie, so every call sends credentials. */
 export function createAccountClient(base: string, fetchFn: typeof fetch = fetch) {
@@ -25,6 +25,7 @@ export function createAccountClient(base: string, fetchFn: typeof fetch = fetch)
       return r.status === 401 ? null : r.json;
     },
     mergeFollows: (follows: string[]) => call<{ follows: string[] }>("POST", "/follows/merge", { follows }).then(r => r.json.follows),
+    setFollows: (follows: string[]) => call<{ follows: string[] }>("PUT", "/follows", { follows }).then(r => r.json.follows),
     acknowledge: (kind: "stream" | "game") => call<{ recorded: boolean }>("POST", "/acks", { kind }).then(r => r.json),
     signOut: () => call("POST", "/auth/logout", {}).then(() => undefined),
   };

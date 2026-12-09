@@ -75,6 +75,8 @@ export function createAccountServer({ service, allowedOrigin, swap }: ServerDeps
         const list = Array.isArray(follows) ? follows.filter((x): x is string => typeof x === "string") : [];
         return send(200, { follows: service.setFollows(s.account.id, list) }, roll);
       }
+      if (req.method === "GET" && path === "/alerts") return send(200, service.alerts(s.account.id), roll);
+      if (req.method === "PUT" && path === "/alerts") return send(200, service.setAlerts(s.account.id, await readJson(req)), roll);
       if (req.method === "POST" && path === "/acks") {
         const { kind } = await readJson(req);
         if (kind !== "stream" && kind !== "game") return send(400, { error: "kind must be stream or game" });

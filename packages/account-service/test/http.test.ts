@@ -63,3 +63,22 @@ describe("privyVerifier", () => {
     await expect(privyVerifier(client([]))("bad")).rejects.toThrow();
   });
 });
+
+describe("alerts over HTTP", () => {
+  it("needs a session, starts off, and saves what the Trader sets", async () => {
+    const base = await boot();
+    expect((await fetch(`${base}/alerts`)).status).toBe(401);
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const address = base58.encode(publicKey.export({ format: "der", type: "spki" }).subarray(-32));
+    const ch = (await (await post(`${base}/auth/challenge`, { address })).json()) as { message: string };
+    const signature = Buffer.from(sign(null, Buffer.from(ch.message), privateKey)).toString("base64");
+    const cookie = (await post(`${base}/auth/wallet`, { address, message: ch.message, signature })).headers.get("set-cookie")!.split(";")[0];
+    const get = async () => (await fetch(`${base}/alerts`, { headers: { cookie } })).json();
+    expect(await get()).toEqual({ settle: false, prices: [] });
+    const put = await fetch(`${base}/alerts`, { method: "PUT", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ settle: true, prices: [] }) });
+    expect(put.status).toBe(200);
+    expect(await get()).toEqual({ settle: true, prices: [] });
+    const bad = await fetch(`${base}/alerts`, { method: "PUT", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ settle: true, prices: [{ id: "x", kind: "game", targetId: "g", result: "home", cents: 500, dir: "above" }] }) });
+    expect(bad.status).toBe(400);
+  });
+});

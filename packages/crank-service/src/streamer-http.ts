@@ -5,16 +5,32 @@
  *   POST /streams/:id/verify   {}                              re-check the code or the Pump.fun creator
  *   POST /open                 { wallet, message, signature }  ask for a market (message from buildOpenMessage)
  *   GET  /streams                                              { streams: [...] } with open markets
+ *   GET  /plan/:streamId                                       fork only: the live plans, their terms, Kora's fee payer
+ *   POST /kora/submit          { wallet, transaction }          fork only: vet the Streamer-signed opening, Kora signs and sends
  */
 import { createServer, type Server } from "node:http";
-import type { StreamDesk, StreamRecord } from "./streams.ts";
+import type { KoraPort } from "./kora.ts";
+import { vetOpening } from "./kora.ts";
+import type { ForkPlan, StreamDesk, StreamRecord } from "./streams.ts";
+
+/** What each leg of a plan is opened with. Up or down has no inputs; a pair's thresholds and seed prices come from a planner reading the opening Reading. */
+export type LegTerms = { marketId: string; thresholdLamports: string; initialPriceBps: number };
+export type ForkConfig = {
+  kora: KoraPort;
+  /** Kora's signer address: the fee payer of every opening. */
+  feePayer: string;
+  /** The one lookup table a pair needs. */
+  lookupTable?: { address: string; addresses: string[] };
+  /** `null` when the pair is not offered (no feed, thin Reading, under the $50 floor). Absent: pairs are not offered here. */
+  pairTerms?: (plan: ForkPlan) => Promise<LegTerms[] | null>;
+};
 
 const publicView = (desk: StreamDesk, s: StreamRecord) => {
   const { code: _code, ...rest } = s;
   return { ...rest, openMarkets: desk.openMarkets(s.id) };
 };
 
-export async function startStreamerServer(c: { port: number; desk: StreamDesk; allowedOrigin: string }): Promise<Server> {
+export async function startStreamerServer(c: { port: number; desk: StreamDesk; allowedOrigin: string; fork?: ForkConfig }): Promise<Server> {
   const server = createServer(async (req, res) => {
     const cors = { "access-control-allow-origin": c.allowedOrigin, "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, POST, OPTIONS", "cache-control": "no-store" };
     const send = (status: number, body?: unknown) => void res.writeHead(status, { ...cors, "content-type": "application/json" }).end(body === undefined ? undefined : JSON.stringify(body));
@@ -22,6 +38,19 @@ export async function startStreamerServer(c: { port: number; desk: StreamDesk; a
     const path = (req.url ?? "").split("?")[0];
     try {
       if (req.method === "GET" && path === "/streams") return send(200, { streams: c.desk.list().map(s => publicView(c.desk, s)) });
+      const plan = /^\/plan\/([\w-]+)$/.exec(path);
+      if (req.method === "GET" && plan) {
+        if (!c.fork) return send(501, { error: "Streamer-signed markets are not enabled here" });
+        const plans = c.desk.forkPlans(plan[1]);
+        const out = await Promise.all(
+          plans.map(async p => {
+            const pair = p.legs.length === 2;
+            const terms = pair ? await c.fork!.pairTerms?.(p).catch(() => null) ?? null : p.legs.map(l => ({ marketId: l.marketId, thresholdLamports: "0", initialPriceBps: 0 }));
+            return { plan: p, terms, ...(terms ? {} : { reason: "Above a market cap is not offered for this coin right now." }) };
+          }),
+        );
+        return send(200, { plans: out, feePayer: c.fork.feePayer, lookupTable: c.fork.lookupTable ?? null });
+      }
       if (req.method === "POST") {
         let raw = "";
         for await (const chunk of req) {
@@ -44,6 +73,24 @@ export async function startStreamerServer(c: { port: number; desk: StreamDesk; a
           if (!signed) return send(400, { error: "wallet, message and signature are required" });
           const r = await c.desk.request(body as { wallet: string; message: string; signature: string });
           return send(r.opened ? 200 : 409, r);
+        }
+        if (path === "/kora/submit") {
+          if (!c.fork) return send(501, { error: "Streamer-signed markets are not enabled here" });
+          if (typeof body.wallet !== "string" || typeof body.transaction !== "string") return send(400, { error: "wallet and transaction are required" });
+          const reasons: string[] = [];
+          for (const p of c.desk.forkPlansOf(body.wallet)) {
+            const v = await vetOpening(body.transaction, { wallet: body.wallet, feePayer: c.fork.feePayer, plan: p });
+            if (!v.ok) {
+              reasons.push(v.reason);
+              continue;
+            }
+            try {
+              return send(200, await c.fork.kora.signAndSend(body.transaction));
+            } catch (e) {
+              return send(502, { error: `Kora could not send it: ${(e as Error).message}` });
+            }
+          }
+          return send(422, { error: reasons[0] ?? "There is no opening planned for this wallet" });
         }
         const m = /^\/streams\/([\w-]+)\/verify$/.exec(path);
         if (m) return send(200, await c.desk.verify(m[1]));

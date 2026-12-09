@@ -1,0 +1,22 @@
+{
+  "_sources": "Nothing: OFAC-sanctioned places (Polymarket geoblock list) plus the sanctions catch-all in Jupiter's Terms. Games read-only: Jupiter API block (US, KR, AU) + Jupiter Terms (US, TW, SG) + Polymarket close-only lists + Vietnam. Refresh against https://docs.polymarket.com/api-reference/geoblock and Jupiter's Terms of Use before launch.",
+  "nothing": {
+    "countries": ["CU", "IR", "KP", "SY", "CI", "CD", "IQ", "LY", "ML", "MM", "NI", "SO", "SD", "YE", "ZW"],
+    "regions": ["UA-43", "UA-40", "UA-14", "UA-09"]
+  },
+  "readonly": {
+    "countries": [
+      "US", "UM", "KR", "AU", "TW", "SG", "VN",
+      "AR", "BY", "BE", "BI", "BR", "CF", "ET", "FR", "DE", "IT", "LB", "NZ", "PL", "RU", "SK", "SI", "SS", "TH", "GB", "VE",
+      "IE", "JP", "MT", "NL"
+    ],
+    "regions": ["CA-BC", "CA-ON", "CA-AB", "CA-QC"]
+  },
+  "unknownCountry": "readonly",
+  "trading": {
+    "maxQuoteAgeSecs": 30,
+    "slippageBps": 200,
+    "minOrderUsd": 5,
+    "maxOrderUsdEmailWallet": 500
+  }
+}

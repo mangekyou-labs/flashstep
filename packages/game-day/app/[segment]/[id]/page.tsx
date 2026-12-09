@@ -17,7 +17,7 @@ async function readLink({ params, searchParams }: Props) {
   for (const [key, value] of Object.entries(query)) {
     if (typeof value === "string") search.set(key, value);
   }
-  return parseDeepLink(`/${segment}/${encodeURIComponent(id)}`, search, cardFromQuery);
+  return parseDeepLink(`/${segment}/${id}`, search, cardFromQuery);
 }
 
 // Metadata is built independently of the visitor's tier so crawlers can still show the preview.

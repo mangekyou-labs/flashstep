@@ -102,12 +102,29 @@ it("carries a short link's first touch through wallet sign-in and keeps the attr
 });
 
 describe("privyVerifier", () => {
-  const client = (accounts: Array<Record<string, unknown>>) => ({
-    utils: () => ({ auth: () => ({ verifyAccessToken: async ({ access_token }: { access_token: string }) => { if (access_token !== "good") throw new Error("bad"); return { userId: "did:privy:1" }; } }) }),
-    users: () => ({ _get: async () => ({ linked_accounts: accounts }) }),
+  const client = (accounts: Array<{ type: string; chain_type?: string; wallet_client_type?: string; address?: string }>) => ({
+    utils: () => ({
+      auth: () => ({
+        verifyAccessToken: async (accessToken: string) => {
+          if (accessToken !== "good") throw new Error("bad");
+          return { user_id: "did:privy:1" };
+        },
+      }),
+    }),
+    users: () => ({
+      _get: async (userId: string) => {
+        expect(userId).toBe("did:privy:1");
+        return { linked_accounts: accounts };
+      },
+    }),
   });
   it("returns the user and their one embedded Solana wallet", async () => {
-    const v = privyVerifier(client([{ type: "email" }, { type: "wallet", chain_type: "ethereum", address: "0xabc", wallet_client_type: "privy" }, { type: "wallet", chain_type: "solana", address: "SOL1", wallet_client_type: "privy" }]));
+    const v = privyVerifier(client([
+      { type: "email" },
+      { type: "wallet", chain_type: "ethereum", address: "0xabc", wallet_client_type: "privy" },
+      { type: "wallet", chain_type: "solana", address: "EXTERNAL", wallet_client_type: "phantom" },
+      { type: "wallet", chain_type: "solana", address: "SOL1", wallet_client_type: "privy" },
+    ]));
     expect(await v("good")).toEqual({ userId: "did:privy:1", address: "SOL1" });
   });
   it("fails when there is no embedded Solana wallet yet or the token is bad", async () => {

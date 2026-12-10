@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { AccountService, COOKIE, REFERRAL_COOKIE } from "./account.ts";
 import { createSwapProxy } from "./swap-proxy.ts";
-import { privyVerifier, type PrivyLike } from "./privy.ts";
+import { privyVerifier } from "./privy.ts";
 import { historyFile } from "./history.ts";
 import { loadSanctionedSolana } from "./ofac.ts";
 import { createFileStore, createMemoryStore, type Referral } from "./store.ts";
@@ -132,7 +132,7 @@ export async function main() {
   let privy;
   if (process.env.PRIVY_APP_ID && process.env.PRIVY_APP_SECRET) {
     const { PrivyClient } = await import("@privy-io/node");
-    privy = privyVerifier(new PrivyClient({ appId: process.env.PRIVY_APP_ID, appSecret: process.env.PRIVY_APP_SECRET }) as unknown as PrivyLike);
+    privy = privyVerifier(new PrivyClient({ appId: process.env.PRIVY_APP_ID, appSecret: process.env.PRIVY_APP_SECRET }));
   }
   const service = new AccountService({
     history: process.env.ACCOUNT_HISTORY_FILE ? historyFile(process.env.ACCOUNT_HISTORY_FILE) : undefined,

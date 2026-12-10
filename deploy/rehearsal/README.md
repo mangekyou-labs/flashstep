@@ -22,7 +22,7 @@ docker compose --profile crank up -d            # both Crank hosts
 docker compose --profile kora up -d --build     # the Kora gateway, once ticket 25 has landed
 ```
 
-Smoke test: `yarn workspace @flashstep/rehearsal-deploy smoke -- --crank --origin https://app.example.com`. It builds the image, starts the stack with Devnet RPC and generated throwaway keys, checks each service's health and CORS (GET and preflight) for the origin, restarts the Streamer and Account to check their volumes, and with `--crank` waits for both hosts on the heartbeat board. It stops the stack unless you pass `--keep`. Add `--kora` once the gateway exists. Privy-dependent endpoints are not exercised. Unit tests: `yarn workspace @flashstep/rehearsal-deploy test`.
+Smoke test: `yarn workspace @flashstep/rehearsal-deploy smoke --crank --origin https://app.example.com`. It builds the image, starts the stack with Devnet RPC and generated throwaway keys, checks each service's health and CORS (GET and preflight) for the origin, restarts the Streamer and Account to check their volumes, and with `--crank` waits for both hosts on the heartbeat board. It stops the stack unless you pass `--keep`. Add `--kora` once the gateway exists. Privy-dependent endpoints are not exercised. Unit tests: `yarn workspace @flashstep/rehearsal-deploy test`.
 
 ## Routing and domains
 

@@ -1,0 +1,4 @@
+# Real deployment values. Only the *.example files are committed.
+/.env
+/env/*.env
+/.smoke/

@@ -1,0 +1,38 @@
+# One stable origin per service: account.$DOMAIN, slate.$DOMAIN, streamer.$DOMAIN, heartbeat.$DOMAIN and
+# kora.$DOMAIN. SITE_SCHEME is "http://" locally and empty on a public host, where Caddy gets certificates.
+#
+# Geo headers: Account and Slate read cf-ipcountry or x-vercel-ip-country to decide regions. A client can
+# send those itself, so this proxy drops them. Behind Cloudflare, delete the two request_header lines and
+# add `trusted_proxies` for Cloudflare's ranges so the edge's value reaches the services.
+(backend) {
+	request_header -Cf-Ipcountry
+	request_header -X-Vercel-Ip-Country
+}
+
+{$SITE_SCHEME}account.{$DOMAIN} {
+	import backend
+	reverse_proxy account:3400
+}
+
+{$SITE_SCHEME}slate.{$DOMAIN} {
+	import backend
+	# /stream is server-sent events: send each event as it arrives.
+	reverse_proxy slate:3200 {
+		flush_interval -1
+	}
+}
+
+{$SITE_SCHEME}streamer.{$DOMAIN} {
+	import backend
+	reverse_proxy streamer:3500
+}
+
+{$SITE_SCHEME}heartbeat.{$DOMAIN} {
+	import backend
+	reverse_proxy heartbeat:3300
+}
+
+{$SITE_SCHEME}kora.{$DOMAIN} {
+	import backend
+	reverse_proxy kora-gateway:8090
+}

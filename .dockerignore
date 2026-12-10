@@ -1,0 +1,26 @@
+# Allow-list for the rehearsal image and the gateway image: the build context is the repo root.
+# Secrets, env files and editor swap files stay out of every layer.
+**
+!package.json
+!yarn.lock
+!.yarnrc.yml
+!.yarn/releases
+!packages/account-service
+!packages/slate-service
+!packages/crank-service
+!packages/predict-client
+!packages/kora-gateway
+!deploy/rehearsal/schedules
+
+**/node_modules
+**/.env
+**/.env.*
+**/*.env
+**/*.swp
+**/*.swo
+**/*~
+**/.DS_Store
+**/*.pem
+**/*.key
+**/id.json
+!**/.env.example

@@ -1,0 +1,86 @@
+# The rehearsal backend on one machine. From this directory:
+#   cp env/stack.env.example .env; for f in account slate streamer heartbeat; do cp env/$f.env.example env/$f.env; done
+#   docker compose up -d --build                       # proxy, Account, Slate, Streamer, heartbeat board
+#   docker compose --profile crank up -d               # plus both Crank hosts (needs env/crank-host-{a,b}.env)
+#   docker compose --profile kora up -d --build        # plus the Kora gateway (ticket 25, env/kora.env)
+# ENV_DIR points at another directory of env files (the smoke script uses that).
+name: ${COMPOSE_PROJECT_NAME:-rehearsal}
+
+# Every service runs this one image. Only `account` builds it, so parallel builds don't race for the tag.
+x-app: &app
+  image: flashstep-rehearsal:local
+  restart: unless-stopped
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+      - "${HTTPS_PORT:-8443}:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+      SITE_SCHEME: ${SITE_SCHEME-http://}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  account:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: deploy/rehearsal/Dockerfile
+    command: [yarn, workspace, "@flashstep/account-service", start]
+    env_file: ${ENV_DIR:-./env}/account.env
+    volumes:
+      - account-data:/data
+
+  slate:
+    <<: *app
+    command: [yarn, workspace, "@flashstep/slate-service", start]
+    env_file: ${ENV_DIR:-./env}/slate.env
+
+  heartbeat:
+    <<: *app
+    command: [yarn, workspace, "@flashstep/crank-service", "heartbeat:start"]
+    env_file: ${ENV_DIR:-./env}/heartbeat.env
+
+  # The Streamer writes the jobs file and reads pair, Split and top-up state: the same volume as the Crank hosts.
+  streamer:
+    <<: *app
+    command: [yarn, workspace, "@flashstep/crank-service", "streamer:start"]
+    env_file: ${ENV_DIR:-./env}/streamer.env
+    volumes:
+      - state:/state
+
+  crank-host-a:
+    <<: *app
+    profiles: [crank]
+    command: [yarn, workspace, "@flashstep/crank-service", "host:start"]
+    env_file: ${ENV_DIR:-./env}/crank-host-a.env
+    volumes:
+      - state:/state
+
+  crank-host-b:
+    <<: *app
+    profiles: [crank]
+    command: [yarn, workspace, "@flashstep/crank-service", "host:start"]
+    env_file: ${ENV_DIR:-./env}/crank-host-b.env
+    volumes:
+      - state:/state
+
+  # Ticket 25 owns this image: packages/kora-gateway/Dockerfile, port 8090, GET /health.
+  kora-gateway:
+    profiles: [kora]
+    build:
+      context: ../..
+      dockerfile: packages/kora-gateway/Dockerfile
+    restart: unless-stopped
+    env_file: ${ENV_DIR:-./env}/kora.env
+
+volumes:
+  account-data:
+  state:
+  caddy-data:
+  caddy-config:

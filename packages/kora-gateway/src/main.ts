@@ -9,7 +9,7 @@ const rpc = createSolanaRpc(c.devnetRpc);
 
 await startGateway({
   ...c,
-  budget: createBudget(c),
+  budget: createBudget(c.budget),
   findMarket: streamMarketCatalog({
     jobsFile: c.jobsFile,
     collateralMint: c.collateralMint,

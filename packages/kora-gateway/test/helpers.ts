@@ -2,11 +2,11 @@ import {
   address, type Address, type Blockhash, generateKeyPairSigner, getBase64EncodedWireTransaction, getTransactionDecoder, partiallySignTransaction,
   type KeyPairSigner,
 } from "@solana/kit";
-import { prepareClaim, prepareTrade, type SimulationPort, type SwapDirection } from "@flashstep/predict-client";
+import { FAUCET_DEMO_MINT, prepareClaim, prepareTrade, type SimulationPort, type SwapDirection } from "@flashstep/predict-client";
 import type { StreamMarket } from "../src/vet.ts";
 
 /** The Phase 1 Demo USDC mint. The gateway takes it from config, so tests pass it in like the operator would. */
-export const DEMO_MINT = address("8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A");
+export const DEMO_MINT = FAUCET_DEMO_MINT;
 export const BLOCKHASH = { blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k" as Blockhash, lastValidBlockHeight: 100n };
 
 const tokenBytes = (amount: bigint) => {

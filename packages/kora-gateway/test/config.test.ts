@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.ts";
+import { DEMO_MINT } from "./helpers.ts";
 
 const required = {
   ALLOWED_ORIGINS: "https://game.example, https://staging.example",
-  DEMO_MINT: "8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A",
+  DEMO_MINT,
   JOBS_FILE: "/data/jobs.json",
   MARKET_AUTHORITIES: "11111111111111111111111111111111",
 };

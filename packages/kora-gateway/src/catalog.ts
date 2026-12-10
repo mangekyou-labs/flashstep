@@ -7,15 +7,18 @@
 import { type Address, address } from "@solana/kit";
 import { decodeMarket, isMarketAccount, marketPda, PREDICT_PROGRAM } from "@flashstep/predict-client";
 import { readFile } from "node:fs/promises";
+import { record } from "./json.ts";
 import type { StreamMarket } from "./vet.ts";
 
 export type ChainPort = { getAccount(a: Address): Promise<{ owner: Address; data: Uint8Array } | null> };
 
-const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const idOf = (v: unknown) => (typeof v === "string" && /^(0|[1-9]\d{0,19})$/.test(v) && BigInt(v) <= 0xffff_ffff_ffff_ffffn ? BigInt(v) : null);
 
+/** A Predict market id from the jobs file and the time its end was pinned. */
+export type ListedMarket = { id: bigint; endPinnedAt: number };
+
 /** Predict market ids of the jobs the keeper created (`fork` jobs belong to the fork program), with their end pin. */
-function listed(contents: string): { id: bigint; endPinnedAt: number }[] {
+function listed(contents: string): ListedMarket[] {
   const jobs: unknown = JSON.parse(contents);
   if (!Array.isArray(jobs)) throw new Error("the jobs file is not a list");
   return jobs.flatMap(j => {
@@ -37,11 +40,11 @@ export function streamMarketCatalog(c: {
   cacheMs?: number;
 }): (market: Address) => Promise<StreamMarket | null> {
   const now = c.now ?? (() => Date.now() / 1000);
-  let cached: { at: number; byMarket: Map<Address, { id: bigint; endPinnedAt: number }> } | null = null;
+  let cached: { at: number; byMarket: Map<Address, ListedMarket> } | null = null;
 
-  async function index() {
+  async function loadJobsIndex() {
     if (cached && Date.now() - cached.at < (c.cacheMs ?? 2_000)) return cached.byMarket;
-    const byMarket = new Map<Address, { id: bigint; endPinnedAt: number }>();
+    const byMarket = new Map<Address, ListedMarket>();
     try {
       for (const e of listed(await readFile(c.jobsFile, "utf8"))) byMarket.set(await marketPda(e.id), e);
     } catch (error) {
@@ -52,7 +55,7 @@ export function streamMarketCatalog(c: {
   }
 
   return async market => {
-    const entry = (await index()).get(address(market));
+    const entry = (await loadJobsIndex()).get(address(market));
     if (!entry || now() > entry.endPinnedAt + c.claimGraceSecs) return null;
     const account = await c.chain.getAccount(market);
     if (!account || account.owner !== PREDICT_PROGRAM || !isMarketAccount(account.data)) return null;

@@ -4,20 +4,13 @@
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Address } from "@solana/kit";
+import type { Config } from "./config.ts";
 import type { createBudget } from "./budget.ts";
+import { record } from "./json.ts";
 import { vetTransaction, type VetContext } from "./vet.ts";
 
-export type GatewayConfig = {
-  port: number;
-  /** The private Kora JSON-RPC URL. */
-  koraUrl: string;
-  koraApiKey?: string;
-  /** If set, Kora must report this payer. Otherwise the first payer Kora reports is pinned. */
-  payer?: Address;
-  allowedOrigins: readonly string[];
-  collateralMint: Address;
-  maxComputeUnits: number;
-  allowMemo: boolean;
+/** What the gateway takes from the operator's `Config`, plus the pieces that `main.ts` wires up. */
+export type GatewayConfig = Pick<Config, "port" | "koraUrl" | "koraApiKey" | "payer" | "allowedOrigins" | "collateralMint" | "maxComputeUnits" | "allowMemo"> & {
   findMarket: VetContext["findMarket"];
   budget: ReturnType<typeof createBudget>;
   /** Unix seconds. */
@@ -26,7 +19,6 @@ export type GatewayConfig = {
 };
 
 const MAX_BODY = 64 * 1024;
-const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 class RpcError extends Error {
   code: number;

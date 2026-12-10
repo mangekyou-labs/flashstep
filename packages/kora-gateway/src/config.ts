@@ -1,4 +1,5 @@
 import { type Address, address, isAddress } from "@solana/kit";
+import type { BudgetLimits } from "./budget.ts";
 
 export type Env = Record<string, string | undefined>;
 
@@ -15,10 +16,7 @@ export type Config = {
   maxComputeUnits: number;
   claimGraceSecs: number;
   allowMemo: boolean;
-  perWalletTxs: number;
-  demoTxs: number;
-  demoLamports: bigint;
-  windowSecs: number;
+  budget: BudgetLimits;
 };
 
 const list = (v: string | undefined) => (v ?? "").split(",").map(s => s.trim()).filter(Boolean);
@@ -63,9 +61,11 @@ export function loadConfig(env: Env): Config {
     maxComputeUnits: int(env, "MAX_COMPUTE_UNITS", 1_400_000),
     claimGraceSecs: int(env, "CLAIM_GRACE_SECS", 86_400),
     allowMemo: env.ALLOW_PRIVY_MEMO === "1" || env.ALLOW_PRIVY_MEMO === "true",
-    perWalletTxs: int(env, "WALLET_TXS", 20),
-    demoTxs: int(env, "DEMO_TXS", 2_000),
-    demoLamports: BigInt(int(env, "DEMO_LAMPORTS", 5_000_000_000)),
-    windowSecs: int(env, "BUDGET_WINDOW_SECS", 3_600),
+    budget: {
+      perWalletTxs: int(env, "WALLET_TXS", 20),
+      demoTxs: int(env, "DEMO_TXS", 2_000),
+      demoLamports: BigInt(int(env, "DEMO_LAMPORTS", 5_000_000_000)),
+      windowSecs: int(env, "BUDGET_WINDOW_SECS", 3_600),
+    },
   };
 }

@@ -1,11 +1,10 @@
 import {
-  address, createSolanaRpc, getBase64Decoder, getBase64Encoder, getPublicKeyFromAddress,
-  getSignatureFromTransaction, getTransactionDecoder, verifySignature,
+  address, createSolanaRpc, getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder,
 } from "@solana/kit";
 import {
-  decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, isMarketAccount,
+  coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, getStreamFeePayer, isMarketAccount,
   marketPda, noMintPda, PREDICT_PROGRAM, prepareClaim, rpcSimulationPort,
-  sendThroughTrustedRpc, TOKEN_PROGRAM, tokenAmount, tokenAta, yesMintPda,
+  sendThroughTrustedRpc, type StreamSponsor, TOKEN_PROGRAM, tokenAmount, tokenAta, yesMintPda,
 } from "@flashstep/predict-client";
 import type { Side, StreamMarketSource, StreamSource } from "~/screen-model";
 
@@ -43,7 +42,7 @@ export function withPredictHoldings(streams: StreamSource[], holdings: ReadonlyM
   }) }));
 }
 
-export function livePredict(devnet: string, trusted: string) {
+export function livePredict(devnet: string, trusted: string, sponsor: StreamSponsor) {
   const rpc = createSolanaRpc(devnet);
   const port = rpcSimulationPort(devnet);
   // The exact signed bytes remain tied to this wallet until the chain confirms or rejects them.
@@ -100,25 +99,17 @@ export function livePredict(devnet: string, trusted: string) {
         pending.set(wallet, tx);
         return deliver(wallet, tx);
       };
-      const sign = async (unsigned: Uint8Array) => {
-        const expected = getTransactionDecoder().decode(unsigned);
-        const signed = await a.sign(unsigned, DEVNET_CHAIN);
-        const actual = getTransactionDecoder().decode(signed);
-        const sig = actual.signatures[wallet];
-        if (actual.messageBytes.length !== expected.messageBytes.length ||
-          !actual.messageBytes.every((byte, i) => byte === expected.messageBytes[i]) ||
-          !sig || !await verifySignature(await getPublicKeyFromAddress(wallet), sig, actual.messageBytes)) {
-          throw new Error("The wallet did not sign the simulated transaction for this account.");
-        }
-        return signed;
-      };
       if (a.type === "claim-market") {
         if (!account.resolved || (account.winningSide !== 1 && account.winningSide !== 2)) throw new Error("This demo market has not settled.");
         if (a.source.outcome === "split" && !a.source.report?.topUp) throw new Error("The Crank is still taking the Split snapshot.");
         const winner = account.winningSide === 1 ? account.yesMint : account.noMint;
         if (tokenAmount(await port.getAccountData(await tokenAta(wallet, winner))) <= 0n) throw new Error("You have no winning shares to claim here.");
-        const wire = await prepareClaim(port, { signer: wallet, market, collateralMint: DEVNET_MUSDC, blockhash });
-        await send(trusted, getBase64Decoder().decode(await sign(decode(wire))));
+        const payer = await getStreamFeePayer(sponsor, wallet);
+        const unsignedWire = await prepareClaim(port, {
+          signer: wallet, feePayer: payer, market, collateralMint: DEVNET_MUSDC, blockhash,
+        });
+        const wire = await coSignSponsoredTransaction({ unsignedWire, trader: wallet, payer, sign: a.sign, sponsor });
+        await send(trusted, wire);
         return "Demo USDC claim confirmed.";
       }
       const now = Math.floor(Date.now() / 1000);
@@ -135,7 +126,8 @@ export function livePredict(devnet: string, trusted: string) {
       if (!amountIn) throw new Error("You do not hold this side.");
       const direction = a.side === "YES" ? (buying ? "UsdcToYes" : "YesToUsdc") : (buying ? "UsdcToNo" : "NoToUsdc");
       await executeStreamTrade({
-        port, wallet: { account: { address: wallet, chains: [DEVNET_CHAIN] }, signTransaction: ({ transaction }) => sign(transaction) },
+        port, sponsor,
+        wallet: { account: { address: wallet, chains: [DEVNET_CHAIN] }, signTransaction: ({ transaction, chain }) => a.sign(transaction, chain) },
         market, creator: account.authority, collateralMint: DEVNET_MUSDC, direction, amountIn,
         toleranceBps: Math.round(a.tolerancePct * 100), blockhash, rpcUrl: trusted, trustedRpcs: [trusted], send,
       });

@@ -153,7 +153,7 @@ export type LiquidityVaultPosition = {
 };
 
 export type Snapshot = {
-  liveDemoTrades?: "configured" | "unavailable";
+  liveDemoTrades?: "configured" | "unavailable" | "sponsor-unavailable";
   /** Fork trading is enabled only in the loopback development runtime. */
   streamMarketMode?: "fork-preview" | "fork-local";
   liquidityVault?: LiquidityVaultPosition;

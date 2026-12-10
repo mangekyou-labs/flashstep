@@ -38,6 +38,7 @@ function port(over: Partial<SimulationPort> & { rate?: number } = {}): Simulatio
 
 const base = async () => ({
   signer: await generateKeyPairSigner(),
+  feePayer: (await generateKeyPairSigner()).address,
   market: (await generateKeyPairSigner()).address,
   creator: (await generateKeyPairSigner()).address,
   collateralMint: MINT,

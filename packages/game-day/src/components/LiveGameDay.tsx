@@ -5,7 +5,7 @@
  * Sign-in is asked only at the first trade, faucet or claim (`routeIntent`).
  */
 import { address } from "@solana/kit";
-import { claimFaucet, DEVNET_MUSDC } from "@flashstep/predict-client";
+import { claimFaucet, DEVNET_MUSDC, koraStreamSponsor, SPONSOR_UNAVAILABLE } from "@flashstep/predict-client";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FAUCET_FAILED, getDemoUsdc } from "~/auth/faucet";
@@ -76,8 +76,9 @@ const chainEnv = {
 const STREAMER_URL = process.env.NEXT_PUBLIC_STREAMER_URL;
 const PREDICT_URL = process.env.NEXT_PUBLIC_PREDICT_URL;
 const TRUSTED_STREAM_RPC = process.env.NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC;
-const predict = env.devnetRpc && TRUSTED_STREAM_RPC && env.demoMint === DEVNET_MUSDC
-  ? livePredict(env.devnetRpc, TRUSTED_STREAM_RPC) : null;
+const KORA_RPC = process.env.NEXT_PUBLIC_KORA_RPC?.trim();
+const predict = env.devnetRpc && TRUSTED_STREAM_RPC && env.demoMint === DEVNET_MUSDC && KORA_RPC
+  ? livePredict(env.devnetRpc, TRUSTED_STREAM_RPC, koraStreamSponsor(KORA_RPC)) : null;
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 
 export function LiveGameDay(props: { url?: string; tab: TabId; region?: Region; link: DeepLink | null }) {
@@ -268,7 +269,7 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
     const b = account.balances;
     return {
       ...base,
-      liveDemoTrades: predict ? "configured" : "unavailable",
+      liveDemoTrades: predict ? "configured" : KORA_RPC ? "unavailable" : "sponsor-unavailable",
       now,
       follows,
       teams,
@@ -380,7 +381,8 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
         return;
       }
       if (a.type === "buy" || a.type === "sell" || a.type === "claim-market") {
-        if (!me || !predict || region === "blocked") return say("Demo trading is unavailable.");
+        if (!me || region === "blocked") return say("Demo trading is unavailable.");
+        if (!predict) return say(KORA_RPC ? "Demo trading is unavailable." : SPONSOR_UNAVAILABLE);
         if (account.noDevnet) return say("Your wallet doesn't support the demo network.");
         if (a.type !== "claim-market" && !me.acks.stream) return setSheet("first-trade");
         const id = a.type === "claim-market" ? a.marketId : a.target.id;

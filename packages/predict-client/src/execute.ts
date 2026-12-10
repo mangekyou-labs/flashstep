@@ -1,9 +1,10 @@
 /** The Stream trade, whole: simulate, sign through Wallet Standard for devnet, send through the trusted RPC. */
-import { getBase64Decoder, getBase64Encoder, type Address } from "@solana/kit";
+import type { Address } from "@solana/kit";
 import type { SwapDirection } from "./instructions.ts";
 import { sendThroughTrustedRpc } from "./rpc.ts";
+import { coSignSponsoredTransaction, getStreamFeePayer, type StreamSponsor } from "./sponsor.ts";
 import { prepareTrade, type SimulationPort } from "./trade.ts";
-import { assertTrustedRpc, DEVNET_CHAIN, walletSupportsDevnet } from "./wallet.ts";
+import { assertTrustedRpc, walletSupportsDevnet } from "./wallet.ts";
 
 export class NoDevnetWallet extends Error {
   constructor() {
@@ -21,6 +22,7 @@ export type TradeWallet = {
 export async function executeStreamTrade(a: {
   port: SimulationPort;
   wallet: TradeWallet;
+  sponsor: StreamSponsor;
   market: Address;
   creator: Address;
   collateralMint: Address;
@@ -34,9 +36,13 @@ export async function executeStreamTrade(a: {
 }): Promise<{ signature: string; simulatedOutput: bigint; minOutput: bigint }> {
   if (!walletSupportsDevnet(a.wallet.account)) throw new NoDevnetWallet();
   assertTrustedRpc(a.rpcUrl, a.trustedRpcs);
-  const t = await prepareTrade(a.port, { ...a, signer: { address: a.wallet.account.address } });
-  const signed = await a.wallet.signTransaction({ chain: DEVNET_CHAIN, transaction: Uint8Array.from(getBase64Encoder().encode(t.unsignedWire)) });
-  const wire = getBase64Decoder().decode(signed);
+  const trader = a.wallet.account.address;
+  const payer = await getStreamFeePayer(a.sponsor, trader);
+  const t = await prepareTrade(a.port, { ...a, signer: { address: trader }, feePayer: payer });
+  const wire = await coSignSponsoredTransaction({
+    unsignedWire: t.unsignedWire, trader, payer, sponsor: a.sponsor,
+    sign: (transaction, chain) => a.wallet.signTransaction({ chain, transaction }),
+  });
   const signature = await (a.send ?? ((url, w) => sendThroughTrustedRpc(url, a.trustedRpcs, w)))(a.rpcUrl, wire);
   return { signature, simulatedOutput: t.simulatedOutput, minOutput: t.minOutput };
 }

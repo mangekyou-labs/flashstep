@@ -7,19 +7,18 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  claimWinningsIx, decodeMarket, DEVNET_MUSDC, METAPLEX_METADATA, PREDICT_PROGRAM, PROTOCOL_DAO, prepareTrade, rpcSimulationPort, TradeRefused,
+  coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, METAPLEX_METADATA, PREDICT_PROGRAM, PROTOCOL_DAO, prepareClaim, prepareTrade, rpcSimulationPort, type StreamSponsor, TradeRefused,
   tokenAta, noMintPda, yesMintPda,
 } from "@flashstep/predict-client";
 import {
-  type Address, address, createSolanaRpc, generateKeyPairSigner, getAddressEncoder, getBase64EncodedWireTransaction, getBase64Encoder, getTransactionDecoder, type Instruction, type KeyPairSigner,
-  signTransaction,
+  type Address, address, createSolanaRpc, generateKeyPairSigner, getAddressEncoder, getBase64EncodedWireTransaction, getBase64Encoder, getTransactionDecoder, getTransactionEncoder, type Instruction, type KeyPairSigner,
+  partiallySignTransaction,
 } from "@solana/kit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Chain, rpcChain } from "../src/chain.ts";
 import { MarketKeeper } from "../src/keeper.ts";
 import { rpcSender } from "../src/keeper-send.ts";
 import { readingAddresses } from "../src/programs.ts";
-import { buildWireTx } from "../src/tx.ts";
 import { encodeReading, MINT } from "./helpers.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -72,9 +71,8 @@ async function balance(owner: Address, mint: Address): Promise<bigint> {
   return d ? new DataView(d.buffer, d.byteOffset).getBigUint64(64, true) : 0n;
 }
 
-/** Sign, send with preflight, and wait until the transaction has landed. */
-async function sendAndLand(signer: KeyPairSigner, ixs: Instruction[]) {
-  const wire = await buildWireTx(signer, ixs, await chain.getLatestBlockhash());
+/** Send with preflight and wait until the transaction has landed. */
+async function sendAndLand(wire: string) {
   const sig = await web.sendTransaction(wire as never, { encoding: "base64" }).send().catch((e: any) => {
     throw new Error(`${e.message}\n${(e.cause?.context?.logs ?? e.context?.logs ?? []).join("\n")}`);
   });
@@ -82,7 +80,7 @@ async function sendAndLand(signer: KeyPairSigner, ixs: Instruction[]) {
     const { value } = await web.getSignatureStatuses([sig]).send();
     const s = value[0];
     if (s?.err) throw new Error(`transaction failed: ${JSON.stringify(s.err, (_k, v) => (typeof v === "bigint" ? String(v) : v))}`);
-    if (s?.confirmationStatus === "confirmed" || s?.confirmationStatus === "finalized") return;
+    if (s?.confirmationStatus === "confirmed" || s?.confirmationStatus === "finalized") return sig;
     await wait(100);
   }
   throw new Error("transaction did not land");
@@ -93,7 +91,24 @@ const travelTo = async (unix: number) => {
 
 let surf: ChildProcess;
 let resolver: KeyPairSigner;
-let trader: KeyPairSigner;
+let payer: KeyPairSigner;
+
+async function signAsTrader(trader: KeyPairSigner, transaction: Uint8Array, chainId: string) {
+  expect(chainId).toBe(DEVNET_CHAIN);
+  return Uint8Array.from(getTransactionEncoder().encode(await partiallySignTransaction(
+    [trader.keyPair], getTransactionDecoder().decode(transaction),
+  )));
+}
+
+const sponsor: StreamSponsor = {
+  getFeePayer: async () => payer.address,
+  async coSign(signer, wire) {
+    expect(signer).toBe(payer.address);
+    const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(wire));
+    return getBase64EncodedWireTransaction(await partiallySignTransaction([payer.keyPair], transaction));
+  },
+};
+const lamports = async (owner: Address) => (await web.getBalance(owner).send()).value;
 const events: Record<string, unknown>[] = [];
 let keeper: MarketKeeper;
 
@@ -112,14 +127,13 @@ beforeAll(async () => {
     }
   }
   resolver = await generateKeyPairSigner();
-  trader = await generateKeyPairSigner();
+  payer = await generateKeyPairSigner();
   const mintAuthority = await generateKeyPairSigner();
-  for (const k of [resolver, trader]) await setAccount(k.address, { lamports: 20_000_000_000, owner: SYSTEM, data: new Uint8Array() });
+  for (const k of [resolver, payer]) await setAccount(k.address, { lamports: 20_000_000_000, owner: SYSTEM, data: new Uint8Array() });
   await setAccount(PREDICT_PROGRAM, { lamports: 1_000_000_000, owner: LOADER, executable: true, data: readFileSync(path.join(dumps, "pm_amm.so")) });
   await setAccount(METAPLEX_METADATA, { lamports: 1_000_000_000, owner: LOADER, executable: true, data: readFileSync(path.join(dumps, "mpl_token_metadata.so")) });
   await setAccount(DEVNET_MUSDC, { lamports: 1_461_600, owner: TOKEN, data: mintBytes(mintAuthority.address) });
   await fundToken(resolver.address, DEVNET_MUSDC, 1_000n * USDC);
-  await fundToken(trader.address, DEVNET_MUSDC, 100n * USDC);
   keeper = new MarketKeeper({ resolver, readingsProgram: READINGS, chain, send: keeperSend, log: e => events.push(e) });
 });
 
@@ -127,15 +141,15 @@ afterAll(() => surf?.kill());
 
 const median = (xs: bigint[]) => [...xs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))[Math.floor(xs.length / 2)];
 
-/** A scripted price path: 30 Samples before the start pin and 30 before the end pin; each Reading is the median of its lookback. */
-async function writeReadings(market: Address, startPinned: number, endPinned: number, path: { start: bigint[]; end: bigint[] }) {
-  for (const [pinnedAt, samples] of [[startPinned, path.start], [endPinned, path.end]] as const) {
-    const { reading } = await readingAddresses(READINGS, { market, pinnedAt });
-    await setAccount(reading, { lamports: 5_000_000, owner: READINGS, data: encodeReading({ market, mint: MINT, pinnedAt, opener: resolver.address, samples: samples.length, median: median(samples) }) });
-  }
+/** Each finalized Reading is the median of 30 Samples from its scripted lookback. */
+async function writeReading(market: Address, pinnedAt: number, samples: bigint[]) {
+  const { reading } = await readingAddresses(READINGS, { market, pinnedAt });
+  await setAccount(reading, { lamports: 5_000_000, owner: READINGS, data: encodeReading({ market, mint: MINT, pinnedAt, opener: resolver.address, samples: samples.length, median: median(samples) }) });
 }
 
-async function lifecycle(marketId: bigint, scriptedPath: { start: bigint[]; end: bigint[] }) {
+async function lifecycle(marketId: bigint, scriptedPath: { start: bigint[]; end: bigint[] }, sell = false) {
+  const trader = await generateKeyPairSigner();
+  await fundToken(trader.address, DEVNET_MUSDC, 100n * USDC);
   const now = await chain.getClockUnix();
   const startPinned = now + 330;
   const m = await keeper.createUpOrDown({ marketId, coin: "$TEST", startPinnedAt: startPinned, windowMin: 5 });
@@ -145,36 +159,79 @@ async function lifecycle(marketId: bigint, scriptedPath: { start: bigint[]; end:
   expect(state.name).toBe("$TEST Up in 5 min");
 
   const port = rpcSimulationPort(URL);
-  const tradeArgs = async (amountIn: bigint) => ({ signer: trader, market: m.market, creator: resolver.address, collateralMint: DEVNET_MUSDC, direction: "UsdcToYes" as const, amountIn, blockhash: await chain.getLatestBlockhash() });
+  const tradeArgs = async (amountIn: bigint) => ({ market: m.market, creator: resolver.address, collateralMint: DEVNET_MUSDC, direction: "UsdcToYes" as const, amountIn, blockhash: await chain.getLatestBlockhash() });
   // Predict's swap fails while the pool is empty: the ticket must refuse to sign
-  await expect(prepareTrade(port, await tradeArgs(5n * USDC))).rejects.toBeInstanceOf(TradeRefused);
+  await expect(prepareTrade(port, { ...await tradeArgs(5n * USDC), signer: trader, feePayer: payer.address })).rejects.toBeInstanceOf(TradeRefused);
 
+  await writeReading(m.market, startPinned, scriptedPath.start);
   await travelTo(startPinned);
   expect(await keeper.seed({ market: m.market, startPinnedAt: startPinned })).toEqual({ seeded: true });
   expect(decodeMarket((await chain.getAccountData(m.market))!).lZero).toBeGreaterThan(0n);
 
-  // a Stream trade: simulate, bound, sign, send
+  const yesMint = await yesMintPda(m.market);
+  const noMint = await noMintPda(m.market);
+  const yesAta = await tokenAta(trader.address, yesMint);
+  const noAta = await tokenAta(trader.address, noMint);
+  expect(await lamports(trader.address)).toBe(0n);
+  expect(await chain.getAccountData(yesAta)).toBeNull();
+  expect(await chain.getAccountData(noAta)).toBeNull();
+
   const before = await balance(trader.address, DEVNET_MUSDC);
-  const t = await prepareTrade(port, await tradeArgs(5n * USDC));
-  expect(t.simulatedOutput).toBeGreaterThan(5n * USDC); // YES at ~50¢ buys more than 5 shares... of 1 USDC each
+  const payerBefore = await lamports(payer.address);
+  const execution = {
+    port,
+    wallet: {
+      account: { address: trader.address, chains: [DEVNET_CHAIN] },
+      signTransaction: ({ transaction, chain }: { transaction: Uint8Array; chain: string }) => signAsTrader(trader, transaction, chain),
+    },
+    sponsor,
+    rpcUrl: URL,
+    trustedRpcs: [URL],
+    send: (_url: string, wire: string) => sendAndLand(wire),
+  };
+  const t = await executeStreamTrade({ ...await tradeArgs(5n * USDC), ...execution });
+  expect(t.simulatedOutput).toBeGreaterThan(5n * USDC);
   expect(t.minOutput).toBe((t.simulatedOutput * 98n) / 100n);
-  const signed = await signTransaction([trader.keyPair], getTransactionDecoder().decode(getBase64Encoder().encode(t.unsignedWire)));
-  const wire = getBase64EncodedWireTransaction(signed);
-  const sig = await web.sendTransaction(wire as never, { encoding: "base64" }).send();
-  for (let i = 0; i < 100 && !(await web.getSignatureStatuses([sig]).send()).value[0]?.confirmationStatus; i++) await wait(100);
-  const yes = await balance(trader.address, await yesMintPda(m.market));
-  expect(yes).toBeGreaterThanOrEqual(t.minOutput);
+  const bought = await balance(trader.address, yesMint);
+  expect(bought).toBeGreaterThanOrEqual(t.minOutput);
   expect(await balance(trader.address, DEVNET_MUSDC)).toBe(before - 5n * USDC);
+  const ataRent = (await lamports(yesAta)) + (await lamports(noAta));
+  expect(ataRent).toBeGreaterThan(0n);
+  expect(payerBefore - await lamports(payer.address)).toBeGreaterThan(ataRent);
+  expect(await lamports(trader.address)).toBe(0n);
+
+  if (sell) {
+    const cashBeforeSell = await balance(trader.address, DEVNET_MUSDC);
+    const sold = await executeStreamTrade({ ...await tradeArgs(USDC), ...execution, direction: "YesToUsdc" });
+    expect(await balance(trader.address, yesMint)).toBe(bought - USDC);
+    expect(await balance(trader.address, DEVNET_MUSDC)).toBeGreaterThanOrEqual(cashBeforeSell + sold.minOutput);
+    expect(await lamports(trader.address)).toBe(0n);
+  }
+  const yes = await balance(trader.address, yesMint);
 
   // the end Reading, then the keeper reports from the two Readings
-  await writeReadings(m.market, startPinned, m.endPinnedAt, scriptedPath);
+  await writeReading(m.market, m.endPinnedAt, scriptedPath.end);
   await travelTo(m.endPinnedAt + 5);
   const outcome = await keeper.resolve({ market: m.market, startPinnedAt: startPinned, endPinnedAt: m.endPinnedAt });
   const after = decodeMarket((await chain.getAccountData(m.market))!);
   expect(after.resolved).toBe(true);
 
+  expect(await lamports(trader.address)).toBe(0n);
   const cash = await balance(trader.address, DEVNET_MUSDC);
-  await sendAndLand(trader, [await claimWinningsIx({ signer: trader.address, market: m.market, collateralMint: DEVNET_MUSDC })]);
+  const claim = await prepareClaim(port, {
+    signer: trader.address, feePayer: payer.address, market: m.market, collateralMint: DEVNET_MUSDC,
+    blockhash: await chain.getLatestBlockhash(),
+  });
+  const payerBeforeClaim = await lamports(payer.address);
+  await sendAndLand(await coSignSponsoredTransaction({
+    unsignedWire: claim, trader: trader.address, payer: payer.address, sponsor,
+    sign: (transaction, chain) => signAsTrader(trader, transaction, chain),
+  }));
+  expect(await lamports(payer.address)).toBeLessThan(payerBeforeClaim);
+  expect(await chain.getAccountData(yesAta)).toBeNull();
+  expect(await chain.getAccountData(noAta)).toBeNull();
+  // Predict closes both outcome accounts and credits their rent to the Trader.
+  expect(await lamports(trader.address)).toBe(ataRent);
   return { outcome, winningSide: after.winningSide, yes, paid: (await balance(trader.address, DEVNET_MUSDC)) - cash, no: await noMintPda(m.market) };
 }
 
@@ -197,5 +254,10 @@ describe("Up or down on Predict, driven by the Market keeper (Surfpool, no netwo
     // two 5 USDC buys, a 2% fee on each (0.10 USDC), half of it to the DAO
     const fee = (5n * USDC * 2n) / 100n;
     expect(await balance(PROTOCOL_DAO, DEVNET_MUSDC)).toBe(2n * (fee / 2n));
+  });
+
+  it("the zero-SOL Trader can sell shares before claiming the remainder", async () => {
+    const r = await lifecycle(103n, { start: Array(30).fill(1_000_000n), end: Array(30).fill(1_250_000n) }, true);
+    expect(r.paid).toBe(r.yes);
   });
 });

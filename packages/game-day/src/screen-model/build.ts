@@ -69,6 +69,8 @@ const gameName = (g: GameState): string =>
 const forkMarket = (snap: Snapshot): boolean => snap.streamMarketMode !== undefined;
 const unknownMoney = { text: "--", tone: "flat" } as const;
 const forkPreview = (snap: Snapshot): boolean => snap.streamMarketMode === "fork-preview";
+const demoTradesUnavailable = (snap: Snapshot): boolean =>
+  snap.liveDemoTrades === "unavailable" || snap.liveDemoTrades === "sponsor-unavailable";
 const streamDemoTag = (snap: Snapshot): string => forkMarket(snap) ? "" : " · Demo";
 const isFollowed = (follows: string[], g: GameState): boolean => isFollowedGame(follows, g.src);
 
@@ -193,7 +195,7 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
         sub: marketChip(m).label,
         value: usd(v),
         pl: snap.streamMarketMode === "fork-local" || pos.cost === null ? unknownMoney : signedMoney(v - pos.cost),
-        action: forkPreview(snap) || snap.liveDemoTrades === "unavailable" || (settled && m.src.positions && !streamClaimable(m, pos)) ? undefined : settled
+        action: forkPreview(snap) || demoTradesUnavailable(snap) || (settled && m.src.positions && !streamClaimable(m, pos)) ? undefined : settled
           ? { label: v > 0 ? "Claim" : "Clear", kind: v > 0 ? "claim" : "sell", disabled: false, intent: { type: "claim-market", marketId: m.id } }
           : m.status === "trading"
             ? { label: "Sell", kind: "sell", disabled: false, intent: { type: "open-market", id: m.id, side: pos.side, mode: "sell" } }
@@ -655,6 +657,7 @@ function buildTicket(i: TicketInput): TicketView {
     );
     if (!isGame) rows.push({ label: feeLabel, value: usd(i.heldValue * feeRate) });
     if (isFork) rows.push({ label: "Network fee", value: snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora" });
+    else if (!isGame && snap.liveDemoTrades === "configured") rows.push({ label: "Network fee", value: "Sponsored in the demo" });
   } else {
     rows.push(
       { label: "You get about", value: `${pv.out.toFixed(1)} ${unit}` },
@@ -668,7 +671,12 @@ function buildTicket(i: TicketInput): TicketView {
         value: `${usd(pv.payout)} (${usd(pv.payout - amount, true)})`,
       },
       { label: "If it loses", value: usd(-amount) },
-      { label: "Network fee", value: isGame ? "about 0.00001 SOL, you pay" : isFork ? (snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora") : snap.liveDemoTrades ? "You pay in devnet SOL" : "Free in the demo" },
+      ...(!isGame && !isFork && demoTradesUnavailable(snap) ? [] : [{
+        label: "Network fee",
+        value: isGame ? "about 0.00001 SOL, you pay"
+          : isFork ? (snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora")
+          : snap.liveDemoTrades === "configured" ? "Sponsored in the demo" : "Free in the demo",
+      }]),
       ...(isGame ? [{ label: "What was checked", value: "Only your deposit. The fill happens on Polymarket." }] : []),
     );
   }
@@ -677,7 +685,8 @@ function buildTicket(i: TicketInput): TicketView {
   const none = (label: string, note: string | null = null): Button => ({ label, kind: "none", disabled: true, note });
   let button: Button;
   if (!isGame && forkPreview(snap)) button = none("Stream trading unavailable", "This is a preview. Real-money launch is pending.");
-  else if (!isGame && snap.liveDemoTrades === "unavailable") button = none("Demo trading unavailable");
+  else if (!isGame && demoTradesUnavailable(snap))
+    button = none(snap.liveDemoTrades === "sponsor-unavailable" ? "Demo fee sponsorship unavailable" : "Demo trading unavailable");
   else if (!isGame && snap.liveDemoTrades && w.noDevnet && w.signedIn) button = none("Your wallet doesn't support the demo network");
   else if (!isGame && snap.liveDemoTrades && mode === "sell" && !w.ackStream)
     button = { label: "I understand, continue", kind: "first-trade", disabled: false, note: null };
@@ -927,7 +936,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     position: pos
       ? {
           text: `Your position: ${held.map(p => `${p.side} ${p.shares.toFixed(1)} shares worth ${usd(streamPosValue(m, p))}`).join(" / ")}.`,
-          claim: settled && !forkPreview(snap) && snap.liveDemoTrades !== "unavailable" && held.some(p => streamClaimable(m, p)) ? "Claim" : null,
+          claim: settled && !forkPreview(snap) && !demoTradesUnavailable(snap) && held.some(p => streamClaimable(m, p)) ? "Claim" : null,
         }
       : null,
     liquidity: !isFork && m.src.liquidity
@@ -979,7 +988,8 @@ function buildBanners(snap: Snapshot, ui: UiState, games: GameState[], streams: 
   const isFork = forkMarket(snap);
   if (snap.streamMarketMode === "fork-local") banners.push("Local fork · Test collateral and a local fee sponsor.");
   else if (isFork) banners.push("Fork preview · Stream trading and vault deposits are unavailable.");
-  const streamStatus = isFork ? "" : " Streams still trade.";
+  else if (snap.liveDemoTrades === "sponsor-unavailable" && streams.length > 0) banners.push("Demo fee sponsorship is unavailable.");
+  const streamStatus = isFork || snap.liveDemoTrades === "sponsor-unavailable" ? "" : " Streams still trade.";
   if (snap.region === "readonly") banners.push(`Games are read-only in your region.${streamStatus}`);
   else if (snap.region === "full" && snap.wallet.ofac) banners.push(`Games aren't available for this wallet.${streamStatus}`);
   const watched = games.filter(g => g.status === "live" || g.held.length > 0);

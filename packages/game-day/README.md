@@ -1,4 +1,28 @@
-# Game Day on a local fork
+# Game Day
+
+## Phase 1 Predict Stream sponsorship
+
+Set `NEXT_PUBLIC_DEVNET_RPC` for browser reads and simulation, `NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC` for submission and confirmation, and `NEXT_PUBLIC_DEMO_MINT` to the Predict devnet Demo USDC mint `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`. Set `NEXT_PUBLIC_KORA_RPC` to the browser-accessible HTTPS URL of the devnet sponsorship gateway described below.
+
+The app simulates each Predict v0 buy, sell, and claim with a distinct fee payer. That payer also funds missing Trader token accounts. A devnet Wallet Standard wallet signs the simulated message, Kora adds the payer signature, and the app verifies both signatures and submits through the trusted RPC. The app uses the same signed wire on resend while its blockhash is valid. Missing or failed sponsorship prevents submission.
+
+### Sponsorship gateway
+
+Provision an authorization gateway that exposes Kora's `getPayerSigner` and sign-only `signTransaction` methods with CORS scoped to the Game Day browser origin. Keep the funded Kora instance, its API credentials, and payer keys private. Use the `signer_key` supplied by the client to pin the payer returned at discovery. Keep automatic transaction edits disabled.
+
+Authenticate eligible requests and verify the Trader's signature, the current Stream market and authority, the exact allowed Predict buy, sell, or claim instruction, and the canonical Trader-owned ATA addresses and rent payer. Enforce the supported instruction order, bounded compute budget, exactly two signers, no lookup tables, and per-wallet and demo-wide limits. Stock Kora's program allowlist and System account-creation policy require this additional gate. The `/dev/privy-check` rehearsal also uses `NEXT_PUBLIC_KORA_RPC` and needs its own narrowly scoped Memo allowance if enabled. [Kora operator configuration](https://solana.com/developers/docs/tools/kora/operators/configuration)
+
+Use free pricing with a funded devnet fee payer and set `max_signatures = 2`. Disable durable nonces and paid tokens. Keep the Demo USDC mint in `allowed_tokens`. Allow Predict `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`, Compute Budget, Associated Token, legacy SPL Token, and System. In `[validation.fee_payer_policy.system]`, enable `allow_create_account` for ATA rent CPIs and keep `allow_assign`, `allow_transfer`, and `allow_allocate` false. Leave other fee-payer privileges disabled. Bound `max_allowed_lamports` for up to three standard ATAs and the expected network fee. The gateway should also enforce an aggregate transaction budget because Kora checks payer outflow and network fees separately. [Kora v2.0.5 validator](https://github.com/solana-foundation/kora/blob/cebb90463d787a210fefb71197e8d6a3dffada41/crates/lib/src/validator/transaction_validator.rs)
+
+### Faucet and rehearsal
+
+The existing Predict faucet accepts a wallet and role. Predict's mint service signs, pays for the transaction and ATA, and can include a SOL drip under its operator configuration. Kora sponsorship for faucet transactions requires an upstream API change. For a zero-SOL rehearsal, arrange for the operator to disable the drip. Record the wallet's confirmed balance before and after the faucet, buy, sell, and claim. Record the hosted Stream signatures and verify the Kora fee payer. [Predict faucet](https://github.com/sparkfun-labs/pm-amm/blob/d5b407b6dbb83272e7dcd5b767270d5fd64786f1/app/src/app/api/faucet/route.ts#L127-L224)
+
+Predict closes both outcome token accounts on claim and credits their SOL rent to the Trader. A Trader can claim from zero SOL and should see that credit afterward. The claim fee is still sponsored. [Predict claim instruction](https://github.com/sparkfun-labs/pm-amm/blob/d5b407b6dbb83272e7dcd5b767270d5fd64786f1/anchor/programs/pm_amm/src/instructions/claim_winnings.rs#L130-L159)
+
+`yarn crank:test-surfpool` uses the real Predict bytecode on a disposable offline validator and local co-signers. Fetch the program binaries with `packages/solana/scripts/fetch-predict.sh` if needed.
+
+## Game Day on a local fork
 
 `?scene=fork` is a read-only preview. `?scene=fork-local` buys, sells, and claims test Stream shares on a loopback validator using disposable Trader and sponsor keys. The sponsor pays SOL fees and advances outcome account rent. Each transaction reimburses the sponsor $0.01 in test USDC. The development route checks the validator's genesis hash and rejects public clusters.
 

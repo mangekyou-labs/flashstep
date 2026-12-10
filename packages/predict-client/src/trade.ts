@@ -61,6 +61,7 @@ export async function prepareTrade(
   port: SimulationPort,
   a: {
     signer: Pick<TransactionSigner, "address">;
+    feePayer: Address;
     market: Address;
     creator: Address;
     collateralMint: Address;
@@ -71,6 +72,7 @@ export async function prepareTrade(
   },
 ): Promise<PreparedTrade> {
   const me = a.signer.address;
+  if (a.feePayer === me) throw new Error("The demo fee sponsor must use a fee payer distinct from the Trader.");
   const yes = await yesMintPda(a.market);
   const no = await noMintPda(a.market);
   const outMint = a.direction === "UsdcToYes" ? yes : a.direction === "UsdcToNo" ? no : a.collateralMint;
@@ -81,8 +83,8 @@ export async function prepareTrade(
   if (a.toleranceBps !== undefined && (!Number.isInteger(a.toleranceBps) || a.toleranceBps < 0 || a.toleranceBps > 500)) {
     throw new Error("Invalid Stream slippage");
   }
-  const setup = await setupAccounts(me, a.collateralMint, yes, no);
-  const build = async (min: bigint) => buildUnsigned(me, a.blockhash, [
+  const setup = await setupAccounts(a.feePayer, me, a.collateralMint, yes, no);
+  const build = async (min: bigint) => buildUnsigned(a.feePayer, a.blockhash, [
     ...setup,
     await swapIx({ signer: me, market: a.market, direction: a.direction, amountIn: a.amountIn, minOutput: min, creator: a.creator, collateralMint: a.collateralMint }),
   ]);
@@ -104,10 +106,10 @@ export async function prepareTrade(
 
 type Blockhash = { blockhash: string; lastValidBlockHeight: bigint };
 
-function buildUnsigned(me: Address, blockhash: Blockhash, ixs: Instruction[]) {
+function buildUnsigned(payer: Address, blockhash: Blockhash, ixs: Instruction[]) {
   const tx = compileTransaction(pipe(
     createTransactionMessage({ version: 0 }),
-    m => setTransactionMessageFeePayer(me, m),
+    m => setTransactionMessageFeePayer(payer, m),
     m => setTransactionMessageLifetimeUsingBlockhash(blockhash as never, m),
     m => appendTransactionMessageInstructions(ixs, m),
   ));
@@ -115,14 +117,15 @@ function buildUnsigned(me: Address, blockhash: Blockhash, ixs: Instruction[]) {
   return { tx, wire: getBase64EncodedWireTransaction(tx), keys };
 }
 
-async function setupAccounts(me: Address, collateralMint: Address, yes: Address, no: Address): Promise<Instruction[]> {
-  return [setComputeUnitLimitIx(1_400_000), ...await Promise.all([yes, no, collateralMint].map(mint => createAtaIdempotentIx(me, me, mint)))];
+async function setupAccounts(payer: Address, me: Address, collateralMint: Address, yes: Address, no: Address): Promise<Instruction[]> {
+  return [setComputeUnitLimitIx(1_400_000), ...await Promise.all([yes, no, collateralMint].map(mint => createAtaIdempotentIx(payer, me, mint)))];
 }
 
-export async function prepareClaim(port: SimulationPort, a: { signer: Address; market: Address; collateralMint: Address; blockhash: Blockhash }) {
+export async function prepareClaim(port: SimulationPort, a: { signer: Address; feePayer: Address; market: Address; collateralMint: Address; blockhash: Blockhash }) {
+  if (a.feePayer === a.signer) throw new Error("The demo fee sponsor must use a fee payer distinct from the Trader.");
   const [yes, no] = await Promise.all([yesMintPda(a.market), noMintPda(a.market)]);
-  const { wire } = buildUnsigned(a.signer, a.blockhash, [
-    ...await setupAccounts(a.signer, a.collateralMint, yes, no),
+  const { wire } = buildUnsigned(a.feePayer, a.blockhash, [
+    ...await setupAccounts(a.feePayer, a.signer, a.collateralMint, yes, no),
     await claimWinningsIx(a),
   ]);
   const sim = await port.simulate(wire, [await tokenAta(a.signer, a.collateralMint)]);

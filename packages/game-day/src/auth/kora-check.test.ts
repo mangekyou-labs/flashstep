@@ -48,7 +48,7 @@ describe("the Privy and Kora rehearsal check", () => {
           return Response.json({ jsonrpc: "2.0", id: request.id, result: { signer_address: kora.address } });
         }
         expect(request.method).toBe("signTransaction");
-        expect(request.params.signer_key).toBe(kora.address);
+        expect(request.params).toMatchObject({ signer_key: kora.address, sig_verify: false });
         const tx = decodeWire(request.params.transaction);
         const signed = await partiallySignTransaction([kora.keyPair], tx);
         return cosignResult(request.id, kora.address, getBase64EncodedWireTransaction(signed));
@@ -71,7 +71,7 @@ describe("the Privy and Kora rehearsal check", () => {
         methods.push(method);
         return Response.json({ jsonrpc: "2.0", id, result: { signer_address: kora.address } });
       },
-    })).rejects.toThrow("Privy did not sign the original v0 memo");
+    })).rejects.toThrow("The wallet did not sign the original v0 transaction");
     expect(methods).toEqual(["getPayerSigner"]);
   });
 
@@ -103,7 +103,7 @@ describe("the Privy and Kora rehearsal check", () => {
       respond: ({ id, kora }) => cosignResult(id, kora.address, "AAAA"),
     },
     {
-      name: "changed memo", error: "changed the v0 memo",
+      name: "changed memo", error: "changed the v0 transaction",
       respond: async ({ id, transaction, privy, kora }) => {
         const tx = decodeWire(transaction);
         const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
@@ -115,7 +115,7 @@ describe("the Privy and Kora rehearsal check", () => {
       },
     },
     {
-      name: "missing Privy signature", error: "did not preserve the verified Privy signature",
+      name: "missing Privy signature", error: "did not preserve the verified wallet signature",
       respond: async ({ id, transaction, privy, kora }) => {
         const signed = await partiallySignTransaction([kora.keyPair], decodeWire(transaction));
         const signatures = { ...signed.signatures, [privy.address]: null };

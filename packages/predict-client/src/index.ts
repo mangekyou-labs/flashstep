@@ -8,3 +8,4 @@ export * from "./rpc.ts";
 export * from "./execute.ts";
 export * from "./fork-open.ts";
 export * from "./fork-trade.ts";
+export * from "./sponsor.ts";

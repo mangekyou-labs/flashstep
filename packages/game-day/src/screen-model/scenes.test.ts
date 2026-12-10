@@ -324,6 +324,26 @@ describe("detail panel and trade preview", () => {
     expect(base(s => (s.wallet.demo = 1000), market, "250")).toMatchObject({ disabled: true }); // 10-90c limit
   });
 
+  it("lets a Trader with only Demo USDC place sponsored Stream trades", () => {
+    const snap = sceneSnapshot("live");
+    snap.liveDemoTrades = "configured";
+    snap.wallet.sol = 0;
+    const detail = { kind: "market", id: "bonker-cap", mode: "buy" } as const;
+    const v = buildScreen(snap, initialUi({ detail }));
+    if (v.kind !== "screen" || !v.detail?.ticket) throw new Error("no ticket");
+    expect(v.detail.ticket.button).toMatchObject({ kind: "buy", disabled: false });
+    expect(v.detail.ticket.rows).toContainEqual({ label: "Network fee", value: "Sponsored in the demo" });
+  });
+
+  it("shows that fee sponsorship is unavailable when the demo sponsor is missing", () => {
+    const snap = sceneSnapshot("live");
+    snap.liveDemoTrades = "sponsor-unavailable";
+    const detail = { kind: "market", id: "bonker-cap", mode: "buy" } as const;
+    const v = buildScreen(snap, initialUi({ detail }));
+    if (v.kind !== "screen" || !v.detail?.ticket) throw new Error("no ticket");
+    expect(v.detail.ticket.button).toMatchObject({ label: "Demo fee sponsorship unavailable", disabled: true });
+  });
+
   it("closes trading on a closed market and a Game awaiting its result", () => {
     const m = screen("live", { detail: { kind: "market", id: "pnut2-cap", mode: "buy" } }).detail!;
     expect(m.kind === "market" && m.ticket).toBeNull();

@@ -4,6 +4,8 @@ Runs the Game Day backend from the existing entry points: Account, Slate, the St
 
 ## Where it runs
 
+The Kora gateway runs under the `kora` compose profile (`docker compose --profile kora up -d --build`), never by default and never on Render. `render.yaml` intentionally covers only Account and Slate: they are the only services that need no shared disk.
+
 | Where | What runs | State |
 | --- | --- | --- |
 | Render free tier (`render.yaml`) | Account and Slate | None. A free service sleeps when idle and has no disk, so Account's DB resets on restart (sessions and Follows go with it). |
@@ -27,7 +29,7 @@ cp env/kora.env.example env/kora.env           # payer key, API key, RPC, origin
 docker compose --profile kora up -d --build     # the Kora gateway
 ```
 
-Smoke test: `yarn workspace @flashstep/rehearsal-deploy smoke --crank --origin https://app.example.com`. It builds the image, starts the stack with Devnet RPC and generated throwaway keys, checks each service's health and CORS (GET and preflight) for the origin, restarts the Streamer and Account to check their volumes, and with `--crank` waits for both hosts on the heartbeat board and checks they see the shared volume. It stops the stack unless you pass `--keep`. Add `--kora` to start the gateway and call `getPayerSigner` through the proxy. Privy-dependent endpoints are not exercised. Unit tests: `yarn workspace @flashstep/rehearsal-deploy test`.
+Smoke test: `yarn workspace @flashstep/rehearsal-deploy smoke --crank --origin https://app.example.com`. It builds the image, starts the stack with Devnet RPC and generated throwaway keys, checks each service's health and CORS (GET and preflight) for the origin, restarts the Streamer and Account to check their volumes, and with `--crank` waits for both hosts on the heartbeat board and checks they see the shared volume. It stops the stack unless you pass `--keep`. Add `--kora` to start the gateway and call `getPayerSigner` through the proxy. With `--kora` it also checks that the gateway refuses `getPayerSigner` without a Privy token and answers one signed with a throwaway key. Privy sign-in itself is not exercised. Unit tests: `yarn workspace @flashstep/rehearsal-deploy test`.
 
 ## Routing and domains
 
@@ -87,5 +89,5 @@ Copy a pair input in with `docker compose cp <file> crank-host-a:/state/pair-inp
 ## What is not here
 
 - The Crank hosts, Streamer, heartbeat board and gateway are not in `render.yaml`, for the shared-state reason above.
-- The gateway needs `KORA_PRIVATE_KEY` (a Devnet fee payer funded with Devnet SOL only), `KORA_API_KEY` and `RPC_URL`, plus `ALLOWED_ORIGINS`, `DEMO_MINT`, `JOBS_FILE` and `MARKET_AUTHORITIES`. `MARKET_AUTHORITIES` is the Crank resolver key's public address, which exists only after you set `CRANK_SIGNER`. Fill them in `env/kora.env`. The smoke script uses throwaway values.
+- The gateway needs `KORA_PRIVATE_KEY` (a Devnet fee payer funded with Devnet SOL only), `KORA_PAYER` (that key's public address, required), `KORA_API_KEY` and `RPC_URL`, plus `ALLOWED_ORIGINS`, `DEMO_MINT`, `JOBS_FILE`, `MARKET_AUTHORITIES`, `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY` (both public: the gateway never holds the Privy app secret). `MARKET_AUTHORITIES` is the Crank resolver key's public address, which exists only after you set `CRANK_SIGNER`. Fill them in `env/kora.env`. The smoke script uses throwaway values.
 - The build context is the repo root. `/.dockerignore` allows only the service packages and refuses env files, swap files and key material. The gateway image has its own `packages/kora-gateway/Dockerfile.dockerignore`.

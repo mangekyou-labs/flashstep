@@ -9,7 +9,7 @@
  * Needs Docker. Nothing here is a secret: the keys are generated for the run and thrown away.
  */
 import { spawnSync } from "node:child_process";
-import { createPrivateKey, createPublicKey, randomBytes } from "node:crypto";
+import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { checkCors, checkHealth, type Reply, targetsFor } from "./smoke-lib.ts";
@@ -35,6 +35,26 @@ function throwawayKey(): string {
   return JSON.stringify([...Buffer.concat([seed, pub])]);
 }
 
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function base58(bytes: Uint8Array): string {
+  let n = BigInt(`0x${Buffer.from(bytes).toString("hex")}`);
+  let out = "";
+  for (; n > 0n; n /= 58n) out = B58[Number(n % 58n)] + out;
+  return "1".repeat(bytes.findIndex(b => b !== 0)) + out;
+}
+const payerOf = (key: string) => base58(Uint8Array.from(JSON.parse(key) as number[]).subarray(32));
+
+/** The gateway's Privy settings for the run: a throwaway ES256 key, and a token it signs so the smoke can sign in. */
+const privy = (() => {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const part = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const signing = `${part({ alg: "ES256", typ: "JWT" })}.${part({ sub: "did:privy:smoke", iss: "privy.io", aud: "smoke-app", iat: now, exp: now + 3600, linked_accounts: "[]" })}`;
+  const token = `${signing}.${sign("sha256", Buffer.from(signing), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
+  return { appId: "smoke-app", pem: publicKey.export({ type: "spki", format: "pem" }).toString().trim().replaceAll("\n", "\\n"), token };
+})();
+const koraKey = throwawayKey();
+
 function writeEnv() {
   rmSync(smoke, { recursive: true, force: true });
   mkdirSync(`${smoke}/env`, { recursive: true });
@@ -45,7 +65,7 @@ function writeEnv() {
     "streamer.env": `STREAMER_ALLOWLIST=${PREDICT_PROGRAM}\nSTREAMER_ALLOWED_ORIGIN=${origin}\nSTREAMER_JOBS=/state/jobs.json\nPAIR_DIR=/state/pairs\nSTREAM_SPLITS_DIR=/state/stream-splits\nTOPUP_DIR=/state/topups\nPORT=3500\n`,
     "heartbeat.env": `CRANK_HEARTBEAT_SECRET=${heartbeatSecret}\nCRANK_ALLOWED_ORIGIN=${origin}\nPORT=3300\n`,
     "kora.env": [
-      `KORA_PRIVATE_KEY=${throwawayKey()}`, `KORA_API_KEY=${randomBytes(16).toString("hex")}`, `RPC_URL=${DEVNET}`, `ALLOWED_ORIGINS=${origin}`,
+      `KORA_PRIVATE_KEY=${koraKey}`, `KORA_PAYER=${payerOf(koraKey)}`, `PRIVY_APP_ID=${privy.appId}`, `PRIVY_VERIFICATION_KEY="${privy.pem}"`, `KORA_API_KEY=${randomBytes(16).toString("hex")}`, `RPC_URL=${DEVNET}`, `ALLOWED_ORIGINS=${origin}`,
       `MARKET_AUTHORITIES=${PREDICT_PROGRAM}`, "JOBS_FILE=/state/jobs.json", `DEMO_MINT=${DEMO_MINT}`, "PORT=8090", "",
     ].join("\n"),
   };
@@ -134,9 +154,14 @@ async function main() {
   if (flag("kora")) {
     // The browser's first call: the gateway forwards to its Kora, which reports the payer.
     const rpc = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getPayerSigner", params: [] });
-    const r = await ask(`kora.${domain}`, "/", "POST", { origin, "content-type": "application/json" }, rpc).catch(() => undefined);
-    const payer = r && (JSON.parse(r.body) as { result?: { signer_address?: string } }).result?.signer_address;
-    report("Kora gateway returns the payer through getPayerSigner", payer ? { ok: true } : { ok: false, why: `answered ${r?.status ?? "nothing"} ${r?.body.slice(0, 200) ?? ""}` });
+    const call = (authorization?: string) =>
+      ask(`kora.${domain}`, "/", "POST", { origin, "content-type": "application/json", ...(authorization ? { authorization } : {}) }, rpc).catch(() => undefined);
+    const payerOfReply = (r?: { body: string }) => r && (JSON.parse(r.body) as { result?: { signer_address?: string } }).result?.signer_address;
+    const anonymous = await call();
+    report("Kora gateway refuses getPayerSigner without a Privy token", anonymous && !payerOfReply(anonymous) ? { ok: true } : { ok: false, why: `answered ${anonymous?.status ?? "nothing"} ${anonymous?.body.slice(0, 200) ?? ""}` });
+    const r = await call(`Bearer ${privy.token}`);
+    const payer = payerOfReply(r);
+    report("Kora gateway returns the payer through getPayerSigner for a signed-in user", payer === payerOf(koraKey) ? { ok: true } : { ok: false, why: `answered ${r?.status ?? "nothing"} ${r?.body.slice(0, 200) ?? ""}` });
   }
 
   if (flag("crank")) {

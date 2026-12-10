@@ -8,10 +8,11 @@ Port **8090** (override with `PORT`; hosts such as Render set it). `GET /health`
 
 - JSON-RPC `getPayerSigner` and `signTransaction` only. Every other Kora method, and batches, are refused. The Kora API key stays here, on the server.
 - CORS and the `Origin` check are scoped to `ALLOWED_ORIGINS`. A request from another origin gets 403.
-- `signer_key` must equal the payer Kora returned at discovery. The payer is pinned (to `KORA_PAYER` if set, else to the first payer Kora reports), and a different payer later is refused. Requests are forwarded to Kora as sign-only with `sig_verify: false`, with no automatic edits.
+- **Trader eligibility.** Both methods need `Authorization: Bearer <Privy identity token>`. The gateway verifies it offline (ES256, `iss` `privy.io`, `aud` `PRIVY_APP_ID`, not expired) against Privy's public verification key, `PRIVY_VERIFICATION_KEY`, so it holds no Privy app secret. The token's `linked_accounts` claim must list an embedded Solana wallet equal to the Trader signer of the transaction, or `signTransaction` is refused. Anything missing, malformed or unreadable fails closed with JSON-RPC error `-32001`. The browser sends the identity token, not the access token, because only the identity token carries the linked wallets (turn on identity tokens in the Privy dashboard).
+- `signer_key` must equal `KORA_PAYER`, which is required. The gateway never adopts the first payer Kora reports, and `getPayerSigner` fails if Kora reports another. Requests are forwarded to Kora as sign-only with `sig_verify: false`, with no automatic edits.
 - `src/vet.ts` accepts a transaction only if it is byte-for-byte what the real `@flashstep/predict-client` builders produce for the Trader on a current Stream market: v0, no lookup tables, exactly two signers (the pinned payer first, the Trader second), the Trader's signature verified and the payer's absent, a compute unit limit up to `MAX_COMPUTE_UNITS`, then the Trader's three canonical token accounts (YES, NO, Demo USDC) created with the payer as rent payer, then exactly one Predict `swap` (buy or sell) or `claim_winnings`. The market must be current (see below), in the Demo USDC mint, and made by an authority in `MARKET_AUTHORITIES`. Buys and sells stop at the market's end or resolution, and a claim needs a resolved market. The swap's creator account is derived from the market's on-chain authority, so a wrong creator account fails the byte comparison.
-- Budgets (`src/budget.ts`, in memory, sliding window of `BUDGET_WINDOW_SECS`): `WALLET_TXS` per Trader wallet, `DEMO_TXS` and `DEMO_LAMPORTS` across the demo. Each sponsored transaction is charged its worst case, two signatures plus three token account rents (6,127,840 lamports), because Kora checks payer outflow and network fees separately. A reservation is returned if Kora fails to sign. The state resets when the process restarts.
-- The `/dev/privy-check` Memo allowance is **off by default**. With `ALLOW_PRIVY_MEMO=1` the gateway signs only the exact transaction `checkKoraCosign` builds (one Memo with the text `privy+kora check`, the Trader as read-only signer). Kora must also allow the Memo program, so add `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr` to `allowed_programs` in a copy of `config/kora.toml`.
+- Budgets (`src/budget.ts`, in memory, sliding window of `BUDGET_WINDOW_SECS`): `WALLET_TXS` per Trader wallet, `DEMO_TXS` and `DEMO_LAMPORTS` across the demo. Each sponsored transaction is charged its worst case, two signatures plus three token account rents (6,127,840 lamports), because Kora checks payer outflow and network fees separately. `WALLET_ATAS` caps the token accounts the sponsor creates per wallet in the window: the gateway counts only the Trader's token accounts that do not exist yet on Devnet (an RPC error counts them as missing). A reservation is returned if Kora fails to sign. The state resets when the process restarts.
+- The `/dev/privy-check` Memo allowance is **off by default**. With `ALLOW_PRIVY_MEMO=1` the gateway signs only the exact transaction `checkKoraCosign` builds (one Memo with the text `privy+kora check`, the Trader as read-only signer). The container entrypoint renders `config/kora.toml.template` into Kora's `kora.toml` with `render-kora-config.sh`, and adds the Memo program (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) to `allowed_programs` only when `ALLOW_PRIVY_MEMO` is `1` or `true`. The same script writes `allowed_tokens` from `DEMO_MINT`, so Kora and the gateway cannot disagree.
 
 ## Current Stream markets
 
@@ -22,17 +23,20 @@ The source is the **shared jobs file** the Streamer service writes and both Cran
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `ALLOWED_ORIGINS` | yes | | Comma-separated exact browser origins, such as `https://game.example`. No wildcards. |
-| `DEMO_MINT` | yes | | Demo USDC mint: the ATA and market collateral checks use it. Keep it in step with `allowed_tokens` in `kora.toml`. |
+| `DEMO_MINT` | yes | | Demo USDC mint: the ATA and market collateral checks use it. The container also writes it into Kora's `allowed_tokens`. |
+| `PRIVY_APP_ID` | yes | | The Privy app whose identity tokens are accepted. |
+| `PRIVY_VERIFICATION_KEY` | yes | | Privy's ES256 public verification key for that app (PEM, `\n` allowed). Public. |
 | `JOBS_FILE` | yes | | Path to the Streamer service's shared jobs JSON. A missing file means no current markets. |
 | `MARKET_AUTHORITIES` | yes | | Comma-separated addresses allowed to be a Stream market's authority. |
 | `KORA_API_KEY` | with Kora auth | | Sent to Kora as `x-api-key`. Never sent to browsers. |
 | `KORA_URL` | no | `http://127.0.0.1:8080` | The private Kora JSON-RPC URL. |
-| `KORA_PAYER` | no | pin on first discovery | The payer address Kora must report. |
+| `KORA_PAYER` | yes | | The public address of the fee payer Kora signs with. The gateway refuses any other payer. |
 | `DEVNET_RPC` | no | `https://api.devnet.solana.com` | Devnet RPC for reading Market accounts. |
 | `PORT` | no | `8090` | Listen port. |
-| `MAX_COMPUTE_UNITS` | no | `1400000` | Highest compute unit limit accepted. |
+| `MAX_COMPUTE_UNITS` | no | `1400000` | Highest compute unit limit accepted. The default is `STREAM_TRADE_COMPUTE_UNITS`, the limit the real buy, sell and claim builders set. |
 | `CLAIM_GRACE_SECS` | no | `86400` | How long after `endPinnedAt` a market stays eligible for claims. |
 | `WALLET_TXS` | no | `20` | Sponsored transactions per Trader per window. |
+| `WALLET_ATAS` | no | `10` | Token accounts the sponsor may create per Trader per window. |
 | `DEMO_TXS` | no | `2000` | Sponsored transactions per window, demo-wide. |
 | `DEMO_LAMPORTS` | no | `5000000000` | Worst-case lamports per window, demo-wide. |
 | `BUDGET_WINDOW_SECS` | no | `3600` | Budget window. |
@@ -44,11 +48,12 @@ The container (below) also needs `KORA_PRIVATE_KEY` (the Devnet fee payer's secr
 
 Tests: `yarn workspace @flashstep/kora-gateway test` and `check-types`.
 
-Locally, with a Kora you started yourself using `config/kora.toml` and `config/signers.toml` (`kora --config config/kora.toml rpc start --signers-config config/signers.toml`, with `KORA_PRIVATE_KEY`, `KORA_API_KEY` and `RPC_URL` set):
+Locally, with a Kora you started yourself using a rendered config (`DEMO_MINT=<mint> ./render-kora-config.sh config/kora.toml.template /tmp/kora.toml`) and `config/signers.toml` (`kora --config /tmp/kora.toml rpc start --signers-config config/signers.toml`, with `KORA_PRIVATE_KEY`, `KORA_API_KEY` and `RPC_URL` set):
 
 ```sh
 ALLOWED_ORIGINS=http://localhost:3100 DEMO_MINT=<mint> JOBS_FILE=/path/to/jobs.json \
-  MARKET_AUTHORITIES=<keeper address> KORA_API_KEY=<key> \
+  MARKET_AUTHORITIES=<keeper address> KORA_API_KEY=<key> KORA_PAYER=<payer address> \
+  PRIVY_APP_ID=<app id> PRIVY_VERIFICATION_KEY=<pem> \
   yarn workspace @flashstep/kora-gateway start
 ```
 
@@ -57,7 +62,7 @@ Container (gateway plus Kora in one image; only port 8090 is published, Kora lis
 ```sh
 docker build -f packages/kora-gateway/Dockerfile -t flashstep-kora-gateway .
 docker run -p 8090:8090 -e KORA_PRIVATE_KEY -e KORA_API_KEY -e RPC_URL -e ALLOWED_ORIGINS=... \
-  -e DEMO_MINT=... -e JOBS_FILE=/data/jobs.json -e MARKET_AUTHORITIES=... -v jobs:/data flashstep-kora-gateway
+  -e KORA_PAYER=... -e PRIVY_APP_ID=... -e PRIVY_VERIFICATION_KEY=... -e DEMO_MINT=... -e JOBS_FILE=/data/jobs.json -e MARKET_AUTHORITIES=... -v jobs:/data flashstep-kora-gateway
 ```
 
 On Render, create a Docker web service from this Dockerfile, set the variables above as secrets and environment, and use `/health` as the health check path. Point `NEXT_PUBLIC_KORA_RPC` at the service's HTTPS URL. The free tier sleeps and has no persistent disk, so the jobs file must be synced into the container.
@@ -72,8 +77,11 @@ NO_DNA=1 surfpool start --ci --no-tui --network devnet
 # 2. a throwaway payer, funded on Surfpool
 solana-keygen new --no-bip39-passphrase --silent -o "$TMP/payer.json"
 solana airdrop 10 "$(solana-keygen pubkey "$TMP/payer.json")" -u http://127.0.0.1:8899
-# 3. Kora from the pinned image: one with config/kora.toml, one with Memo added to allowed_programs
-docker run -d -p 127.0.0.1:18080:8080 -v "$PWD/packages/kora-gateway/config:/c:ro" \
+# 3. Kora from the pinned image: one with the rendered config, one rendered with ALLOW_PRIVY_MEMO=1 (adds Memo to allowed_programs)
+mkdir -p "$TMP/plain" "$TMP/memo" && cp packages/kora-gateway/config/signers.toml "$TMP/plain/" && cp packages/kora-gateway/config/signers.toml "$TMP/memo/"
+DEMO_MINT=<mint> packages/kora-gateway/render-kora-config.sh packages/kora-gateway/config/kora.toml.template "$TMP/plain/kora.toml"
+ALLOW_PRIVY_MEMO=1 DEMO_MINT=<mint> packages/kora-gateway/render-kora-config.sh packages/kora-gateway/config/kora.toml.template "$TMP/memo/kora.toml"
+docker run -d -p 127.0.0.1:18080:8080 -v "$TMP/plain:/c:ro" \
   -e KORA_PRIVATE_KEY="$(cat "$TMP/payer.json")" -e KORA_API_KEY=smoke-key -e RPC_URL=http://host.docker.internal:8899 \
   ghcr.io/solana-foundation/kora:v2.0.5 kora --config /c/kora.toml rpc start --signers-config /c/signers.toml --port 8080
 # 4. the smoke
@@ -81,10 +89,10 @@ KORA_SMOKE_URL=http://127.0.0.1:18080 KORA_SMOKE_MEMO_URL=http://127.0.0.1:18081
   KORA_SMOKE_RPC=http://127.0.0.1:8899 yarn workspace @flashstep/kora-gateway test:kora
 ```
 
-It proves that `getPayerSigner` through the gateway returns Kora's payer; that a disallowed transaction is refused by the gateway before Kora signs; that the real `kora.toml` accepts a compute limit plus a Trader token account funded by the payer (the System `allow_create_account` path) and refuses a System transfer out of the payer; and that the Memo is signed only with `ALLOW_PRIVY_MEMO` on. A full buy, sell or claim needs a live Stream market and the Predict program, so it belongs to the rehearsal in Ticket 17.
+It proves that `getPayerSigner` through the gateway returns Kora's payer; that a disallowed transaction is refused by the gateway before Kora signs; that the rendered `kora.toml` accepts a compute limit plus a Trader token account funded by the payer (the System `allow_create_account` path) and refuses a System transfer out of the payer; and that the Memo is signed only with `ALLOW_PRIVY_MEMO` on. A full buy, sell or claim needs a live Stream market and the Predict program, so it belongs to the rehearsal in Ticket 17.
 
 Installing the binary instead of using the image: `cargo install kora-cli --version 2.0.5 --locked` (a large build).
 
 ## Not covered
 
-Budgets are per process, so run one instance. There is no Trader eligibility check beyond the Trader's signature and the budgets: add one in front if the launch requires it.
+Budgets are per process, so run one instance. Eligibility is "a signed-in Privy user whose embedded wallet is the Trader". There is no per-user limit beyond the per-wallet budgets, and one Privy user with several embedded Solana wallets can use each.

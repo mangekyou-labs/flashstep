@@ -2186,6 +2186,19 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@flashstep/kora-gateway@workspace:packages/kora-gateway":
+  version: 0.0.0-use.local
+  resolution: "@flashstep/kora-gateway@workspace:packages/kora-gateway"
+  dependencies:
+    "@flashstep/predict-client": "workspace:*"
+    "@solana/kit": "npm:8.6.0"
+    "@types/node": "npm:~20.19.0"
+    smol-toml: "npm:^1.9.1"
+    typescript: "npm:~5.9.0"
+    vitest: "npm:~3.2.0"
+  languageName: unknown
+  linkType: soft
+
 "@flashstep/predict-client@workspace:*, @flashstep/predict-client@workspace:packages/predict-client":
   version: 0.0.0-use.local
   resolution: "@flashstep/predict-client@workspace:packages/predict-client"
@@ -19178,6 +19191,13 @@ __metadata:
   version: 1.5.2
   resolution: "smol-toml@npm:1.5.2"
   checksum: 10/0a7e9192d1cbd04c3122224306de33962f4f5ac7e78a48b7c3795a675683b6efeb8f73ad3fabda7635926a510948cb4654a729d17b35ec43d56d35a71cf906f4
+  languageName: node
+  linkType: hard
+
+"smol-toml@npm:^1.9.1":
+  version: 1.9.1
+  resolution: "smol-toml@npm:1.9.1"
+  checksum: 10/0bdcd39bbaa2bdca88f9418cbf0b0b9dd220d9e39b6d298916a4ce1e49a8c8dc84d30f0e49910355203bff3a64da7b06771037dc0d2f8007df406f14dc768c10
   languageName: node
   linkType: hard
 

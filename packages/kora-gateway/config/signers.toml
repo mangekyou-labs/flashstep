@@ -1,0 +1,9 @@
+# One memory signer whose secret is read from the environment. The key is the Devnet fee payer: keep it out of git.
+[signer_pool]
+strategy = "round_robin"
+
+[[signers]]
+name = "game_day_payer"
+type = "memory"
+private_key_env = "KORA_PRIVATE_KEY"
+weight = 1

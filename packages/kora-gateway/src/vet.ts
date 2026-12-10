@@ -1,0 +1,134 @@
+/**
+ * What the gateway lets Kora pay for. A transaction passes only if it is, byte for byte, what the real Game Day
+ * builders (`@flashstep/predict-client`) produce for the Trader's own accounts on a current Stream market: the variable
+ * parts (Trader, market, amounts, compute limit, blockhash) are read out of the message, the whole message is rebuilt
+ * from them, and the two must be identical. Order, signers, account roles and lookup tables all fall out of that.
+ */
+import {
+  type Address, AccountRole, address, appendTransactionMessageInstructions, type Blockhash, compileTransaction,
+  createTransactionMessage, getBase64Encoder, getCompiledTransactionMessageDecoder, getPublicKeyFromAddress,
+  getTransactionDecoder, type Instruction, pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
+  verifySignature,
+} from "@solana/kit";
+import {
+  claimWinningsIx, createAtaIdempotentIx, noMintPda, PREDICT_PROGRAM, setComputeUnitLimitIx, swapIx, type SwapDirection, yesMintPda,
+} from "@flashstep/predict-client";
+
+/** A market the gateway knows to be a current Stream market, as read from the chain. */
+export type StreamMarket = { market: Address; authority: Address; collateralMint: Address; resolved: boolean; endTs: number };
+
+export type VetContext = {
+  /** The pinned Kora fee payer. */
+  payer: Address;
+  collateralMint: Address;
+  maxComputeUnits: number;
+  /** Narrow allowance for the dev-only `/dev/privy-check` Memo. Off by default. */
+  allowMemo: boolean;
+  /** `null` unless the address is a current Stream market (and its authority is an expected one). */
+  findMarket(market: Address): Promise<StreamMarket | null>;
+  /** Unix seconds. Buys and sells stop at the market's end. */
+  now?: number;
+};
+
+export type Vetted =
+  | { ok: true; kind: "buy" | "sell" | "claim"; trader: Address; market: Address; maxLamports: bigint }
+  | { ok: true; kind: "memo"; trader: Address; maxLamports: bigint }
+  | { ok: false; reason: string };
+
+/** Network fee for two signatures, and the rent of three standard token accounts (165 bytes, 2,039,280 lamports each). */
+export const SIGNATURE_FEE_LAMPORTS = 5_000n;
+export const ATA_RENT_LAMPORTS = 2_039_280n;
+export const MEMO_PROGRAM = address("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+export const PRIVY_CHECK_MEMO = "privy+kora check";
+
+const COMPUTE_BUDGET = address("ComputeBudget111111111111111111111111111111");
+const DISC_SWAP = Uint8Array.of(248, 198, 158, 145, 225, 117, 135, 200);
+const DISC_CLAIM = Uint8Array.of(161, 215, 24, 59, 14, 236, 242, 221);
+const DIRECTIONS: SwapDirection[] = ["UsdcToYes", "UsdcToNo", "YesToUsdc", "NoToUsdc"];
+
+const startsWith = (data: ArrayLike<number>, prefix: Uint8Array) => prefix.every((b, i) => data[i] === b);
+const sameBytes = (a: ArrayLike<number>, b: ArrayLike<number>) => a.length === b.length && Array.from(a).every((x, i) => x === b[i]);
+const no = (reason: string): Vetted => ({ ok: false, reason });
+
+function compile(payer: Address, blockhash: string, ixs: Instruction[]) {
+  return compileTransaction(pipe(
+    createTransactionMessage({ version: 0 }),
+    m => setTransactionMessageFeePayer(payer, m),
+    m => setTransactionMessageLifetimeUsingBlockhash({ blockhash: blockhash as Blockhash, lastValidBlockHeight: 0n }, m),
+    m => appendTransactionMessageInstructions(ixs, m),
+  )).messageBytes;
+}
+
+export async function vetTransaction(wire: string, ctx: VetContext): Promise<Vetted> {
+  try {
+    const tx = getTransactionDecoder().decode(Uint8Array.from(getBase64Encoder().encode(wire)));
+    const m = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
+    if (m.version !== 0) return no("only v0 transactions are sponsored");
+    if (m.addressTableLookups?.length) return no("lookup tables are not sponsored");
+    const keys = m.staticAccounts;
+    if (m.header.numSignerAccounts !== 2) return no("the transaction must have exactly two signers: the sponsor and the Trader");
+    if (keys[0] !== ctx.payer) return no("the fee payer is not the sponsor's pinned key");
+    const trader = keys[1];
+    const traderSignature = tx.signatures[trader];
+    if (!traderSignature || !await verifySignature(await getPublicKeyFromAddress(trader), traderSignature, tx.messageBytes)) {
+      return no("the Trader's signature is missing or wrong");
+    }
+    if (tx.signatures[ctx.payer]) return no("the transaction must not be signed by the sponsor yet");
+
+    const ixs = m.instructions.map(ix => ({ program: keys[ix.programAddressIndex], accounts: (ix.accountIndices ?? []).map(i => keys[i]), data: Uint8Array.from(ix.data ?? []) }));
+    const blockhash = m.lifetimeToken;
+
+    if (ixs.some(ix => ix.program === MEMO_PROGRAM)) {
+      if (!ctx.allowMemo) return no("memo transactions are not sponsored here");
+      const expected = compile(ctx.payer, blockhash, [{
+        programAddress: MEMO_PROGRAM,
+        accounts: [{ address: trader, role: AccountRole.READONLY_SIGNER }],
+        data: new TextEncoder().encode(PRIVY_CHECK_MEMO),
+      }]);
+      return sameBytes(expected, tx.messageBytes) ? { ok: true, kind: "memo", trader, maxLamports: 2n * SIGNATURE_FEE_LAMPORTS } : no("only the Privy check memo is sponsored");
+    }
+
+    const last = ixs.at(-1);
+    if (ixs.length !== 5 || !last || last.program !== PREDICT_PROGRAM) return no("the transaction is not a Predict buy, sell or claim");
+    const [limit] = ixs;
+    if (limit.program !== COMPUTE_BUDGET || limit.data.length !== 5 || limit.data[0] !== 2) return no("the first instruction must set the compute unit limit");
+    const units = new DataView(limit.data.buffer, limit.data.byteOffset).getUint32(1, true);
+    if (units > ctx.maxComputeUnits) return no("the compute unit limit is above the allowed bound");
+
+    const marketAddress = last.accounts[1];
+    const market = marketAddress ? await ctx.findMarket(marketAddress) : null;
+    if (!market || market.collateralMint !== ctx.collateralMint) return no("the market is not a current Stream market");
+
+    const setup = async () => {
+      const [yes, no_] = await Promise.all([yesMintPda(market.market), noMintPda(market.market)]);
+      return [setComputeUnitLimitIx(units), ...await Promise.all([yes, no_, ctx.collateralMint].map(mint => createAtaIdempotentIx(ctx.payer, trader, mint)))];
+    };
+
+    let kind: "buy" | "sell" | "claim";
+    let action: Instruction;
+    if (startsWith(last.data, DISC_SWAP)) {
+      if (last.data.length !== 25) return no("the swap data is malformed");
+      const direction = DIRECTIONS[last.data[8]];
+      if (!direction) return no("the swap direction is unknown");
+      if (market.resolved || (ctx.now !== undefined && ctx.now >= market.endTs)) return no("this market no longer takes trades");
+      const view = new DataView(last.data.buffer, last.data.byteOffset);
+      kind = direction.startsWith("Usdc") ? "buy" : "sell";
+      action = await swapIx({
+        signer: trader, market: market.market, direction, amountIn: view.getBigUint64(9, true), minOutput: view.getBigUint64(17, true),
+        creator: market.authority, collateralMint: ctx.collateralMint,
+      });
+    } else if (startsWith(last.data, DISC_CLAIM)) {
+      if (!market.resolved) return no("this market is not resolved, so there is nothing to claim");
+      kind = "claim";
+      action = await claimWinningsIx({ signer: trader, market: market.market, collateralMint: ctx.collateralMint });
+    } else {
+      return no("only swap and claim_winnings are sponsored");
+    }
+
+    const expected = compile(ctx.payer, blockhash, [...await setup(), action]);
+    if (!sameBytes(expected, tx.messageBytes)) return no("the transaction is not the exact transaction the Game Day builders produce for this Trader");
+    return { ok: true, kind, trader, market: market.market, maxLamports: 2n * SIGNATURE_FEE_LAMPORTS + 3n * ATA_RENT_LAMPORTS };
+  } catch (e) {
+    return no(`could not read the transaction: ${(e as Error).message}`);
+  }
+}

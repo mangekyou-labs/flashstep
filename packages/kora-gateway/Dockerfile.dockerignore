@@ -1,0 +1,10 @@
+# BuildKit reads this for packages/kora-gateway/Dockerfile: send only what the image copies.
+*
+!package.json
+!yarn.lock
+!.yarnrc.yml
+!.yarn/releases
+!packages/predict-client
+!packages/kora-gateway
+**/node_modules
+**/.env*

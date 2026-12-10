@@ -1,0 +1,23 @@
+{
+  "name": "@flashstep/kora-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Authorization gateway in front of a private Kora: sponsors only exact Predict buy, sell and claim transactions for current Stream markets",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "vitest run",
+    "test:kora": "vitest run --config vitest.kora.config.ts",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@flashstep/predict-client": "workspace:*",
+    "@solana/kit": "8.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "~20.19.0",
+    "smol-toml": "^1.9.1",
+    "typescript": "~5.9.0",
+    "vitest": "~3.2.0"
+  }
+}

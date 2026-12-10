@@ -233,3 +233,95 @@ _Avoid_: deal, yes, LOI (when unpriced)
 **Stake cap**:
 The most one player may stake in one Round, set by the payer below what it costs to move the pool price over the Window.
 _Avoid_: limit, max bet
+
+## Solana game day
+
+Terms settled by the Solana game day map (`.scratch/memecoin-game-day`, rerouted from memecoin game day on 2026-11-20). **Reading** carries over from paid fast rounds. **Window** and **Cutoff** are redefined below for Stream markets. **Tie** and **Expired** keep their meaning, but a Stream market that hits either ends in a **Split** rather than refunding stakes. **Unmatched** does not apply, because an AMM always has a counterparty. There is no **Payer** and no **Opening stake** here: the Trader is the user and pays. **Pot**, **Pot cap** and **Withdrawal** no longer apply to Stream markets, which trade on an AMM backed by the LP vault.
+
+**Trader**:
+A person holding positions in Games and Stream markets, watching them on the Game-day screen. Known by one Solana wallet, however they signed in. Trades real money on Games; in phase 1, Stream markets trade Demo USDC.
+_Avoid_: player, bettor, fan, user
+
+**Slate**:
+The Games offered on one game day: the football matches kicking off that day in the leagues we list, with enough trading to give a fair price.
+_Avoid_: fixture list, card, schedule
+
+**Team**:
+A football club or national side as a Trader knows it, the same Team in every competition it plays in.
+_Avoid_: club, side, participant
+
+**Game**:
+A football match on the day's Slate. It is traded on an existing market and settled by that market, not by Readings.
+_Avoid_: match, event, fixture
+
+**Follow**:
+A Trader marking a Team or league as theirs, so its Games show on their Game-day screen and shape what is suggested to them. Streamers and coins are never Followed.
+_Avoid_: favourite, subscribe, watchlist
+
+**Stream**:
+A live broadcast about one memecoin, on any platform.
+_Avoid_: livestream, show, session
+
+**Streamer**:
+The person running a Stream, proven to control it before any market opens on it. Opens Stream markets from Templates and picks when, never which side; never funds them, never reports their result. May be the coin's creator or hold it, and may trade like any Trader; the screen shows what their known wallets hold.
+_Avoid_: host, creator, dev
+
+**Template**:
+One of the fixed question shapes a Streamer may open, each about the Stream's coin and settled from Readings.
+_Avoid_: market type, preset
+
+**Stream market**:
+A market a Streamer opens from a Template during a Stream, priced by the AMM, backed by the LP vault and settled from Readings of the coin with nobody reporting.
+_Avoid_: Round (nobody opens a Round), creator market
+
+**Game-day screen**:
+One live screen showing all of a Trader's open positions across Games and Streams, with their Exposure. The product; a single market's page is a drill-down from it.
+_Avoid_: dashboard, portfolio, Round page
+
+**Exposure**:
+What a Trader stands to win or lose across their open positions: what they would get by selling now, and the most they can win or lose if every market settles against or for them.
+_Avoid_: risk, PnL, portfolio value
+
+**Liquidity provider**:
+A person who deposits USDC into the LP vault and earns a share of the fees for taking the other side of Stream-market trades. Gets in or out only when a game day settles up.
+_Avoid_: LP (in prose for Traders), market maker, backer, seeder
+
+**Game day**:
+One day's Slate and Streams. At its end the LP vault stops backing new Stream markets, waits for every open one to settle, then lets Liquidity providers in and out at what the vault then holds.
+_Avoid_: epoch (in prose for Traders), session, round
+
+**LP vault**:
+The shared pool of Liquidity providers' USDC that funds the AMM of every live Stream market.
+_Avoid_: pool (that is the coin's venue), treasury, house
+
+**Liquidity cap**:
+The most liquidity the LP vault may put behind one Stream market, fixed when it opens. It is sized so that what the market can pay out stays below the cost of moving the Reading by the distance the question needs. A market too small to give a fair price under its cap isn't offered.
+_Avoid_: Pot cap (retired), stake cap, limit, max bet
+
+**Sample**:
+One price of a Stream's coin, read from the coin's own pool at one slot and kept by the market. On Solana a Reading is the median of the Samples in its lookback; too few Samples and the market ends in a Split.
+_Avoid_: snapshot, observation, tick
+
+**Window** (Stream markets):
+The time a Stream market is open for trading: from the moment its opening Reading (the start Reading, for Up or down) is fixed until the Cutoff.
+_Avoid_: period, round
+
+**Cutoff** (Stream markets):
+The moment trading stops on a Stream market: when the end Reading's lookback begins. Nobody can move it.
+_Avoid_: close, lock, deadline
+
+**Crank**:
+Our service that records Samples for Stream markets. Until settlement moves inside the program, it also opens Stream markets and reports their result. Once it does, the Crank can delay a market but never decide one.
+_Avoid_: keeper, bot, oracle, reporter
+
+**Split**:
+How a Stream market ends when no side can be called: a Tie, too few Samples, or nobody settling it within 24 hours (Expired). Every share, whichever side, pays half a dollar. A Game can end the same way.
+_Avoid_: refund, void, push
+
+**Up or down**:
+A Template asking whether the Stream's coin is higher at the end Reading than at the start Reading.
+_Avoid_: updown, higher/lower
+
+**Above a market cap**:
+A Template asking whether the Stream's coin is above a set market cap at a set time. The threshold is picked from fixed steps away from the market cap when the market opens.
+_Avoid_: threshold market, price target

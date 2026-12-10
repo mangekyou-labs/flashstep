@@ -2197,6 +2197,17 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@flashstep/rehearsal-deploy@workspace:deploy/rehearsal":
+  version: 0.0.0-use.local
+  resolution: "@flashstep/rehearsal-deploy@workspace:deploy/rehearsal"
+  dependencies:
+    "@types/node": "npm:~20.19.0"
+    typescript: "npm:~5.9.0"
+    vitest: "npm:~3.2.0"
+    yaml: "npm:^2.2.2"
+  languageName: unknown
+  linkType: soft
+
 "@flashstep/slate-service@workspace:*, @flashstep/slate-service@workspace:packages/slate-service":
   version: 0.0.0-use.local
   resolution: "@flashstep/slate-service@workspace:packages/slate-service"

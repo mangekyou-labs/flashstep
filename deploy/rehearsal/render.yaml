@@ -1,0 +1,113 @@
+# Render Blueprint for the rehearsal backend (free tier). Its variables mirror env/*.env.example;
+# test/render.test.ts keeps the two in step. Every secret and deployment output is `sync: false`:
+# Render asks for the value when the Blueprint is applied. Public values are literals.
+#
+# Free web services sleep when idle and have no disks, so Account's DB and the Streamer's state are
+# lost on restart here. Render also cannot share one disk between services, so the Crank hosts are NOT
+# in this file: run them with the Streamer through compose (README). See deploy/rehearsal/README.md.
+services:
+  - type: web
+    name: account
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/rehearsal/Dockerfile
+    dockerContext: .
+    dockerCommand: yarn workspace @flashstep/account-service start
+    healthCheckPath: /health
+    envVars:
+      - key: SESSION_SECRET
+        sync: false
+      - key: PRIVY_APP_SECRET
+        sync: false
+      - key: JUPITER_API_KEY
+        sync: false
+      - key: ACCOUNT_ALLOWED_ORIGIN
+        sync: false
+      - key: SIGN_IN_DOMAIN
+        sync: false
+      - key: COOKIE_DOMAIN
+        sync: false
+      - key: STREAMER_URL
+        sync: false
+      - key: PRIVY_APP_ID
+        sync: false
+      - key: INSECURE_COOKIE
+        value: "0"
+      - key: PORT
+        value: "3400"
+  - type: web
+    name: slate
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/rehearsal/Dockerfile
+    dockerContext: .
+    dockerCommand: yarn workspace @flashstep/slate-service start
+    healthCheckPath: /slate
+    envVars:
+      - key: JUPITER_API_KEY
+        sync: false
+      - key: SLATE_JUPITER_WS
+        sync: false
+      - key: SLATE_PREDICT_WS
+        sync: false
+      - key: SLATE_READINGS_WS
+        sync: false
+      - key: SLATE_ALLOWED_ORIGIN
+        sync: false
+      - key: ACCOUNT_URL
+        sync: false
+      - key: SLATE_READINGS_PROGRAM
+        sync: false
+      - key: SLATE_PREDICT_PROGRAM
+        value: "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+      - key: JUPITER_BASE_URL
+        value: "https://api.jup.ag/prediction/v1"
+      - key: PORT
+        value: "3200"
+  - type: web
+    name: streamer
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/rehearsal/Dockerfile
+    dockerContext: .
+    dockerCommand: yarn workspace @flashstep/crank-service streamer:start
+    healthCheckPath: /streams
+    envVars:
+      - key: KORA_API_KEY
+        sync: false
+      - key: STREAMER_ALLOWLIST
+        sync: false
+      - key: STREAMER_ALLOWED_ORIGIN
+        sync: false
+      - key: STREAMER_JOBS
+        value: "/state/jobs.json"
+      - key: STREAMER_MODE
+        value: "predict"
+      - key: PORT
+        value: "3500"
+  - type: web
+    name: heartbeat
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/rehearsal/Dockerfile
+    dockerContext: .
+    dockerCommand: yarn workspace @flashstep/crank-service heartbeat:start
+    healthCheckPath: /crank-status
+    envVars:
+      - key: CRANK_HEARTBEAT_SECRET
+        sync: false
+      - key: CRANK_ALLOWED_ORIGIN
+        sync: false
+      - key: PORT
+        value: "3300"
+  - type: web
+    name: kora-gateway
+    runtime: docker
+    plan: free
+    dockerfilePath: ./packages/kora-gateway/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8090"
+      # Add the gateway's own variables from packages/kora-gateway/README.md (ticket 25) as `sync: false`.

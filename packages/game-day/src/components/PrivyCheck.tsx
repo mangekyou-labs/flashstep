@@ -29,6 +29,7 @@ async function koraCheck(privy: PrivyApi, log: (s: string) => void) {
     trader: privy.address,
     getBlockhash: async () => (await devnet.getLatestBlockhash().send({ abortSignal: AbortSignal.timeout(10_000) })).value,
     sign: privy.signTransaction,
+    getAuthToken: privy.getIdentityToken,
   });
   log(`Kora co-signed the original Privy-signed v0 memo as fee payer ${payer}. PASS`);
 }

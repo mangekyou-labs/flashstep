@@ -79,8 +79,6 @@ const TRUSTED_STREAM_RPC = process.env.NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC;
 const KORA_RPC = process.env.NEXT_PUBLIC_KORA_RPC?.trim();
 // Live Predict stays off unless NEXT_PUBLIC_DEMO_MINT is a valid address.
 const demoMint = (() => { try { return collateralMintFromEnv(env.demoMint); } catch { return null; } })();
-const predict = env.devnetRpc && TRUSTED_STREAM_RPC && demoMint && KORA_RPC
-  ? livePredict(env.devnetRpc, TRUSTED_STREAM_RPC, koraStreamSponsor(KORA_RPC), demoMint) : null;
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 
 export function LiveGameDay(props: { url?: string; tab: TabId; region?: Region; link: DeepLink | null }) {
@@ -97,6 +95,12 @@ export function LiveGameDay(props: { url?: string; tab: TabId; region?: Region; 
 function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; region?: Region; link: DeepLink | null }) {
   const privy: PrivyApi | null = usePrivyApi();
   const account = useAccount(env, privy);
+  // The Kora gateway sponsors only signed-in users, so the sponsor asks Privy for the identity token on each call.
+  const predict = useMemo(
+    () => env.devnetRpc && TRUSTED_STREAM_RPC && demoMint && KORA_RPC
+      ? livePredict(env.devnetRpc, TRUSTED_STREAM_RPC, koraStreamSponsor(KORA_RPC, fetch, async () => (await privy?.getIdentityToken()) ?? null), demoMint) : null,
+    [privy],
+  );
   const { me, client } = account;
 
   const [streamCatalog, setStreamCatalog] = useState<ConsoleStream[]>([]);

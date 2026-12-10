@@ -33,6 +33,7 @@ describe("the Privy and Kora rehearsal check", () => {
       koraUrl,
       trader: privy.address,
       getBlockhash: async () => blockhash,
+      getAuthToken: async () => "privy-token",
       sign: async (wire, chain) => {
         expect(chain).toBe("solana:devnet");
         const tx = getTransactionDecoder().decode(wire);
@@ -43,6 +44,7 @@ describe("the Privy and Kora rehearsal check", () => {
       fetchFn: async (url, init) => {
         expect(url).toBe(koraUrl);
         const request = JSON.parse(String(init?.body));
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer privy-token");
         methods.push(request.method);
         if (request.method === "getPayerSigner") {
           return Response.json({ jsonrpc: "2.0", id: request.id, result: { signer_address: kora.address } });
@@ -65,6 +67,7 @@ describe("the Privy and Kora rehearsal check", () => {
       koraUrl,
       trader: privy.address,
       getBlockhash: async () => blockhash,
+      getAuthToken: async () => "privy-token",
       sign: async wire => wire,
       fetchFn: async (_url, init) => {
         const { id, method } = JSON.parse(String(init?.body));
@@ -140,6 +143,7 @@ describe("the Privy and Kora rehearsal check", () => {
       koraUrl,
       trader: privy.address,
       getBlockhash: async () => blockhash,
+      getAuthToken: async () => "privy-token",
       sign: async wire => {
         const tx = getTransactionDecoder().decode(wire);
         return Uint8Array.from(getTransactionEncoder().encode(await partiallySignTransaction([privy.keyPair], tx)));

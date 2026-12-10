@@ -9,16 +9,18 @@ const MEMO = address("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 
 /** Runs the dev-only memo check through the same co-signing path used for demo trades. */
 export async function checkKoraCosign({
-  koraUrl, trader, getBlockhash, sign, fetchFn = fetch,
+  koraUrl, trader, getBlockhash, sign, getAuthToken, fetchFn = fetch,
 }: {
   koraUrl: string;
   trader: string;
   getBlockhash: () => Promise<{ blockhash: Blockhash; lastValidBlockHeight: bigint }>;
   sign: (wire: Uint8Array, chain: string) => Promise<Uint8Array>;
+  /** The signed-in user's Privy identity token, which the Kora gateway requires. */
+  getAuthToken: () => Promise<string | null>;
   fetchFn?: typeof fetch;
 }) {
   const traderAddress = address(trader);
-  const sponsor = koraStreamSponsor(koraUrl, fetchFn);
+  const sponsor = koraStreamSponsor(koraUrl, fetchFn, getAuthToken);
   const payer = await getStreamFeePayer(sponsor, traderAddress);
   const blockhash = await getBlockhash();
   const memo = compileTransaction(pipe(

@@ -5,7 +5,7 @@
  * (a Wallet Standard object), not through `@solana/kit-plugin-wallet`, so sign-in does not depend on
  * the kit plugin discovering it. Loaded only when NEXT_PUBLIC_PRIVY_APP_ID is set.
  */
-import { PrivyProvider, useLoginWithEmail, useLoginWithOAuth, usePrivy } from "@privy-io/react-auth";
+import { getIdentityToken, PrivyProvider, useLoginWithEmail, useLoginWithOAuth, usePrivy } from "@privy-io/react-auth";
 import { useExportWallet, useWallets } from "@privy-io/react-auth/solana";
 import { type ReactNode, useMemo } from "react";
 import { isInAppBrowser, privyConfig } from "~/auth/privy-config";
@@ -33,6 +33,7 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
       loginWithCode: async code => void (await loginWithCode({ code })),
       loginWithGoogle: async () => void (await initOAuth({ provider: "google" })),
       getAccessToken,
+      getIdentityToken,
       logout,
       exportKey: async () => void (await exportWallet()),
       address: embedded?.address ?? null,

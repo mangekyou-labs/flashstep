@@ -21,12 +21,18 @@ function sameBytes(a: ArrayLike<number>, b: ArrayLike<number>) {
   return a.length === b.length && Uint8Array.from(a).every((byte, i) => byte === b[i]);
 }
 
-/** The browser-facing Kora endpoint only discovers a payer and co-signs. The caller owns submission. */
-export function koraStreamSponsor(url: string, fetchFn: typeof fetch = fetch): StreamSponsor {
+/**
+ * The browser-facing Kora endpoint only discovers a payer and co-signs. The caller owns submission.
+ * `getAuthToken` returns the signed-in user's Privy identity token (null when signed out). The gateway checks it, and
+ * that the Trader is the user's own embedded wallet, before it sponsors anything.
+ */
+export function koraStreamSponsor(url: string, fetchFn: typeof fetch = fetch, getAuthToken?: () => Promise<string | null>): StreamSponsor {
   async function call(id: number, method: string, params: [] | Record<string, string | boolean>) {
+    const token = getAuthToken ? await getAuthToken().catch(() => null) : undefined;
+    if (token === null) throw new Error("Sign in to use the demo fee sponsor.");
     const response = await fetchFn(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
       signal: AbortSignal.timeout(10_000),
     }).catch(() => {

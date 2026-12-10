@@ -10,6 +10,8 @@ export type PrivyApi = {
   loginWithCode(code: string): Promise<void>;
   loginWithGoogle(): Promise<void>;
   getAccessToken(): Promise<string | null>;
+  /** Privy's identity token: proves the signed-in user and their linked wallets to the Kora gateway. */
+  getIdentityToken(): Promise<string | null>;
   logout(): Promise<void>;
   /** Opens Privy's export flow for the embedded wallet's private key. */
   exportKey(): Promise<void>;

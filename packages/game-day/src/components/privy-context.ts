@@ -6,6 +6,8 @@ import { createContext, useContext } from "react";
 export type PrivyApi = {
   ready: boolean;
   googleAllowed: boolean;
+  walletSetup: "preparing" | "failed" | null;
+  retryWalletSetup(): Promise<void>;
   sendCode(email: string): Promise<void>;
   loginWithCode(code: string): Promise<void>;
   loginWithGoogle(): Promise<void>;

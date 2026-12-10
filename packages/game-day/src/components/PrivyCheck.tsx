@@ -58,6 +58,15 @@ function Checks() {
       <button type="button" className="rounded border px-3 py-2" onClick={() => void privy?.sendCode(prompt("Email") ?? "").then(() => privy.loginWithCode(prompt("Code") ?? ""))}>
         Log in with email code
       </button>
+      {privy?.walletSetup === "preparing" && <p role="status">Preparing your Solana wallet…</p>}
+      {privy?.walletSetup === "failed" && (
+        <div className="space-y-2">
+          <p role="alert">Could not set up your Solana wallet.</p>
+          <button type="button" className="rounded border px-3 py-2" onClick={() => void privy.retryWalletSetup()}>
+            Retry wallet setup
+          </button>
+        </div>
+      )}
       <pre>{lines.join("\n")}</pre>
     </main>
   );

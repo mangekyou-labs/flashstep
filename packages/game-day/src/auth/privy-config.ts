@@ -19,7 +19,11 @@ export function privyConfig(o: { inAppBrowser: boolean }) {
   };
 }
 
-type LinkedAccount = { type: string; chainType?: string; walletClientType?: string };
+type LinkedAccount = { type: string; chainType?: string; walletClientType?: string; address?: string };
+
+export function findLinkedEmbeddedSolanaWallet(accounts: readonly LinkedAccount[] | undefined) {
+  return accounts?.find(account => account.type === "wallet" && account.chainType === "solana" && account.walletClientType === "privy");
+}
 
 /**
  * Privy's `createOnLogin` covers only its own modal, not whitelabel logins such as `loginWithCode` and
@@ -28,5 +32,5 @@ type LinkedAccount = { type: string; chainType?: string; walletClientType?: stri
  */
 export function needsEmbeddedSolanaWallet(o: { ready: boolean; walletsReady: boolean; authenticated: boolean; linkedAccounts: readonly LinkedAccount[] | undefined }): boolean {
   if (!o.ready || !o.walletsReady || !o.authenticated || !o.linkedAccounts) return false;
-  return !o.linkedAccounts.some(a => a.type === "wallet" && a.chainType === "solana" && a.walletClientType === "privy");
+  return !findLinkedEmbeddedSolanaWallet(o.linkedAccounts);
 }

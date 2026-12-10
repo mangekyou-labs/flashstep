@@ -21,6 +21,14 @@ describe("SignInSheet", () => {
     const out = renderToString(<SignInSheet onClose={() => {}} privy={{ ...privy, googleAllowed: false }} wallets={[]} onPrivyLoggedIn={noop} onWallet={noop} />);
     expect(out).not.toContain("Google");
   });
+  it("offers to retry wallet setup for a signed-in Trader after creation fails", () => {
+    const out = renderToString(
+      <SignInSheet onClose={() => {}} privy={{ ...privy, walletSetup: "failed", retryWalletSetup: noop }} wallets={[]} onPrivyLoggedIn={noop} onWallet={noop} />,
+    );
+    expect(out).toContain("Could not set up your Solana wallet.");
+    expect(out).toContain("Retry wallet setup");
+    expect(out).not.toContain("Email me a code");
+  });
   it("continues with an already connected Privy wallet", () => {
     const out = renderToString(<SignInSheet onClose={() => {}} privy={{ ...privy, address: "embedded-wallet" }} wallets={[]} onPrivyLoggedIn={noop} onWallet={noop} />);
     expect(out).toContain("Continue with Solana wallet");

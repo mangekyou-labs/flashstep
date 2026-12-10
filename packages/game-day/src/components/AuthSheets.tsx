@@ -38,6 +38,7 @@ export function SignInSheet(p: {
     }
   }, []);
   const walletAddress = p.privy?.address;
+  const walletSetup = p.privy?.walletSetup;
   const finishSignIn = p.onPrivyLoggedIn;
   useEffect(() => {
     if (step !== "wallet" || !walletAddress || exchangeStarted.current) return;
@@ -52,7 +53,14 @@ export function SignInSheet(p: {
         <button type="button" className={`${inkButton} mb-4 w-full`} disabled={busy} onClick={() => void run(finishSignIn)}>
           Continue with Solana wallet
         </button>
-      ) : step === "wallet" ? (
+      ) : step !== "code" && walletSetup === "failed" ? (
+        <div className="mb-4 space-y-2">
+          <p role="alert" className="text-sm text-[#c0392b]">Could not set up your Solana wallet.</p>
+          <button type="button" className={`${inkButton} w-full`} disabled={busy} onClick={() => void run(p.privy!.retryWalletSetup)}>
+            Retry wallet setup
+          </button>
+        </div>
+      ) : step === "wallet" || (step !== "code" && walletSetup === "preparing") ? (
         <p role="status" className="mb-4 text-sm">Preparing your Solana wallet…</p>
       ) : p.privy ? (
         <section aria-label="Email" className="mb-4 space-y-2">

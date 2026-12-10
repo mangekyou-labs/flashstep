@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isInAppBrowser, needsEmbeddedSolanaWallet, privyConfig, SPEND_CAP_USD, withinSpendCap } from "./privy-config";
+import { findLinkedEmbeddedSolanaWallet, isInAppBrowser, needsEmbeddedSolanaWallet, privyConfig, SPEND_CAP_USD, withinSpendCap } from "./privy-config";
 
 describe("isInAppBrowser", () => {
   it("spots the in-app browsers where Google blocks OAuth", () => {
@@ -49,5 +49,16 @@ describe("needsEmbeddedSolanaWallet", () => {
     expect(needsEmbeddedSolanaWallet({ ready: false, walletsReady: true, authenticated: true, linkedAccounts: [email] })).toBe(false);
     expect(needsEmbeddedSolanaWallet({ ready: true, walletsReady: true, authenticated: false, linkedAccounts: [] })).toBe(false);
     expect(needsEmbeddedSolanaWallet({ ready: true, walletsReady: true, authenticated: true, linkedAccounts: undefined })).toBe(false);
+  });
+});
+
+describe("findLinkedEmbeddedSolanaWallet", () => {
+  it("uses the Trader’s linked Privy Solana wallet even when other wallets were linked first", () => {
+    const embedded = { type: "wallet", chainType: "solana", walletClientType: "privy", address: "Trader" };
+    expect(findLinkedEmbeddedSolanaWallet([
+      { ...embedded, walletClientType: "phantom", address: "External" },
+      { ...embedded, chainType: "ethereum", address: "Ethereum" },
+      embedded,
+    ])?.address).toBe("Trader");
   });
 });

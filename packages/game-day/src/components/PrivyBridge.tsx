@@ -7,8 +7,9 @@
  */
 import { getIdentityToken, PrivyProvider, useLoginWithEmail, useLoginWithOAuth, usePrivy } from "@privy-io/react-auth";
 import { useCreateWallet, useExportWallet, useWallets } from "@privy-io/react-auth/solana";
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
-import { isInAppBrowser, needsEmbeddedSolanaWallet, privyConfig } from "~/auth/privy-config";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { findLinkedEmbeddedSolanaWallet, isInAppBrowser, needsEmbeddedSolanaWallet, privyConfig } from "~/auth/privy-config";
+import { createWalletSetup } from "~/auth/privy-wallet-setup";
 import { type PrivyApi, PrivyCtx } from "./privy-context";
 
 function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed: boolean }) {
@@ -18,30 +19,32 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
   const { wallets, ready: walletsReady } = useWallets();
   const { exportWallet } = useExportWallet();
   const { createWallet } = useCreateWallet();
-  const embedded = wallets[0];
+  const userId = authenticated ? user?.id ?? null : null;
+  const linkedAddress = userId ? findLinkedEmbeddedSolanaWallet(user?.linkedAccounts)?.address : undefined;
+  const embedded = walletsReady && linkedAddress
+    ? wallets.find(({ address, standardWallet }) => address === linkedAddress && "isPrivyWallet" in standardWallet && standardWallet.isPrivyWallet === true)
+    : undefined;
 
   // Whitelabel sign-in skips createOnLogin. Wait for the wallet connection before asking Privy to create a wallet.
-  const creating = useRef(false);
+  const [failedUserId, reportFailure] = useState<string | null>(null);
+  const [setupWallet] = useState(() => createWalletSetup(reportFailure));
   const needsWallet = needsEmbeddedSolanaWallet({ ready, walletsReady, authenticated, linkedAccounts: user?.linkedAccounts });
+  const create = needsWallet ? createWallet : null;
   useEffect(() => {
-    if (!needsWallet || creating.current) return;
-    creating.current = true;
-    createWallet().catch(e => {
-      creating.current = false;
-      console.error("Could not create the Solana wallet", e);
-    });
-  }, [needsWallet, createWallet]);
+    void setupWallet({ userId, createWallet: create });
+  }, [setupWallet, userId, create]);
+  const retryWalletSetup = useCallback(() => setupWallet({ userId, createWallet: create, retry: true }), [setupWallet, userId, create]);
+  const walletSetup = userId && !embedded ? (needsWallet && failedUserId === userId ? "failed" : "preparing") : null;
 
   const api = useMemo<PrivyApi>(() => {
     // The Wallet Standard object Privy exposes for each wallet.
     const std = (embedded as unknown as { standardWallet?: { features: Record<string, any>; accounts: readonly { address: string; chains: readonly string[] }[] } } | undefined)?.standardWallet;
     const signFeature = std?.features["solana:signTransaction"];
-    const wallet = embedded?.standardWallet;
-    // Privy marks the embedded wallet it returns from useWallets.
-    const registryWallet = authenticated && wallet && "isPrivyWallet" in wallet && wallet.isPrivyWallet === true ? wallet : null;
     return {
       ready,
       googleAllowed,
+      walletSetup,
+      retryWalletSetup,
       sendCode: async email => void (await sendCode({ email })),
       loginWithCode: async code => void (await loginWithCode({ code })),
       loginWithGoogle: async () => void (await initOAuth({ provider: "google" })),
@@ -50,7 +53,7 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
       logout,
       exportKey: async () => void (await exportWallet()),
       address: embedded?.address ?? null,
-      registryWallet,
+      registryWallet: embedded?.standardWallet ?? null,
       signTransaction: signFeature
         ? async (transaction, chain) => {
             const account = std?.accounts.find(a => a.address === embedded?.address);
@@ -60,7 +63,7 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
           }
         : null,
     };
-  }, [ready, authenticated, googleAllowed, embedded, sendCode, loginWithCode, initOAuth, getAccessToken, logout, exportWallet]);
+  }, [ready, googleAllowed, walletSetup, retryWalletSetup, embedded, sendCode, loginWithCode, initOAuth, getAccessToken, logout, exportWallet]);
 
   return <PrivyCtx.Provider value={api}>{children}</PrivyCtx.Provider>;
 }

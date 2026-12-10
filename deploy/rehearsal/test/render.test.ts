@@ -7,7 +7,9 @@ const here = (rel: string) => new URL(`../${rel}`, import.meta.url);
 type Svc = { name: string; type: string; runtime: string; plan: string; healthCheckPath?: string; dockerCommand?: string; envVars: { key: string; value?: string; sync?: boolean; fromService?: unknown }[] };
 const blueprint = parse(readFileSync(here("render.yaml"), "utf8")) as { services: Svc[] };
 const byName = (n: string) => blueprint.services.find(s => s.name === n)!;
-const RENDER = { account: "account", slate: "slate", streamer: "streamer", heartbeat: "heartbeat" } as const;
+// Render free has no disk and cannot share one, so only the stateless services live there. The Streamer, the
+// Crank hosts, the heartbeat board and the Kora gateway share the jobs file and run under compose.
+const RENDER = { account: "account", slate: "slate" } as const;
 
 describe("render.yaml", () => {
   it("runs each backend as a free Docker web service with a health check", () => {
@@ -17,7 +19,7 @@ describe("render.yaml", () => {
       expect(s.plan, s.name).toBe("free");
       expect(s.healthCheckPath, s.name).toMatch(/^\//);
     }
-    expect(blueprint.services.map(s => s.name).sort()).toEqual(["account", "heartbeat", "kora-gateway", "slate", "streamer"]);
+    expect(blueprint.services.map(s => s.name).sort()).toEqual(["account", "slate"]);
   });
 
   it("lists every secret and deployment output as sync: false, and every public value as a literal", () => {
@@ -37,10 +39,8 @@ describe("render.yaml", () => {
     }
   });
 
-  it("starts each service from the one shared image except the Kora gateway", () => {
+  it("starts each service from the one shared image", () => {
     expect(byName("account").dockerCommand).toBe("yarn workspace @flashstep/account-service start");
     expect(byName("slate").dockerCommand).toBe("yarn workspace @flashstep/slate-service start");
-    expect(byName("streamer").dockerCommand).toBe("yarn workspace @flashstep/crank-service streamer:start");
-    expect(byName("heartbeat").dockerCommand).toBe("yarn workspace @flashstep/crank-service heartbeat:start");
   });
 });

@@ -70,7 +70,9 @@ services:
     volumes:
       - state:/state
 
-  # Ticket 25 owns this image: packages/kora-gateway/Dockerfile, port 8090, GET /health.
+  # Kora authorization gateway and its private Kora in one image (packages/kora-gateway). Only port 8090 is
+  # reachable; GET /health. Run one instance: its budgets are in memory. It reads the Streamer's jobs file
+  # from the shared state volume, read-only.
   kora-gateway:
     profiles: [kora]
     build:
@@ -78,6 +80,8 @@ services:
       dockerfile: packages/kora-gateway/Dockerfile
     restart: unless-stopped
     env_file: ${ENV_DIR:-./env}/kora.env
+    volumes:
+      - state:/state:ro
 
 volumes:
   account-data:

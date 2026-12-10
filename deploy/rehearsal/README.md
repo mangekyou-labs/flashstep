@@ -1,13 +1,17 @@
 # Rehearsal stack
 
-Runs the Game Day backend from the existing entry points: Account, Slate, the Streamer console, the Crank heartbeat board, two Crank hosts and the Kora gateway (`packages/kora-gateway`, port 8090). There are two ways to host it. Both build the same image, `deploy/rehearsal/Dockerfile`.
+Runs the Game Day backend from the existing entry points: Account, Slate, the Streamer console, the Crank heartbeat board, two Crank hosts and the Kora gateway (`packages/kora-gateway`, port 8090, `GET /health`, gateway and Kora v2.0.5 in one image). `deploy/rehearsal/Dockerfile` builds one image for every service but the gateway. The command picks the service.
+
+## Where it runs
 
 | Where | What runs | State |
 | --- | --- | --- |
-| Render free tier (`render.yaml`) | Account, Slate, Streamer, heartbeat board, Kora gateway | None. Free services sleep when idle and have no disks, so Account's DB and the Streamer's jobs file reset on restart. |
-| Compose on the operator's machine (`compose.yaml`) | Everything, with the Crank hosts under `--profile crank` | Named volumes `state` (Streamer and both Crank hosts) and `account-data` (Account) survive restarts. |
+| Render free tier (`render.yaml`) | Account and Slate | None. A free service sleeps when idle and has no disk, so Account's DB resets on restart (sessions and Follows go with it). |
+| Compose on the operator's machine (`compose.yaml`) behind HTTPS | Streamer, heartbeat board, both Crank hosts (`--profile crank`) and the Kora gateway (`--profile kora`) | Named volume `state`, shared by the Streamer, both hosts and the gateway (read-only). Account's volume `account-data` is there if you run Account in compose too. |
 
-Run the Crank hosts and the Streamer together through compose. The Streamer writes the jobs file the hosts read, and it reads their pair, Split and top-up state. Render attaches a disk to one service only, so it cannot share that state. Render workers with disks would work for one host, but not for two hosts plus the Streamer. A sensible split is Account, Slate, heartbeat and the gateway on Render, and the `state` volume's services on your machine behind a tunnel or public host.
+Chosen design: the stateful services stay together on one machine, and only the stateless pair goes to Render. The Streamer writes the jobs file. Both Crank hosts read it and share pair, Split and top-up state with the Streamer. The gateway reads the jobs file to know the current Stream markets, and keeps its budgets in memory, so it runs as one instance. Render free has no disks and a disk belongs to one service, so nothing there can share a file. The alternative, one paid Render service with a disk running the Streamer, both hosts and the gateway, needs a process supervisor in a container, and it puts both Crank hosts on one machine and one RPC path, which defeats the failover they exist for. Compose also keeps both hosts independent: give each its own RPC providers in its env file.
+
+Wire the two halves together with HTTPS origins. Give the machine a public name (a tunnel such as Cloudflare Tunnel or a host with ports 80 and 443 open) for `streamer.$DOMAIN`, `heartbeat.$DOMAIN` and `kora.$DOMAIN`. Account on Render takes `STREAMER_URL=https://streamer.$DOMAIN`, and the app takes the Render origin for `NEXT_PUBLIC_ACCOUNT_URL` and `NEXT_PUBLIC_SLATE_URL`. Everything can also run under compose; Render only saves you hosting Account and Slate.
 
 ## Local run
 
@@ -19,10 +23,11 @@ for f in account slate streamer heartbeat; do cp env/$f.env.example env/$f.env; 
 docker compose up -d --build                    # proxy, Account, Slate, Streamer, heartbeat
 cp env/crank-host.env.example env/crank-host-a.env   # and -b: set CRANK_HOST, RPCs and the signer
 docker compose --profile crank up -d            # both Crank hosts
-docker compose --profile kora up -d --build     # the Kora gateway, once ticket 25 has landed
+cp env/kora.env.example env/kora.env           # payer key, API key, RPC, origins, market authorities
+docker compose --profile kora up -d --build     # the Kora gateway
 ```
 
-Smoke test: `yarn workspace @flashstep/rehearsal-deploy smoke --crank --origin https://app.example.com`. It builds the image, starts the stack with Devnet RPC and generated throwaway keys, checks each service's health and CORS (GET and preflight) for the origin, restarts the Streamer and Account to check their volumes, and with `--crank` waits for both hosts on the heartbeat board. It stops the stack unless you pass `--keep`. Add `--kora` once the gateway exists. Privy-dependent endpoints are not exercised. Unit tests: `yarn workspace @flashstep/rehearsal-deploy test`.
+Smoke test: `yarn workspace @flashstep/rehearsal-deploy smoke --crank --origin https://app.example.com`. It builds the image, starts the stack with Devnet RPC and generated throwaway keys, checks each service's health and CORS (GET and preflight) for the origin, restarts the Streamer and Account to check their volumes, and with `--crank` waits for both hosts on the heartbeat board and checks they see the shared volume. It stops the stack unless you pass `--keep`. Add `--kora` to start the gateway and call `getPayerSigner` through the proxy. Privy-dependent endpoints are not exercised. Unit tests: `yarn workspace @flashstep/rehearsal-deploy test`.
 
 ## Routing and domains
 
@@ -38,11 +43,11 @@ Each service has an example in `env/`, split under `# == operator secret ==`, `#
 
 | Owner | Variables |
 | --- | --- |
-| Operator secret | `SESSION_SECRET`, `PRIVY_APP_SECRET`, `JUPITER_API_KEY`, `SLATE_JUPITER_WS`, `SLATE_PREDICT_WS`, `SLATE_READINGS_WS`, `KORA_API_KEY`, `CRANK_SIGNER`, `CRANK_HEARTBEAT_SECRET`, `CRANK_READ_RPC`, `CRANK_SEND_RPCS`, `KEEPER_PREDICT_RPC`, `KEEPER_READINGS_RPC`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and the gateway's Kora and payer keys. Never commit them. |
-| Deployment output | Origins and addresses this deployment produces: `ACCOUNT_ALLOWED_ORIGIN`, `SLATE_ALLOWED_ORIGIN`, `STREAMER_ALLOWED_ORIGIN`, `CRANK_ALLOWED_ORIGIN`, `ACCOUNT_URL`, `STREAMER_URL`, `CRANK_HEARTBEAT_URL`, `SIGN_IN_DOMAIN`, `COOKIE_DOMAIN`, `PRIVY_APP_ID`, `STREAMER_ALLOWLIST`, `CRANK_HOST`, and the operator's Readings program in `SLATE_READINGS_PROGRAM` and `CRANK_PROGRAM_ID`. |
-| Public | `PREDICT_COLLATERAL_MINT`, `SLATE_PREDICT_PROGRAM`, `JUPITER_BASE_URL`, `STREAMER_MODE`, `READINGS_RETAIN_SAMPLE_LOGS`, `CRANK_FEE_CAP_LAMPORTS`, ports and file paths. |
+| Operator secret | `KORA_PRIVATE_KEY`, `RPC_URL`, `SESSION_SECRET`, `PRIVY_APP_SECRET`, `JUPITER_API_KEY`, `SLATE_JUPITER_WS`, `SLATE_PREDICT_WS`, `SLATE_READINGS_WS`, `KORA_API_KEY` (gateway and streamer fork mode), `CRANK_SIGNER`, `CRANK_HEARTBEAT_SECRET`, `CRANK_READ_RPC`, `CRANK_SEND_RPCS`, `KEEPER_PREDICT_RPC`, `KEEPER_READINGS_RPC`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Never commit them. |
+| Deployment output | Origins and addresses this deployment produces: `ACCOUNT_ALLOWED_ORIGIN`, `SLATE_ALLOWED_ORIGIN`, `STREAMER_ALLOWED_ORIGIN`, `CRANK_ALLOWED_ORIGIN`, `ACCOUNT_URL`, `STREAMER_URL`, `CRANK_HEARTBEAT_URL`, `ALLOWED_ORIGINS`, `MARKET_AUTHORITIES`, `SIGN_IN_DOMAIN`, `COOKIE_DOMAIN`, `PRIVY_APP_ID`, `STREAMER_ALLOWLIST`, `CRANK_HOST`, and the operator's Readings program in `SLATE_READINGS_PROGRAM` and `CRANK_PROGRAM_ID`. |
+| Public | `PREDICT_COLLATERAL_MINT`, `DEMO_MINT`, `SLATE_PREDICT_PROGRAM`, `JUPITER_BASE_URL`, `STREAMER_MODE`, `READINGS_RETAIN_SAMPLE_LOGS`, `CRANK_FEE_CAP_LAMPORTS`, ports and file paths. |
 
-`PREDICT_COLLATERAL_MINT` is required on both Crank hosts. They refuse to start without it. It must equal the app's `NEXT_PUBLIC_DEMO_MINT`.
+`PREDICT_COLLATERAL_MINT` is required on both Crank hosts. They refuse to start without it. It must equal the app's `NEXT_PUBLIC_DEMO_MINT` and the gateway's `DEMO_MINT`.
 
 ### Where each value lands in the Game Day env example
 
@@ -63,7 +68,7 @@ Each service has an example in `env/`, split under `# == operator secret ==`, `#
 | `NEXT_PUBLIC_DEVNET_RPC`, `_WS`, `NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC` | browser-restricted Devnet RPC URLs | Slate `SLATE_PREDICT_WS`, Crank `KEEPER_PREDICT_RPC` use server URLs |
 | `NEXT_PUBLIC_MAINNET_RPC`, `_WS` | browser-restricted mainnet RPC URLs | Slate `SLATE_JUPITER_WS` uses a server URL |
 
-The origin you give the app (for example `https://app.example.com`) is what the four `*_ALLOWED_ORIGIN` variables and the gateway's CORS list must hold.
+The origin you give the app (for example `https://app.example.com`) is what the four `*_ALLOWED_ORIGIN` variables and the gateway's `ALLOWED_ORIGINS` must hold.
 
 ## Crank and Streamer state
 
@@ -71,7 +76,7 @@ All of it sits on the compose volume `state`, mounted at `/state` in the Streame
 
 | Path | Variable | Written by |
 | --- | --- | --- |
-| `/state/jobs.json` | `STREAMER_JOBS` | Streamer; hosts poll it |
+| `/state/jobs.json` | `STREAMER_JOBS`, gateway `JOBS_FILE` | Streamer; hosts and gateway read it |
 | `/state/pairs` | `PAIR_DIR` | hosts; Streamer reads |
 | `/state/stream-splits` | `STREAM_SPLITS_DIR` | hosts; Streamer reads |
 | `/state/topups` | `TOPUP_DIR` | hosts; Streamer reads |
@@ -81,6 +86,6 @@ Copy a pair input in with `docker compose cp <file> crank-host-a:/state/pair-inp
 
 ## What is not here
 
-- The Kora gateway image and its variables belong to ticket 25. Compose references it by `packages/kora-gateway/Dockerfile` and port 8090 under `--profile kora`, and `render.yaml` lists it with `PORT` only. Add its variables to `env/kora.env.example` and `render.yaml` from its README. It is expected to answer `GET /health`.
-- The Crank hosts are not in `render.yaml` for the reason above.
-- The build context is the repo root, filtered by `/.dockerignore`, which allows only the service packages and refuses env files, swap files and key material. Render and compose use the same context.
+- The Crank hosts, Streamer, heartbeat board and gateway are not in `render.yaml`, for the shared-state reason above.
+- The gateway needs `KORA_PRIVATE_KEY` (a Devnet fee payer funded with Devnet SOL only), `KORA_API_KEY` and `RPC_URL`, plus `ALLOWED_ORIGINS`, `DEMO_MINT`, `JOBS_FILE` and `MARKET_AUTHORITIES`. `MARKET_AUTHORITIES` is the Crank resolver key's public address, which exists only after you set `CRANK_SIGNER`. Fill them in `env/kora.env`. The smoke script uses throwaway values.
+- The build context is the repo root. `/.dockerignore` allows only the service packages and refuses env files, swap files and key material. The gateway image has its own `packages/kora-gateway/Dockerfile.dockerignore`.

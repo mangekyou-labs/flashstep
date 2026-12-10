@@ -4,7 +4,7 @@
  * stops the stack. Run from this directory: `node smoke.ts [--origin URL] [--crank] [--kora] [--keep]`.
  *   --origin  the app origin the services must allow (default http://localhost:3100)
  *   --crank   also start both Crank hosts and wait for both to reach the heartbeat board
- *   --kora    also check the Kora gateway (ticket 25) at kora.$DOMAIN
+ *   --kora    also start the Kora gateway and check it at kora.$DOMAIN, including a getPayerSigner call
  *   --keep    leave the stack running afterwards
  * Needs Docker. Nothing here is a secret: the keys are generated for the run and thrown away.
  */
@@ -44,7 +44,10 @@ function writeEnv() {
     "slate.env": `SLATE_ALLOWED_ORIGIN=${origin}\nACCOUNT_URL=http://account:3400\nSLATE_PREDICT_PROGRAM=${PREDICT_PROGRAM}\nPORT=3200\n`,
     "streamer.env": `STREAMER_ALLOWLIST=${PREDICT_PROGRAM}\nSTREAMER_ALLOWED_ORIGIN=${origin}\nSTREAMER_JOBS=/state/jobs.json\nPAIR_DIR=/state/pairs\nSTREAM_SPLITS_DIR=/state/stream-splits\nTOPUP_DIR=/state/topups\nPORT=3500\n`,
     "heartbeat.env": `CRANK_HEARTBEAT_SECRET=${heartbeatSecret}\nCRANK_ALLOWED_ORIGIN=${origin}\nPORT=3300\n`,
-    "kora.env": "PORT=8090\n",
+    "kora.env": [
+      `KORA_PRIVATE_KEY=${throwawayKey()}`, `KORA_API_KEY=${randomBytes(16).toString("hex")}`, `RPC_URL=${DEVNET}`, `ALLOWED_ORIGINS=${origin}`,
+      `MARKET_AUTHORITIES=${PREDICT_PROGRAM}`, "JOBS_FILE=/state/jobs.json", `DEMO_MINT=${DEMO_MINT}`, "PORT=8090", "",
+    ].join("\n"),
   };
   const key = throwawayKey();
   for (const h of ["a", "b"]) {
@@ -73,7 +76,7 @@ const must = (r: ReturnType<typeof compose>, what: string) => {
 };
 
 /** One request through the proxy: dial the published port, name the service in Host. */
-const ask = (host: string, path: string, method = "GET", headers: Record<string, string> = {}) =>
+const ask = (host: string, path: string, method = "GET", headers: Record<string, string> = {}, payload?: string) =>
   new Promise<Reply & { body: string }>((resolve, reject) => {
     const req = request({ host: "127.0.0.1", port, path, method, headers: { host: `${host}:${port}`, ...headers }, timeout: 5000 }, res => {
       let body = "";
@@ -81,7 +84,7 @@ const ask = (host: string, path: string, method = "GET", headers: Record<string,
       res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: Object.fromEntries(Object.entries(res.headers).map(([k, v]) => [k, String(v)])), body }));
     });
     req.on("error", reject).on("timeout", () => req.destroy(new Error("timeout")));
-    req.end();
+    req.end(payload);
   });
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -126,6 +129,14 @@ async function main() {
     must(compose("restart", service), `restart ${service}`);
     const back = compose("exec", "-T", service, "cat", file);
     report(`${service} state survives a restart (${file})`, back.stdout.trim() === "kept" ? { ok: true } : { ok: false, why: `read back "${back.stdout.trim()}"` });
+  }
+
+  if (flag("kora")) {
+    // The browser's first call: the gateway forwards to its Kora, which reports the payer.
+    const rpc = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getPayerSigner", params: [] });
+    const r = await ask(`kora.${domain}`, "/", "POST", { origin, "content-type": "application/json" }, rpc).catch(() => undefined);
+    const payer = r && (JSON.parse(r.body) as { result?: { signer_address?: string } }).result?.signer_address;
+    report("Kora gateway returns the payer through getPayerSigner", payer ? { ok: true } : { ok: false, why: `answered ${r?.status ?? "nothing"} ${r?.body.slice(0, 200) ?? ""}` });
   }
 
   if (flag("crank")) {

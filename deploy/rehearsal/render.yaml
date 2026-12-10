@@ -1,10 +1,12 @@
-# Render Blueprint for the rehearsal backend (free tier). Its variables mirror env/*.env.example;
-# test/render.test.ts keeps the two in step. Every secret and deployment output is `sync: false`:
-# Render asks for the value when the Blueprint is applied. Public values are literals.
+# Render Blueprint for the stateless half of the rehearsal backend (free tier): Account and Slate.
+# Its variables mirror env/account.env.example and env/slate.env.example, and test/render.test.ts keeps
+# them in step. Secrets and deployment outputs are `sync: false`: Render asks for the value when the
+# Blueprint is applied. Public values are literals.
 #
-# Free web services sleep when idle and have no disks, so Account's DB and the Streamer's state are
-# lost on restart here. Render also cannot share one disk between services, so the Crank hosts are NOT
-# in this file: run them with the Streamer through compose (README). See deploy/rehearsal/README.md.
+# The Streamer, both Crank hosts, the heartbeat board and the Kora gateway are NOT here. The Streamer
+# writes the jobs file that the hosts and the gateway read, and the hosts share pair, Split and top-up
+# state. Render's free tier has no disks, and a disk attaches to one service, so they cannot share it.
+# They run under compose on the operator's machine behind HTTPS. See deploy/rehearsal/README.md.
 services:
   - type: web
     name: account
@@ -64,50 +66,3 @@ services:
         value: "https://api.jup.ag/prediction/v1"
       - key: PORT
         value: "3200"
-  - type: web
-    name: streamer
-    runtime: docker
-    plan: free
-    dockerfilePath: ./deploy/rehearsal/Dockerfile
-    dockerContext: .
-    dockerCommand: yarn workspace @flashstep/crank-service streamer:start
-    healthCheckPath: /streams
-    envVars:
-      - key: KORA_API_KEY
-        sync: false
-      - key: STREAMER_ALLOWLIST
-        sync: false
-      - key: STREAMER_ALLOWED_ORIGIN
-        sync: false
-      - key: STREAMER_JOBS
-        value: "/state/jobs.json"
-      - key: STREAMER_MODE
-        value: "predict"
-      - key: PORT
-        value: "3500"
-  - type: web
-    name: heartbeat
-    runtime: docker
-    plan: free
-    dockerfilePath: ./deploy/rehearsal/Dockerfile
-    dockerContext: .
-    dockerCommand: yarn workspace @flashstep/crank-service heartbeat:start
-    healthCheckPath: /crank-status
-    envVars:
-      - key: CRANK_HEARTBEAT_SECRET
-        sync: false
-      - key: CRANK_ALLOWED_ORIGIN
-        sync: false
-      - key: PORT
-        value: "3300"
-  - type: web
-    name: kora-gateway
-    runtime: docker
-    plan: free
-    dockerfilePath: ./packages/kora-gateway/Dockerfile
-    dockerContext: .
-    healthCheckPath: /health
-    envVars:
-      - key: PORT
-        value: "8090"
-      # Add the gateway's own variables from packages/kora-gateway/README.md (ticket 25) as `sync: false`.

@@ -34,6 +34,7 @@ export const SERVICES: Record<string, string> = {
   streamer: "streamer.env.example",
   heartbeat: "heartbeat.env.example",
   "crank-host": "crank-host.env.example",
+  kora: "kora.env.example",
 };
 
 const packages = new URL("../../packages/", import.meta.url);
@@ -44,14 +45,17 @@ const SOURCES: Record<string, string[]> = {
   streamer: ["crank-service/src/streamer-main.ts", "crank-service/src/kora.ts"],
   heartbeat: ["crank-service/src/heartbeat-main.ts"],
   "crank-host": ["crank-service/src/host-main.ts", "crank-service/src/signer.ts", "crank-service/src/pair-inputs.ts"],
+  kora: ["kora-gateway/src/config.ts", "kora-gateway/docker-entrypoint.sh"],
 };
 
-/** Names read through `process.env.X`, `env.X` or the `need("X")` helper. */
+/** Names read through `process.env.X`, `env.X` `need("X")`, `need(env, "X")`, `int(env, "X", ...)` or a shell `${X`. */
 export function varsReadBy(service: string): string[] {
   const names = new Set<string>();
   for (const file of SOURCES[service]) {
     const text = readFileSync(new URL(file, packages), "utf8");
-    for (const m of text.matchAll(/(?:process\.env|\benv)\.([A-Z][A-Z0-9_]+)|process\.env\[["']([A-Z][A-Z0-9_]+)["']\]|\bneed\(["']([A-Z][A-Z0-9_]+)["']\)/g)) names.add(m[1] ?? m[2] ?? m[3]);
+    for (const m of text.matchAll(/(?:process\.env|\benv)\.([A-Z][A-Z0-9_]+)|process\.env\[["']([A-Z][A-Z0-9_]+)["']\]|\b(?:need|int)\((?:env, )?["']([A-Z][A-Z0-9_]+)["']/g)) names.add(m[1] ?? m[2] ?? m[3]);
+    // Shell entry points read `${X:?...}`; in TypeScript the same text is a template string.
+    if (file.endsWith(".sh")) for (const m of text.matchAll(/\$\{([A-Z][A-Z0-9_]+)/g)) names.add(m[1]);
   }
   return [...names].sort();
 }

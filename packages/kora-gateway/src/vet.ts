@@ -46,7 +46,7 @@ const DISC_SWAP = Uint8Array.of(248, 198, 158, 145, 225, 117, 135, 200);
 const DISC_CLAIM = Uint8Array.of(161, 215, 24, 59, 14, 236, 242, 221);
 const DIRECTIONS: SwapDirection[] = ["UsdcToYes", "UsdcToNo", "YesToUsdc", "NoToUsdc"];
 
-const startsWith = (data: Uint8Array, prefix: Uint8Array) => prefix.every((b, i) => data[i] === b);
+const startsWith = (data: ArrayLike<number>, prefix: Uint8Array) => prefix.every((b, i) => data[i] === b);
 const sameBytes = (a: ArrayLike<number>, b: ArrayLike<number>) => a.length === b.length && Array.from(a).every((x, i) => x === b[i]);
 const no = (reason: string): Vetted => ({ ok: false, reason });
 
@@ -75,7 +75,7 @@ export async function vetTransaction(wire: string, ctx: VetContext): Promise<Vet
     }
     if (tx.signatures[ctx.payer]) return no("the transaction must not be signed by the sponsor yet");
 
-    const ixs = m.instructions.map(ix => ({ program: keys[ix.programAddressIndex], accounts: (ix.accountIndices ?? []).map(i => keys[i]), data: ix.data ?? new Uint8Array() }));
+    const ixs = m.instructions.map(ix => ({ program: keys[ix.programAddressIndex], accounts: (ix.accountIndices ?? []).map(i => keys[i]), data: Uint8Array.from(ix.data ?? []) }));
     const blockhash = m.lifetimeToken;
 
     if (ixs.some(ix => ix.program === MEMO_PROGRAM)) {

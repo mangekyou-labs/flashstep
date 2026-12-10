@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { loadConfig } from "../src/config.ts";
+
+const required = {
+  ALLOWED_ORIGINS: "https://game.example, https://staging.example",
+  DEMO_MINT: "8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A",
+  JOBS_FILE: "/data/jobs.json",
+  MARKET_AUTHORITIES: "11111111111111111111111111111111",
+};
+
+describe("gateway configuration", () => {
+  it("defaults to port 8090, a local Kora, no memo, and the documented limits", () => {
+    const c = loadConfig(required);
+    expect(c).toMatchObject({
+      port: 8090, koraUrl: "http://127.0.0.1:8080", allowMemo: false, maxComputeUnits: 1_400_000,
+      allowedOrigins: ["https://game.example", "https://staging.example"], collateralMint: required.DEMO_MINT,
+    });
+    expect(c.koraApiKey).toBeUndefined();
+  });
+
+  it("reads PORT for hosts such as Render", () => {
+    expect(loadConfig({ ...required, PORT: "10000" }).port).toBe(10000);
+  });
+
+  it("turns the Privy check memo on only for an explicit 1 or true", () => {
+    expect(loadConfig({ ...required, ALLOW_PRIVY_MEMO: "1" }).allowMemo).toBe(true);
+    expect(loadConfig({ ...required, ALLOW_PRIVY_MEMO: "yes" }).allowMemo).toBe(false);
+  });
+
+  it.each(["ALLOWED_ORIGINS", "DEMO_MINT", "JOBS_FILE", "MARKET_AUTHORITIES"])("refuses to start without %s", name => {
+    const { [name as keyof typeof required]: _, ...rest } = required;
+    expect(() => loadConfig(rest)).toThrow(name);
+  });
+
+  it("refuses a wildcard origin and a malformed mint", () => {
+    expect(() => loadConfig({ ...required, ALLOWED_ORIGINS: "*" })).toThrow("ALLOWED_ORIGINS");
+    expect(() => loadConfig({ ...required, DEMO_MINT: "nope" })).toThrow("DEMO_MINT");
+  });
+});

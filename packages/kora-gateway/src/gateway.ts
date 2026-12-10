@@ -32,7 +32,6 @@ class RpcError extends Error {
 
 export async function startGateway(c: GatewayConfig): Promise<Server> {
   const doFetch = c.fetchFn ?? fetch;
-  let pinned: Address | null = null;
 
   async function kora(method: string, params: unknown): Promise<Record<string, unknown>> {
     const response = await doFetch(c.koraUrl, {
@@ -55,16 +54,13 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
   async function payer(): Promise<{ signer_address: Address; payment_address: unknown }> {
     const result = await kora("getPayerSigner", []);
     const address = result.signer_address as Address;
-    if (typeof address !== "string" || (c.payer && address !== c.payer) || (pinned && address !== pinned)) {
-      throw new RpcError(-32000, "Kora reported a payer other than the pinned one.", 502);
-    }
-    pinned = address;
+    if (address !== c.payer) throw new RpcError(-32000, "Kora reported a payer other than the configured one.", 502);
     return { signer_address: address, payment_address: result.payment_address };
   }
 
   async function signTransaction(params: unknown) {
     if (!record(params) || typeof params.transaction !== "string") throw new RpcError(-32602, "transaction is required");
-    const pin = pinned ?? (await payer()).signer_address;
+    const pin = c.payer;
     if (params.signer_key !== pin) throw new RpcError(-32602, "signer_key must be the payer returned by getPayerSigner");
     const vetted = await vetTransaction(params.transaction, {
       payer: pin, collateralMint: c.collateralMint, maxComputeUnits: c.maxComputeUnits, allowMemo: c.allowMemo, findMarket: c.findMarket, now: c.now?.(),

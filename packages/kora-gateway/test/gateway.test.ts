@@ -46,7 +46,7 @@ const boot = async (over: Parameters<typeof setup>[0] = {}) => {
 };
 
 describe("the sponsorship gateway", () => {
-  it("discovers the payer through Kora with the private API key, and pins it", async () => {
+  it("discovers the payer through Kora with the private API key", async () => {
     const g = await boot();
     const r = await g.rpc("getPayerSigner", []);
     expect(r.body.result.signer_address).toBe(g.w.payer.address);
@@ -124,11 +124,10 @@ describe("the sponsorship gateway", () => {
     expect(r.status).toBe(502);
   });
 
-  it("refuses to pin a payer other than the one the operator named", async () => {
+  it("refuses discovery when Kora reports a payer other than the configured one", async () => {
     const g = await boot({ koraPayer: "11111111111111111111111111111111" });
-    const wire = await g.w.sign(await g.w.trade());
-    const r = await g.rpc("signTransaction", { transaction: wire, signer_key: g.w.payer.address, sig_verify: false });
-    expect(r.body.error).toBeDefined();
-    expect(g.calls.filter(c => c.method === "signTransaction")).toEqual([]);
+    const r = await g.rpc("getPayerSigner", []);
+    expect(r.status).toBe(502);
+    expect(r.body.error.message).toContain("configured");
   });
 });

@@ -7,7 +7,8 @@ export type Config = {
   port: number;
   koraUrl: string;
   koraApiKey?: string;
-  payer?: Address;
+  /** The Kora fee payer the operator expects. Required: the gateway never trusts the first payer Kora reports. */
+  payer: Address;
   allowedOrigins: string[];
   collateralMint: Address;
   jobsFile: string;
@@ -52,7 +53,7 @@ export function loadConfig(env: Env): Config {
     port: int(env, "PORT", 8090),
     koraUrl: env.KORA_URL?.trim() || "http://127.0.0.1:8080",
     koraApiKey: env.KORA_API_KEY?.trim() || undefined,
-    payer: env.KORA_PAYER?.trim() ? addr("KORA_PAYER", env.KORA_PAYER.trim()) : undefined,
+    payer: addr("KORA_PAYER", need(env, "KORA_PAYER")),
     allowedOrigins: origins,
     collateralMint: addr("DEMO_MINT", need(env, "DEMO_MINT")),
     jobsFile: need(env, "JOBS_FILE"),

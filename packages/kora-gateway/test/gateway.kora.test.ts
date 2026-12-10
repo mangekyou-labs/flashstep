@@ -29,8 +29,10 @@ const servers: Server[] = [];
 afterAll(() => Promise.all(servers.map(s => new Promise(r => s.close(r)))));
 
 async function gateway(koraUrl: string, allowMemo: boolean, w: Awaited<ReturnType<typeof world>>) {
+  const direct = await fetch(koraUrl, { method: "POST", headers: { "content-type": "application/json", "x-api-key": apiKey ?? "" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getPayerSigner", params: [] }) });
+  const payer = ((await direct.json()) as any).result.signer_address as Address;
   const server = await startGateway({
-    port: 0, koraUrl, koraApiKey: apiKey, allowedOrigins: ["https://game.example"], collateralMint: DEMO_MINT, maxComputeUnits: 1_400_000, allowMemo,
+    port: 0, koraUrl, koraApiKey: apiKey, payer, allowedOrigins: ["https://game.example"], collateralMint: DEMO_MINT, maxComputeUnits: 1_400_000, allowMemo,
     findMarket: async () => null, budget: createBudget({ perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, windowSecs: 3600 }),
   });
   servers.push(server);

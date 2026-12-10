@@ -7,6 +7,7 @@ const required = {
   DEMO_MINT,
   JOBS_FILE: "/data/jobs.json",
   MARKET_AUTHORITIES: "11111111111111111111111111111111",
+  KORA_PAYER: "11111111111111111111111111111112",
 };
 
 describe("gateway configuration", () => {
@@ -28,13 +29,14 @@ describe("gateway configuration", () => {
     expect(loadConfig({ ...required, ALLOW_PRIVY_MEMO: "yes" }).allowMemo).toBe(false);
   });
 
-  it.each(["ALLOWED_ORIGINS", "DEMO_MINT", "JOBS_FILE", "MARKET_AUTHORITIES"])("refuses to start without %s", name => {
+  it.each(["ALLOWED_ORIGINS", "DEMO_MINT", "JOBS_FILE", "MARKET_AUTHORITIES", "KORA_PAYER"])("refuses to start without %s", name => {
     const { [name as keyof typeof required]: _, ...rest } = required;
     expect(() => loadConfig(rest)).toThrow(name);
   });
 
-  it("refuses a wildcard origin and a malformed mint", () => {
+  it("refuses a wildcard origin and a malformed mint or payer", () => {
     expect(() => loadConfig({ ...required, ALLOWED_ORIGINS: "*" })).toThrow("ALLOWED_ORIGINS");
     expect(() => loadConfig({ ...required, DEMO_MINT: "nope" })).toThrow("DEMO_MINT");
+    expect(() => loadConfig({ ...required, KORA_PAYER: "nope" })).toThrow("KORA_PAYER");
   });
 });

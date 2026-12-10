@@ -5,7 +5,7 @@
  * Sign-in is asked only at the first trade, faucet or claim (`routeIntent`).
  */
 import { address } from "@solana/kit";
-import { claimFaucet, DEVNET_MUSDC, koraStreamSponsor, SPONSOR_UNAVAILABLE } from "@flashstep/predict-client";
+import { claimFaucet, collateralMintFromEnv, koraStreamSponsor, SPONSOR_UNAVAILABLE } from "@flashstep/predict-client";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FAUCET_FAILED, getDemoUsdc } from "~/auth/faucet";
@@ -77,8 +77,10 @@ const STREAMER_URL = process.env.NEXT_PUBLIC_STREAMER_URL;
 const PREDICT_URL = process.env.NEXT_PUBLIC_PREDICT_URL;
 const TRUSTED_STREAM_RPC = process.env.NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC;
 const KORA_RPC = process.env.NEXT_PUBLIC_KORA_RPC?.trim();
-const predict = env.devnetRpc && TRUSTED_STREAM_RPC && env.demoMint === DEVNET_MUSDC && KORA_RPC
-  ? livePredict(env.devnetRpc, TRUSTED_STREAM_RPC, koraStreamSponsor(KORA_RPC)) : null;
+// Live Predict stays off unless NEXT_PUBLIC_DEMO_MINT is a valid address.
+const demoMint = (() => { try { return collateralMintFromEnv(env.demoMint); } catch { return null; } })();
+const predict = env.devnetRpc && TRUSTED_STREAM_RPC && demoMint && KORA_RPC
+  ? livePredict(env.devnetRpc, TRUSTED_STREAM_RPC, koraStreamSponsor(KORA_RPC), demoMint) : null;
 const PRIVY_APP_ID = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
 
 export function LiveGameDay(props: { url?: string; tab: TabId; region?: Region; link: DeepLink | null }) {

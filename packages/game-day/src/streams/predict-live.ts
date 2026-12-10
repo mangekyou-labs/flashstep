@@ -1,8 +1,8 @@
 import {
-  address, createSolanaRpc, getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder,
+  type Address, address, createSolanaRpc, getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder,
 } from "@solana/kit";
 import {
-  coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, getStreamFeePayer, isMarketAccount,
+  coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, executeStreamTrade, getStreamFeePayer, isMarketAccount,
   marketPda, noMintPda, PREDICT_PROGRAM, prepareClaim, rpcSimulationPort,
   sendThroughTrustedRpc, type StreamSponsor, TOKEN_PROGRAM, tokenAmount, tokenAta, yesMintPda,
 } from "@flashstep/predict-client";
@@ -42,7 +42,7 @@ export function withPredictHoldings(streams: StreamSource[], holdings: ReadonlyM
   }) }));
 }
 
-export function livePredict(devnet: string, trusted: string, sponsor: StreamSponsor) {
+export function livePredict(devnet: string, trusted: string, sponsor: StreamSponsor, collateralMint: Address) {
   const rpc = createSolanaRpc(devnet);
   const port = rpcSimulationPort(devnet);
   // The exact signed bytes remain tied to this wallet until the chain confirms or rejects them.
@@ -87,7 +87,7 @@ export function livePredict(devnet: string, trusted: string, sponsor: StreamSpon
       const bytes = value && decode(value.data[0]);
       if (!value || !bytes || value.owner !== PREDICT_PROGRAM || !isMarketAccount(bytes)) throw new Error("This Predict market is unavailable.");
       const account = decodeMarket(bytes);
-      if (market !== await marketPda(account.marketId) || account.collateralMint !== DEVNET_MUSDC ||
+      if (market !== await marketPda(account.marketId) || account.collateralMint !== collateralMint ||
         account.authority !== a.source.resolver || account.endTs !== a.source.closesAt ||
         account.yesMint !== await yesMintPda(market) || account.noMint !== await noMintPda(market)) {
         throw new Error("This market does not match its demo listing.");
@@ -106,7 +106,7 @@ export function livePredict(devnet: string, trusted: string, sponsor: StreamSpon
         if (tokenAmount(await port.getAccountData(await tokenAta(wallet, winner))) <= 0n) throw new Error("You have no winning shares to claim here.");
         const payer = await getStreamFeePayer(sponsor, wallet);
         const unsignedWire = await prepareClaim(port, {
-          signer: wallet, feePayer: payer, market, collateralMint: DEVNET_MUSDC, blockhash,
+          signer: wallet, feePayer: payer, market, collateralMint, blockhash,
         });
         const wire = await coSignSponsoredTransaction({ unsignedWire, trader: wallet, payer, sign: a.sign, sponsor });
         await send(trusted, wire);
@@ -128,7 +128,7 @@ export function livePredict(devnet: string, trusted: string, sponsor: StreamSpon
       await executeStreamTrade({
         port, sponsor,
         wallet: { account: { address: wallet, chains: [DEVNET_CHAIN] }, signTransaction: ({ transaction, chain }) => a.sign(transaction, chain) },
-        market, creator: account.authority, collateralMint: DEVNET_MUSDC, direction, amountIn,
+        market, creator: account.authority, collateralMint, direction, amountIn,
         toleranceBps: Math.round(a.tolerancePct * 100), blockhash, rpcUrl: trusted, trustedRpcs: [trusted], send,
       });
       return buying ? "Demo buy confirmed." : "Demo sell confirmed.";

@@ -4,6 +4,7 @@
  *   KEEPER_PREDICT_RPC       a devnet RPC (reads, clock, and where the keeper's transactions land)
  *   KEEPER_READINGS_RPC      a mainnet RPC: the Readings program is on mainnet
  *   CRANK_PROGRAM_ID         the Readings program id
+ *   PREDICT_COLLATERAL_MINT  the Demo USDC mint markets open and seed in (required, no default): 8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A for the pm-amm.xyz faucet
  *   KEEPER_SCHEDULE          path to a JSON list [{ "marketId": "1", "coin": "$BONK", "startPinnedAt": 1800000000, "windowMin": 5 }]
  * An entry with "kind": "above" opens Above a market cap as a mirrored pair instead (see config/keeper.example.json):
  * { "kind": "above", "coin", "lowId", "highId", "openingPinnedAt", "durationSecs", "menuBps", "quoteLamports",
@@ -16,6 +17,7 @@
  */
 import { readFileSync } from "node:fs";
 import { address, type Address } from "@solana/kit";
+import { collateralMintFromEnv } from "@flashstep/predict-client";
 import { rpcChain } from "./chain.ts";
 import { MarketKeeper } from "./keeper.ts";
 import { fileTopUpStore, rpcSplitPayout, rpcYesHolders } from "./topup.ts";
@@ -30,6 +32,7 @@ const predict = rpcChain(need("KEEPER_PREDICT_RPC"));
 const keeper = new MarketKeeper({
   resolver: resolver as never,
   readingsProgram: address(need("CRANK_PROGRAM_ID")),
+  collateralMint: collateralMintFromEnv(process.env.PREDICT_COLLATERAL_MINT),
   chain: predict,
   readingsChain: rpcChain(need("KEEPER_READINGS_RPC")),
   send: rpcSender(need("KEEPER_PREDICT_RPC"), resolver as never),

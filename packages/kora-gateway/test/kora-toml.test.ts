@@ -1,11 +1,25 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
+import { MEMO_PROGRAM } from "../src/vet.ts";
+import { DEMO_MINT } from "./helpers.ts";
 
-const toml = parse(readFileSync(new URL("../config/kora.toml", import.meta.url), "utf8")) as any;
+/** Renders the template the way the container entrypoint does, and parses the result. */
+function render(env: Record<string, string>) {
+  const out = join(mkdtempSync(join(tmpdir(), "kora-toml-")), "kora.toml");
+  execFileSync("sh", [new URL("../render-kora-config.sh", import.meta.url).pathname, new URL("../config/kora.toml.template", import.meta.url).pathname, out], {
+    env: { PATH: process.env.PATH ?? "", ...env }, stdio: "pipe",
+  });
+  return parse(readFileSync(out, "utf8")) as any;
+}
+
+const toml = render({ DEMO_MINT });
 const v = toml.validation;
 
-describe("config/kora.toml follows the Game Day README", () => {
+describe("the rendered kora.toml follows the Game Day README", () => {
   it("uses free pricing, two signatures and no durable nonces or paid tokens", () => {
     expect(v.price.type).toBe("free");
     expect(v.max_signatures).toBe(2);
@@ -18,7 +32,7 @@ describe("config/kora.toml follows the Game Day README", () => {
       "11111111111111111111111111111111", "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", "ComputeBudget111111111111111111111111111111",
       "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y", "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
     ]);
-    expect(v.allowed_tokens).toEqual(["8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A"]);
+    expect(v.allowed_tokens).toEqual([DEMO_MINT]);
   });
 
   it("lets the fee payer create accounts and nothing else", () => {
@@ -38,5 +52,24 @@ describe("config/kora.toml follows the Game Day README", () => {
   it("exposes only discovery and sign-only signing", () => {
     const on = Object.entries(toml.kora.enabled_methods).filter(([, enabled]) => enabled).map(([name]) => name).sort();
     expect(on).toEqual(["get_payer_signer", "liveness", "sign_transaction"]);
+  });
+
+  it("keeps the Memo program out of the allowlist unless ALLOW_PRIVY_MEMO is 1 or true", () => {
+    for (const flag of [undefined, "0", "", "yes"]) {
+      expect(render({ DEMO_MINT, ...(flag === undefined ? {} : { ALLOW_PRIVY_MEMO: flag }) }).validation.allowed_programs).not.toContain(MEMO_PROGRAM);
+    }
+    for (const flag of ["1", "true"]) {
+      const programs = render({ DEMO_MINT, ALLOW_PRIVY_MEMO: flag }).validation.allowed_programs;
+      expect(programs).toContain(MEMO_PROGRAM);
+      expect(programs).toHaveLength(v.allowed_programs.length + 1);
+    }
+  });
+
+  it("takes allowed_tokens from DEMO_MINT, and refuses a missing or malformed one", () => {
+    const other = "3WQ8hCiKnUUzcAUNGqFBFNs3rPNvCNy9cSJdSPd6vTes";
+    expect(render({ DEMO_MINT: other }).validation.allowed_tokens).toEqual([other]);
+    for (const bad of [undefined, "", 'x"] #', "not a mint"]) {
+      expect(() => render(bad === undefined ? {} : { DEMO_MINT: bad })).toThrow();
+    }
   });
 });

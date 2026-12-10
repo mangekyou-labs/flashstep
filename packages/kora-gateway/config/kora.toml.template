@@ -28,16 +28,17 @@ price_source = "Mock"
 allow_durable_transactions = false
 
 # Predict, Compute Budget, Associated Token, legacy SPL Token and System. The Privy check Memo
-# (MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr) is added here only if the gateway runs with ALLOW_PRIVY_MEMO=1.
+# (MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr) is added on the marked line only when ALLOW_PRIVY_MEMO is 1 or true.
+# This file is a template: render-kora-config.sh fills the @...@ markers when the container starts.
 allowed_programs = [
   "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y",
   "ComputeBudget111111111111111111111111111111",
   "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
   "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
   "11111111111111111111111111111111",
-]
-# The Phase 1 Demo USDC mint. Keep in step with the gateway's DEMO_MINT.
-allowed_tokens = ["8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A"]
+@MEMO_PROGRAM@]
+# The Demo USDC mint, from the same DEMO_MINT the gateway uses, so the two cannot disagree.
+allowed_tokens = ["@DEMO_MINT@"]
 # Nobody pays fees in a token.
 allowed_spl_paid_tokens = []
 disallowed_accounts = []

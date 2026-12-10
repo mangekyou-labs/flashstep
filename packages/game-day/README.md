@@ -2,7 +2,7 @@
 
 ## Phase 1 Predict Stream sponsorship
 
-Set `NEXT_PUBLIC_DEVNET_RPC` for browser reads and simulation, `NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC` for submission and confirmation, and `NEXT_PUBLIC_DEMO_MINT` to the Predict devnet Demo USDC mint `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`. Set `NEXT_PUBLIC_KORA_RPC` to the browser-accessible HTTPS URL of the devnet sponsorship gateway described below.
+Set `NEXT_PUBLIC_DEVNET_RPC` for browser reads, simulation, and confirmation, `NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC` for submission, and `NEXT_PUBLIC_DEMO_MINT` to the Predict devnet Demo USDC mint `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`. Set `NEXT_PUBLIC_KORA_RPC` to the browser-accessible HTTPS URL of the devnet sponsorship gateway described below.
 
 The app simulates each Predict v0 buy, sell, and claim with a distinct fee payer. That payer also funds missing Trader token accounts. A devnet Wallet Standard wallet signs the simulated message, Kora adds the payer signature, and the app verifies both signatures and submits through the trusted RPC. The app uses the same signed wire on resend while its blockhash is valid. Missing or failed sponsorship prevents submission.
 

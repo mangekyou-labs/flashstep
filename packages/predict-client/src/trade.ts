@@ -17,6 +17,7 @@ import {
 } from "@solana/kit";
 import { claimWinningsIx, createAtaIdempotentIx, noMintPda, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda } from "./instructions.ts";
 import { DEFAULT_TOLERANCE_BPS, minOutput } from "./rules.ts";
+import { assertDistinctFeePayer } from "./sponsor.ts";
 
 /** How the ticket sees the chain: one read and one simulation. A real adapter is `rpcSimulationPort`. */
 export type SimulationPort = {
@@ -72,7 +73,7 @@ export async function prepareTrade(
   },
 ): Promise<PreparedTrade> {
   const me = a.signer.address;
-  if (a.feePayer === me) throw new Error("The demo fee sponsor must use a fee payer distinct from the Trader.");
+  assertDistinctFeePayer(a.feePayer, me);
   const yes = await yesMintPda(a.market);
   const no = await noMintPda(a.market);
   const outMint = a.direction === "UsdcToYes" ? yes : a.direction === "UsdcToNo" ? no : a.collateralMint;
@@ -122,7 +123,7 @@ async function setupAccounts(payer: Address, me: Address, collateralMint: Addres
 }
 
 export async function prepareClaim(port: SimulationPort, a: { signer: Address; feePayer: Address; market: Address; collateralMint: Address; blockhash: Blockhash }) {
-  if (a.feePayer === a.signer) throw new Error("The demo fee sponsor must use a fee payer distinct from the Trader.");
+  assertDistinctFeePayer(a.feePayer, a.signer);
   const [yes, no] = await Promise.all([yesMintPda(a.market), noMintPda(a.market)]);
   const { wire } = buildUnsigned(a.feePayer, a.blockhash, [
     ...await setupAccounts(a.feePayer, a.signer, a.collateralMint, yes, no),

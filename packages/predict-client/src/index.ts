@@ -8,4 +8,5 @@ export * from "./rpc.ts";
 export * from "./execute.ts";
 export * from "./fork-open.ts";
 export * from "./fork-trade.ts";
-export * from "./sponsor.ts";
+export { coSignSponsoredTransaction, getStreamFeePayer, koraStreamSponsor, SPONSOR_UNAVAILABLE } from "./sponsor.ts";
+export type { SignDevnetTransaction, StreamSponsor } from "./sponsor.ts";

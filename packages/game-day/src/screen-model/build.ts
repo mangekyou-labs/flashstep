@@ -643,6 +643,13 @@ function buildTicket(i: TicketInput): TicketView {
   const tooBig = !isGame && amount > 200;
   const sellValue = i.heldValue * (isGame ? 1 : 1 - feeRate);
 
+  let networkFee: string | undefined;
+  if (isFork) networkFee = snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora";
+  else if (isGame && mode === "buy") networkFee = "about 0.00001 SOL, you pay";
+  else if (!isGame && snap.liveDemoTrades === "configured") networkFee = "Sponsored in the demo";
+  else if (!isGame && mode === "buy" && !demoTradesUnavailable(snap)) networkFee = "Free in the demo";
+  const networkFeeRows = networkFee ? [{ label: "Network fee", value: networkFee }] : [];
+
   const pv = isGame ? previewGame(i.priceCents, amount, slip / 100) : previewStream(side === "YES" ? i.priceCents : 100 - i.priceCents, side, amount, slip / 100, feeRate);
   const rows: TicketView["rows"] = [];
   let previewError: string | null = null;
@@ -656,8 +663,7 @@ function buildTicket(i: TicketInput): TicketView {
       { label: "Profit or loss", value: snap.streamMarketMode === "fork-local" || (!isGame && snap.liveDemoTrades) ? "Cost basis unavailable" : usd(sellValue - i.heldCost, true) },
     );
     if (!isGame) rows.push({ label: feeLabel, value: usd(i.heldValue * feeRate) });
-    if (isFork) rows.push({ label: "Network fee", value: snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora" });
-    else if (!isGame && snap.liveDemoTrades === "configured") rows.push({ label: "Network fee", value: "Sponsored in the demo" });
+    rows.push(...networkFeeRows);
   } else {
     rows.push(
       { label: "You get about", value: `${pv.out.toFixed(1)} ${unit}` },
@@ -671,12 +677,7 @@ function buildTicket(i: TicketInput): TicketView {
         value: `${usd(pv.payout)} (${usd(pv.payout - amount, true)})`,
       },
       { label: "If it loses", value: usd(-amount) },
-      ...(!isGame && !isFork && demoTradesUnavailable(snap) ? [] : [{
-        label: "Network fee",
-        value: isGame ? "about 0.00001 SOL, you pay"
-          : isFork ? (snap.streamMarketMode === "fork-local" ? "$0.01 test USDC" : "Paid in USDC through Kora")
-          : snap.liveDemoTrades === "configured" ? "Sponsored in the demo" : "Free in the demo",
-      }]),
+      ...networkFeeRows,
       ...(isGame ? [{ label: "What was checked", value: "Only your deposit. The fill happens on Polymarket." }] : []),
     );
   }

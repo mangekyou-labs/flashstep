@@ -68,9 +68,13 @@ export function koraStreamSponsor(url: string, fetchFn: typeof fetch = fetch): S
   };
 }
 
+export function assertDistinctFeePayer(payer: Address, trader: Address): void {
+  if (payer === trader) throw new Error("The demo fee sponsor must use a fee payer distinct from the Trader.");
+}
+
 export async function getStreamFeePayer(sponsor: StreamSponsor, trader: Address): Promise<Address> {
   const payer = await sponsor.getFeePayer();
-  if (payer === trader) throw new Error("The demo fee sponsor must use a fee payer distinct from the Trader.");
+  assertDistinctFeePayer(payer, trader);
   return payer;
 }
 

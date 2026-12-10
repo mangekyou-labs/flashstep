@@ -39,6 +39,7 @@ export function createAccountServer({ service, allowedOrigin, swap, findReferral
       if (await swap(req, res)) return;
     }
     const path = (req.url ?? "").split("?")[0];
+    if (req.method === "GET" && path === "/health") return send(200, { ok: true }); // host health checks (Render, compose)
     const cookies = String(req.headers.cookie ?? "").split(/;\s*/);
     const cookie = cookies.find(c => c.startsWith(`${COOKIE}=`));
     const referralCookie = cookies.find(c => c.startsWith(`${REFERRAL_COOKIE}=`));

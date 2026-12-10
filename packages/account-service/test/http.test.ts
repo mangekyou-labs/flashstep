@@ -25,6 +25,14 @@ const post = (url: string, body: unknown, cookie?: string, headers: Record<strin
   fetch(url, { method: "POST", headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}), ...headers }, body: JSON.stringify(body) });
 
 describe("account HTTP", () => {
+  it("answers a health check without a session, with the allowed origin in CORS", async () => {
+    const base = await boot();
+    const r = await fetch(`${base}/health`, { headers: { origin: "http://localhost:3100" } });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true });
+    expect(r.headers.get("access-control-allow-origin")).toBe("http://localhost:3100");
+  });
+
   it("signs in a wallet, keeps the session, merges Follows and records an acknowledgement with the IP country", async () => {
     const base = await boot();
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");

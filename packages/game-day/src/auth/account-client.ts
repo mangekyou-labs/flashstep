@@ -2,6 +2,8 @@ import type { Recap, RecapResult } from "~/share/recap";
 import type { AlertPrefs } from "~/alerts/alerts";
 import type { AccountApi } from "./wallet-signin";
 
+export const ACCOUNT_BROWSER_BASE = "/api/account";
+
 export type StreamerAttribution = { traders: number; volume: { game: string; demo: string; through: number } | null };
 
 export type Me = { wallet: string; via: "email" | "wallet"; follows: string[]; acks: { stream: boolean; game: boolean }; /** On the OFAC list: Games read-only for this wallet. */ ofac?: boolean };

@@ -7,7 +7,7 @@
  */
 import { getWallets } from "@wallet-standard/app";
 import { useEffect, useMemo, useState } from "react";
-import { createAccountClient } from "~/auth/account-client";
+import { ACCOUNT_BROWSER_BASE, createAccountClient } from "~/auth/account-client";
 import { listSolanaWallets, type StdWallet } from "~/auth/wallet-signin";
 import { type ConsoleStream, createConsoleClient, type MessageSigner, type OpenChoice } from "~/streams/console-client";
 import { openNow } from "~/streams/open-now";
@@ -33,7 +33,7 @@ async function latestBlockhash(rpcUrl: string) {
 
 export function StreamerConsole({ crankUrl, accountUrl, fork }: { crankUrl?: string; accountUrl?: string; fork?: ForkSettings }) {
   const client = useMemo(() => (crankUrl ? createConsoleClient(crankUrl) : null), [crankUrl]);
-  const accountClient = useMemo(() => accountUrl ? createAccountClient(accountUrl) : null, [accountUrl]);
+  const accountClient = useMemo(() => accountUrl ? createAccountClient(ACCOUNT_BROWSER_BASE) : null, [accountUrl]);
   const [wallets, setWallets] = useState<StdWallet[]>([]);
   const [signer, setSigner] = useState<(MessageSigner & { signTransaction?: (tx: Uint8Array) => Promise<Uint8Array> }) | null>(null);
   const [streams, setStreams] = useState<ConsoleStream[]>([]);

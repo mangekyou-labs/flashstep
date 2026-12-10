@@ -21,6 +21,11 @@ describe("SignInSheet", () => {
     const out = renderToString(<SignInSheet onClose={() => {}} privy={{ ...privy, googleAllowed: false }} wallets={[]} onPrivyLoggedIn={noop} onWallet={noop} />);
     expect(out).not.toContain("Google");
   });
+  it("continues with an already connected Privy wallet", () => {
+    const out = renderToString(<SignInSheet onClose={() => {}} privy={{ ...privy, address: "embedded-wallet" }} wallets={[]} onPrivyLoggedIn={noop} onWallet={noop} />);
+    expect(out).toContain("Continue with Solana wallet");
+    expect(out).not.toContain("Email me a code");
+  });
 });
 
 describe("the first-trade sheets", () => {

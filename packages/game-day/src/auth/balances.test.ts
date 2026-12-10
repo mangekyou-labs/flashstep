@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fetchBalances } from "./balances";
 
 const rpc = (handlers: Record<string, unknown>) =>
@@ -27,6 +27,14 @@ describe("fetchBalances", () => {
     });
     expect(b).toEqual({ lamports: 1_500_000_000, sol: 1.5, usdc: 13, demo: 100 });
   });
+  it("reads the Trader's Demo USDC when Games has no mainnet RPC", async () => {
+    const fetchFn = vi.fn(rpc({ "http://dev getTokenAccountsByOwner DEMO": tokenResult([1000]) }));
+    const balances = await fetchBalances({ wallet: "W", devnetRpc: "http://dev", usdcMint: "USDC", demoMint: "DEMO", fetchFn });
+
+    expect(balances).toEqual({ lamports: 0, sol: 0, usdc: 0, demo: 1000 });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it("reports zero for a part that fails instead of failing the whole read", async () => {
     const b = await fetchBalances({ wallet: "W", mainnetRpc: "http://main", devnetRpc: "http://dev", usdcMint: "USDC", demoMint: "DEMO", fetchFn: rpc({ "http://main getBalance": { value: 5 } }) });
     expect(b).toEqual({ lamports: 5, sol: 5e-9, usdc: 0, demo: 0 });

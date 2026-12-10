@@ -74,7 +74,6 @@ const chainEnv = {
   readingsWs: process.env.NEXT_PUBLIC_READINGS_WS ?? process.env.NEXT_PUBLIC_DEVNET_WS,
 };
 const STREAMER_URL = process.env.NEXT_PUBLIC_STREAMER_URL;
-const PREDICT_URL = process.env.NEXT_PUBLIC_PREDICT_URL;
 const TRUSTED_STREAM_RPC = process.env.NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC;
 const KORA_RPC = process.env.NEXT_PUBLIC_KORA_RPC?.trim();
 // Live Predict stays off unless NEXT_PUBLIC_DEMO_MINT is a valid address.
@@ -351,8 +350,8 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
       const route = routeIntent(a, { signedIn: !!me });
       if (route.do === "open") return setSheet(route.sheet);
       if (a.type === "faucet") {
-        if (!me || !PREDICT_URL) return say(FAUCET_FAILED);
-        void getDemoUsdc(() => claimFaucet(PREDICT_URL, me.wallet)).then(r => {
+        if (!me) return say(FAUCET_FAILED);
+        void getDemoUsdc(() => claimFaucet("", me.wallet)).then(r => {
           say(r.message);
           if (r.ok) void account.refreshBalances();
         });

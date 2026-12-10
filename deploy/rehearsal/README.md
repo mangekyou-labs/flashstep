@@ -35,7 +35,7 @@ Smoke test: `yarn workspace @flashstep/rehearsal-deploy smoke --crank --origin h
 
 Caddy (`Caddyfile`) gives each service one origin: `account.$DOMAIN`, `slate.$DOMAIN`, `streamer.$DOMAIN`, `heartbeat.$DOMAIN`, `kora.$DOMAIN`. Point all five DNS names at the host, set `DOMAIN` and clear `SITE_SCHEME` in `.env`, and Caddy gets certificates. The phone needs HTTPS. On Render each service gets its own `*.onrender.com` origin, so there is no proxy.
 
-Account sets `SameSite=Lax` cookies with `COOKIE_DOMAIN`, so the app and Account must share a registrable domain, for example `app.example.com` and `account.example.com` with `COOKIE_DOMAIN=example.com`. `*.vercel.app` and `*.onrender.com` are public suffixes and do not count. The rehearsal skips Account's sign-in cookie, so you can run without a shared domain. You need one for a working email sign-in.
+The Game Day browser signs in through its own `/api/account` routes, which forward to `NEXT_PUBLIC_ACCOUNT_URL`. Leave `COOKIE_DOMAIN` unset for Vercel Preview so the `SameSite=Lax` session cookie belongs to the Preview hostname. Games orders sent directly to Slate still need a shared cookie domain, for example `app.example.com` and `slate.example.com` with `COOKIE_DOMAIN=example.com`. `*.vercel.app` and `*.onrender.com` are public suffixes and do not count.
 
 Account and Slate read `cf-ipcountry` or `x-vercel-ip-country` for regions. The proxy drops client-sent copies. For the read-only region check, put Cloudflare in front and follow the note in `Caddyfile`.
 

@@ -3,7 +3,7 @@
 /** The Trader's account in the browser: session, wallet choice, balances and the signer for swaps. */
 import { getWallets } from "@wallet-standard/app";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type AccountClient, createAccountClient, type Me } from "~/auth/account-client";
+import { ACCOUNT_BROWSER_BASE, type AccountClient, createAccountClient, type Me } from "~/auth/account-client";
 import { type Balances, fetchBalances } from "~/auth/balances";
 import { listSolanaWallets, signInWithWallet, type StdWallet } from "~/auth/wallet-signin";
 import type { PrivyApi } from "./privy-context";
@@ -13,7 +13,7 @@ export const USDC_MAINNET = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export type AccountEnv = { accountUrl?: string; mainnetRpc?: string; devnetRpc?: string; demoMint?: string };
 
 export function useAccount(env: AccountEnv, privy: PrivyApi | null) {
-  const client: AccountClient | null = useMemo(() => (env.accountUrl ? createAccountClient(env.accountUrl) : null), [env.accountUrl]);
+  const client: AccountClient | null = useMemo(() => (env.accountUrl ? createAccountClient(ACCOUNT_BROWSER_BASE) : null), [env.accountUrl]);
   const [me, setMe] = useState<Me | null>(null);
   const [signedVia, setVia] = useState<"email" | "wallet" | null>(null);
   const [wallets, setWallets] = useState<StdWallet[]>([]);
@@ -33,7 +33,7 @@ export function useAccount(env: AccountEnv, privy: PrivyApi | null) {
   useEffect(() => void refresh(), [refresh]);
 
   const refreshBalances = useCallback(async () => {
-    if (!me || !env.mainnetRpc || !env.devnetRpc || !env.demoMint) return;
+    if (!me) return;
     setBalances(await fetchBalances({ wallet: me.wallet, mainnetRpc: env.mainnetRpc, devnetRpc: env.devnetRpc, usdcMint: USDC_MAINNET, demoMint: env.demoMint }));
   }, [me, env.mainnetRpc, env.devnetRpc, env.demoMint]);
   useEffect(() => void refreshBalances(), [refreshBalances]);

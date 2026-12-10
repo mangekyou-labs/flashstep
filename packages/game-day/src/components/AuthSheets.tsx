@@ -1,7 +1,7 @@
 "use client";
 
 import QRCode from "qrcode";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Balances } from "~/auth/balances";
 import { type FirstTradeSheet, firstTradeSheet } from "~/auth/sheets";
 import { getUsdcPlan, topUpPlan } from "~/auth/swap";
@@ -20,12 +20,13 @@ export function SignInSheet(p: {
   onPrivyLoggedIn: () => Promise<void>;
   onWallet: (w: StdWallet) => Promise<void>;
 }) {
-  const [step, setStep] = useState<"email" | "code">("email");
+  const [step, setStep] = useState<"email" | "code" | "wallet">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = async (f: () => Promise<void>) => {
+  const exchangeStarted = useRef(false);
+  const run = useCallback(async (f: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
@@ -35,11 +36,25 @@ export function SignInSheet(p: {
     } finally {
       setBusy(false);
     }
-  };
+  }, []);
+  const walletAddress = p.privy?.address;
+  const finishSignIn = p.onPrivyLoggedIn;
+  useEffect(() => {
+    if (step !== "wallet" || !walletAddress || exchangeStarted.current) return;
+    exchangeStarted.current = true;
+    void run(finishSignIn);
+  }, [step, walletAddress, finishSignIn, run]);
+
   return (
     <Sheet title="Sign in" onClose={p.onClose}>
       <p className="mb-3 text-sm">Sign in to trade, claim and keep your Follows on every device.</p>
-      {p.privy ? (
+      {p.privy && step !== "code" && walletAddress ? (
+        <button type="button" className={`${inkButton} mb-4 w-full`} disabled={busy} onClick={() => void run(finishSignIn)}>
+          Continue with Solana wallet
+        </button>
+      ) : step === "wallet" ? (
+        <p role="status" className="mb-4 text-sm">Preparing your Solana wallet…</p>
+      ) : p.privy ? (
         <section aria-label="Email" className="mb-4 space-y-2">
           <h3 className="text-sm font-semibold">Continue with email</h3>
           {step === "email" ? (
@@ -65,7 +80,7 @@ export function SignInSheet(p: {
                 e.preventDefault();
                 void run(async () => {
                   await p.privy!.loginWithCode(code);
-                  await p.onPrivyLoggedIn();
+                  setStep("wallet");
                 });
               }}
             >

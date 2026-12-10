@@ -1,0 +1,87 @@
+# Devnet Kora for Phase 1 Stream sponsorship. Private: only the gateway in this package may reach it.
+# Pinned to Kora v2.0.5. The gateway enforces the exact transaction shapes; this file is the second gate.
+
+[kora]
+rate_limit = 100
+
+# The API key comes from KORA_API_KEY (never put it in this file).
+[kora.auth]
+
+[kora.enabled_methods]
+liveness = true
+get_payer_signer = true
+sign_transaction = true
+sign_and_send_transaction = false
+transfer_transaction = false
+estimate_transaction_fee = false
+get_supported_tokens = false
+get_blockhash = false
+get_config = false
+
+[validation]
+# Three standard token accounts (3 x 2,039,280) and the network fee for two signatures. The gateway also keeps an
+# aggregate budget, because Kora checks payer outflow and network fees separately.
+max_allowed_lamports = 6_200_000
+max_signatures = 2
+# Free pricing never asks for a quote. Kora still requires the field, and Mock never leaves the process.
+price_source = "Mock"
+allow_durable_transactions = false
+
+# Predict, Compute Budget, Associated Token, legacy SPL Token and System. The Privy check Memo
+# (MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr) is added here only if the gateway runs with ALLOW_PRIVY_MEMO=1.
+allowed_programs = [
+  "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y",
+  "ComputeBudget111111111111111111111111111111",
+  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "11111111111111111111111111111111",
+]
+# The Phase 1 Demo USDC mint. Keep in step with the gateway's DEMO_MINT.
+allowed_tokens = ["8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A"]
+# Nobody pays fees in a token.
+allowed_spl_paid_tokens = []
+disallowed_accounts = []
+
+[validation.price]
+type = "free"
+
+[validation.fee_payer_policy.system]
+# Associated Token creates the account with a System CPI that the fee payer funds.
+allow_create_account = true
+allow_transfer = false
+allow_assign = false
+allow_allocate = false
+
+[validation.fee_payer_policy.system.nonce]
+allow_initialize = false
+allow_advance = false
+allow_authorize = false
+allow_withdraw = false
+
+[validation.fee_payer_policy.spl_token]
+allow_transfer = false
+allow_burn = false
+allow_close_account = false
+allow_approve = false
+allow_revoke = false
+allow_set_authority = false
+allow_mint_to = false
+allow_initialize_mint = false
+allow_initialize_account = false
+allow_initialize_multisig = false
+allow_freeze_account = false
+allow_thaw_account = false
+
+[validation.fee_payer_policy.token_2022]
+allow_transfer = false
+allow_burn = false
+allow_close_account = false
+allow_approve = false
+allow_revoke = false
+allow_set_authority = false
+allow_mint_to = false
+allow_initialize_mint = false
+allow_initialize_account = false
+allow_initialize_multisig = false
+allow_freeze_account = false
+allow_thaw_account = false

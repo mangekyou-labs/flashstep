@@ -7,7 +7,7 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-readings = "6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN"
+readings = "4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh"
 predict_fork = "NAPdmzere4epmLakZ3YvRtxwpPdGdfvnxxEEJxpbaBs"
 
 [provider]

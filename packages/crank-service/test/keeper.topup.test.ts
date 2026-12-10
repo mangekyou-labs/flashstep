@@ -9,7 +9,7 @@ import { readingAddresses } from "../src/programs.ts";
 import { encodeReading, MINT } from "./helpers.ts";
 import { fileTopUpStore } from "../src/topup.ts";
 
-const READINGS = address("6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN");
+const READINGS = address("4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh");
 const T0 = 1_800_000_000;
 const START = T0 + 400;
 const END = T0 + 730;

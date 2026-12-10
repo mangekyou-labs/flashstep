@@ -5,7 +5,7 @@ import { MarketKeeper } from "../src/keeper.ts";
 import { readingAddresses } from "../src/programs.ts";
 import { encodeReading, MINT } from "./helpers.ts";
 
-const READINGS = address("6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN");
+const READINGS = address("4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh");
 const T0 = 1_800_000_000;
 
 /** A chain with a settable clock and a few accounts, and a sender that records what the keeper asks to send. */

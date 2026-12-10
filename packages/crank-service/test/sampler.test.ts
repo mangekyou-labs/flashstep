@@ -4,7 +4,7 @@ import { type SamplerEvent, Sampler } from "../src/sampler.ts";
 import { curveAddress, readingAddresses } from "../src/programs.ts";
 import { deadEndpoint, encodeReading, fakeChain, MARKET, MINT, okEndpoint } from "./helpers.ts";
 
-const programId = address("6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN");
+const programId = address("4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh");
 const PINNED = 2_000_000_000;
 
 /** 75 slots of 400 ms covering the 30 s lookback, with a clock that follows them. */

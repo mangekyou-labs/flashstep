@@ -6,7 +6,7 @@ const BLOCKHASH = { blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k", l
 
 async function params() {
   const [streamer, mint, usdc, kora] = await Promise.all([1, 2, 3, 4].map(() => generateKeyPairSigner()));
-  const reading = await readingAddress(address("6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN"), mint.address, 1_800_000_000);
+  const reading = await readingAddress(address("4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh"), mint.address, 1_800_000_000);
   const base: Omit<OpenMarketParams, "marketId" | "readingId" | "menu"> = { streamer: streamer.address, mint: mint.address, collateralMint: usdc.address, startReading: reading, name: "Above?", startPinnedAt: 1_800_000_000, thresholdLamports: 8n, initialPriceBps: 4000 };
   return { base, kora: kora.address, streamer: streamer.address };
 }

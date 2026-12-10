@@ -8,7 +8,7 @@ pub mod state;
 pub mod venue;
 use state::*;
 
-declare_id!("6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN");
+declare_id!("4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh");
 
 #[program]
 pub mod readings {

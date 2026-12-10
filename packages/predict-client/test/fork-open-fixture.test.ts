@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { buildOpenTransaction, forkLookupTableAddresses, readingAddress, type OpenMarketParams } from "../src/index.ts";
 
 const PATH = new URL("./fixtures/fork-open.json", import.meta.url);
-const READINGS = address("6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN");
+const READINGS = address("4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh");
 const BLOCKHASH = { blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k", lastValidBlockHeight: 100n };
 const START = 1_800_000_000;
 const CAP = 1_000_000_000_000n;

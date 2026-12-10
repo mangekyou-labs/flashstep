@@ -16,7 +16,7 @@ async function setup(over: { terms?: null; now?: number; legs2?: boolean } = {})
     },
     wallet: { address: streamer.address, signTransaction: async tx => tx },
     collateralMint: usdc.address,
-    readingsProgram: "6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN",
+    readingsProgram: "4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh",
     coin: "$BONKER",
     getBlockhash: async () => BLOCKHASH,
     now: () => over.now ?? START + 60,

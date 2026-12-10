@@ -2,7 +2,7 @@ import { address, getAddressEncoder, getProgramDerivedAddress } from "@solana/ki
 import { describe, expect, it } from "vitest";
 import { sampleLogLoader } from "./chain";
 
-const PROGRAM = address("6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN");
+const PROGRAM = address("4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh");
 const READING = address("9xQeWvG816bUx9EP3VfnW2tPnvmC1R8yGo4GKBZqLm3A");
 
 function logBytes(samples: { slot: number; timestamp: number; price: bigint }[]) {

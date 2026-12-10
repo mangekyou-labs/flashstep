@@ -5,11 +5,13 @@
  *   CRANK_HEARTBEAT_URL     the heartbeat board (see heartbeat-main.ts) and CRANK_HEARTBEAT_SECRET
  *   CRANK_SIGNER, CRANK_PROGRAM_ID, CRANK_READ_RPC, CRANK_SEND_RPCS, CRANK_SCHEDULE   as main.ts (the Sampler runs on BOTH hosts)
  *   KEEPER_PREDICT_RPC, KEEPER_READINGS_RPC, KEEPER_SCHEDULE   as keeper-main.ts (only the leader acts)
+ *   PREDICT_COLLATERAL_MINT  the Demo USDC mint markets open and seed in (required, no default): 8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A for the pm-amm.xyz faucet
  *   STREAMER_JOBS   (optional) the jobs file the Streamer console writes (streamer-main.ts); polled every pass. PAIR_DIR (default ./pairs) holds pair state, share it like TOPUP_DIR.
  *   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   alerts (omit both to log alerts instead)
  */
 import { readFileSync } from "node:fs";
 import { address } from "@solana/kit";
+import { collateralMintFromEnv } from "@flashstep/predict-client";
 import { AlertMonitor, telegramNotifier } from "./alerts.ts";
 import { rpcChain, rpcEndpoint, slotTicks } from "./chain.ts";
 import { Coordinator } from "./heartbeat.ts";
@@ -68,6 +70,7 @@ const splits = splitMarkers(process.env.STREAM_SPLITS_DIR ?? "./stream-splits", 
 const keeper = new MarketKeeper({
   resolver: signer as never,
   readingsProgram: programId,
+  collateralMint: collateralMintFromEnv(process.env.PREDICT_COLLATERAL_MINT),
   chain: predict,
   readingsChain: rpcChain(need("KEEPER_READINGS_RPC")),
   send: rpcSender(need("KEEPER_PREDICT_RPC"), signer as never),

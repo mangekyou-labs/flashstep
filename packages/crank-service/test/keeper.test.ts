@@ -1,5 +1,5 @@
 import { type Address, address, generateKeyPairSigner, getAddressEncoder, type Instruction } from "@solana/kit";
-import { DEVNET_MUSDC, PREDICT_PROGRAM, marketPda } from "@flashstep/predict-client";
+import { DEVNET_MUSDC, FAUCET_DEMO_MINT, PREDICT_PROGRAM, marketPda, tokenAta } from "@flashstep/predict-client";
 import { describe, expect, it } from "vitest";
 import { MarketKeeper } from "../src/keeper.ts";
 import { readingAddresses } from "../src/programs.ts";
@@ -9,7 +9,7 @@ const READINGS = address("6hiKd72ZsSbxwphLxefNi1Vvg311P4Re7g7GUo1Cd7fN");
 const T0 = 1_800_000_000;
 
 /** A chain with a settable clock and a few accounts, and a sender that records what the keeper asks to send. */
-async function world() {
+async function world(collateralMint: Address = DEVNET_MUSDC) {
   const resolver = await generateKeyPairSigner();
   const sent: Instruction[][] = [];
   const accounts = new Map<string, Uint8Array>();
@@ -17,7 +17,7 @@ async function world() {
   const keeper = new MarketKeeper({
     resolver,
     readingsProgram: READINGS,
-    collateralMint: DEVNET_MUSDC,
+    collateralMint,
     chain: { getAccountData: async a => accounts.get(a) ?? null, getClockUnix: async () => now },
     send: async ixs => void sent.push(ixs),
     log: () => {},
@@ -52,6 +52,26 @@ describe("Market keeper: creating an Up or down market", () => {
     await expect(w.keeper.createUpOrDown({ marketId: 1n, coin: "$X", startPinnedAt: T0 + 400, windowMin: 10 })).rejects.toThrow(/5 or 15/);
     await expect(w.keeper.createUpOrDown({ marketId: 1n, coin: "$X", startPinnedAt: T0, windowMin: 5 })).rejects.toThrow(/300/);
     expect(w.sent).toHaveLength(0);
+  });
+});
+
+describe("Market keeper: the configured collateral mint", () => {
+  it.each([["the faucet's Demo USDC", FAUCET_DEMO_MINT], ["the older Predict Demo USDC", DEVNET_MUSDC]])("opens and seeds in %s", async (_n, mint) => {
+    const w = await world(mint);
+    const other = mint === DEVNET_MUSDC ? FAUCET_DEMO_MINT : DEVNET_MUSDC;
+    const { market } = await w.keeper.createUpOrDown({ marketId: 9n, coin: "$X", startPinnedAt: T0 + 400, windowMin: 5 });
+    w.accounts.set(market, marketAccount(w.resolver.address, T0 + 700, 0n));
+    w.setNow(T0 + 400);
+    const { reading } = await readingAddresses(READINGS, { market, pinnedAt: T0 + 400 });
+    w.accounts.set(reading, encodeReading({ market, mint: MINT, pinnedAt: T0 + 400, opener: w.resolver.address, median: 5n }));
+    expect(await w.keeper.seed({ market, startPinnedAt: T0 + 400 })).toEqual({ seeded: true });
+    const [open, seed] = w.sent;
+    const touched = (ixs: Instruction[]) => ixs.flatMap(i => i.accounts ?? []).map(a => a.address);
+    expect(touched(open)).toContain(mint);
+    expect(touched(open)).toContain(await tokenAta(w.resolver.address, mint));
+    expect(touched(open)).not.toContain(other);
+    expect(touched(seed)).toContain(mint);
+    expect(touched(seed)).not.toContain(other);
   });
 });
 
@@ -142,7 +162,7 @@ describe("Market keeper: reporting the result from two Readings", () => {
     for (const k of readings.keys()) w.accounts.delete(k);
     const keeper = new MarketKeeper({
       resolver: w.resolver,
-      readingsProgram: READINGS,
+      readingsProgram: READINGS, collateralMint: DEVNET_MUSDC,
       chain: { getAccountData: async a => w.accounts.get(a) ?? null, getClockUnix: async () => T0 + 735 },
       readingsChain: { getAccountData: async a => readings.get(a) ?? null },
       send: async ixs => void w.sent.push(ixs),
@@ -200,7 +220,7 @@ describe("Market keeper: two hosts, one resolver key", () => {
     // The send fails as Predict would for a second resolve, and by then the market reads as resolved.
     const keeper = new MarketKeeper({
       resolver: w.resolver,
-      readingsProgram: READINGS,
+      readingsProgram: READINGS, collateralMint: DEVNET_MUSDC,
       chain: { getAccountData: async a => w.accounts.get(a) ?? null, getClockUnix: async () => T0 + 735 },
       send: async () => {
         w.accounts.set(market, marketAccount(w.resolver.address, T0 + 700, 1n, true));
@@ -222,7 +242,7 @@ describe("Market keeper: two hosts, one resolver key", () => {
       w.accounts.set(a.reading, encodeReading({ market, mint: MINT, pinnedAt: p, opener: w.resolver.address, median }));
     }
     const keeper = new MarketKeeper({
-      resolver: w.resolver, readingsProgram: READINGS,
+      resolver: w.resolver, readingsProgram: READINGS, collateralMint: DEVNET_MUSDC,
       chain: { getAccountData: async a => w.accounts.get(a) ?? null, getClockUnix: async () => T0 + 735 },
       send: async () => { throw new Error("rpc down"); }, log: () => {},
     });
@@ -234,7 +254,7 @@ describe("Market keeper: two hosts, one resolver key", () => {
     const sent: unknown[] = [];
     let open = false;
     const keeper = new MarketKeeper({
-      resolver, readingsProgram: READINGS,
+      resolver, readingsProgram: READINGS, collateralMint: DEVNET_MUSDC,
       chain: { getAccountData: async () => null, getClockUnix: async () => T0 },
       canOpenMarkets: async () => open,
       send: async i => void sent.push(i), log: () => {},

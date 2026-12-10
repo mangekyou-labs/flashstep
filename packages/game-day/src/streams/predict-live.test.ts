@@ -1,8 +1,8 @@
 import {
-  generateKeyPairSigner, getAddressEncoder, getBase64EncodedWireTransaction, getBase64Encoder,
+  type Address, generateKeyPairSigner, getCompiledTransactionMessageDecoder, getAddressEncoder, getBase64EncodedWireTransaction, getBase64Encoder,
   getSignatureFromTransaction, getTransactionDecoder, getTransactionEncoder, partiallySignTransaction,
 } from "@solana/kit";
-import { DEVNET_MUSDC, koraStreamSponsor, marketPda, noMintPda, PREDICT_PROGRAM, yesMintPda } from "@flashstep/predict-client";
+import { DEVNET_MUSDC, FAUCET_DEMO_MINT, koraStreamSponsor, marketPda, noMintPda, PREDICT_PROGRAM, tokenAta, yesMintPda } from "@flashstep/predict-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sceneSnapshot } from "~/screen-model/fixtures";
 import { livePredict } from "./predict-live";
@@ -20,8 +20,8 @@ const tokenData = (amount: bigint) => {
 };
 
 async function fixture({
-  settled = false, loseStatus = false, refuseSponsorship = false,
-} = {}) {
+  settled = false, loseStatus = false, refuseSponsorship = false, marketMint = DEVNET_MUSDC,
+}: { settled?: boolean; loseStatus?: boolean; refuseSponsorship?: boolean; marketMint?: Address } = {}) {
   const [trader, payer, resolver] = await Promise.all(Array.from({ length: 3 }, () => generateKeyPairSigner()));
   const marketId = 23n;
   const market = await marketPda(marketId);
@@ -34,7 +34,7 @@ async function fixture({
   bytes.set([219, 190, 213, 55, 0, 227, 198, 154]);
   bytes.set(addresses.encode(resolver.address), 8);
   view.setBigUint64(40, marketId, true);
-  bytes.set(addresses.encode(DEVNET_MUSDC), 48);
+  bytes.set(addresses.encode(marketMint), 48);
   bytes.set(addresses.encode(yes), 80);
   bytes.set(addresses.encode(no), 112);
   view.setBigInt64(184, BigInt(end), true);
@@ -115,7 +115,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("live Phase 1 Stream transactions", () => {
   it("claims using the sponsored, simulated message and submits the two signatures to the trusted RPC", async () => {
     const f = await fixture({ settled: true });
-    await expect(livePredict(devnet, trusted, f.sponsor)(f.action)).resolves.toBe("Demo USDC claim confirmed.");
+    await expect(livePredict(devnet, trusted, f.sponsor, DEVNET_MUSDC)(f.action)).resolves.toBe("Demo USDC claim confirmed.");
     const tx = decode(f.submitted[0]);
     expect(tx.messageBytes).toEqual(decode(f.simulated[0]).messageBytes);
     expect(tx.signatures[f.payer.address]).not.toBeNull();
@@ -124,7 +124,7 @@ describe("live Phase 1 Stream transactions", () => {
 
   it("resends the already sponsored bytes after a lost confirmation response", async () => {
     const f = await fixture({ loseStatus: true });
-    const trade = livePredict(devnet, trusted, f.sponsor);
+    const trade = livePredict(devnet, trusted, f.sponsor, DEVNET_MUSDC);
     await expect(trade(f.action)).rejects.toThrow();
     expect(f.submitted).toHaveLength(1);
     await expect(trade(f.action)).resolves.toBe("Previous demo transaction confirmed.");
@@ -134,7 +134,29 @@ describe("live Phase 1 Stream transactions", () => {
 
   it("shows the sponsorship refusal without sending a transaction to the trusted RPC", async () => {
     const f = await fixture({ refuseSponsorship: true });
-    await expect(livePredict(devnet, trusted, f.sponsor)(f.action)).rejects.toThrow(/demo fee sponsor refused/);
+    await expect(livePredict(devnet, trusted, f.sponsor, DEVNET_MUSDC)(f.action)).rejects.toThrow(/demo fee sponsor refused/);
+    expect(f.submitted).toHaveLength(0);
+  });
+});
+
+describe("the configured Demo USDC mint", () => {
+  const accountsOf = (wire: string) => getCompiledTransactionMessageDecoder().decode(decode(wire).messageBytes).staticAccounts;
+
+  it.each([FAUCET_DEMO_MINT, DEVNET_MUSDC])("buys and claims in %s", async mint => {
+    for (const settled of [false, true]) {
+      const f = await fixture({ settled, marketMint: mint });
+      await livePredict(devnet, trusted, f.sponsor, mint)(f.action);
+      expect(accountsOf(f.submitted[0])).toContain(await tokenAta(f.trader.address, mint));
+      expect(accountsOf(f.submitted[0])).not.toContain(await tokenAta(f.trader.address, mint === DEVNET_MUSDC ? FAUCET_DEMO_MINT : DEVNET_MUSDC));
+    }
+  });
+
+  it.each([
+    [FAUCET_DEMO_MINT, DEVNET_MUSDC],
+    [DEVNET_MUSDC, FAUCET_DEMO_MINT],
+  ])("refuses a market whose collateral is not the configured mint (%s configured)", async (configured, onChain) => {
+    const f = await fixture({ marketMint: onChain });
+    await expect(livePredict(devnet, trusted, f.sponsor, configured)(f.action)).rejects.toThrow(/does not match its demo listing/);
     expect(f.submitted).toHaveLength(0);
   });
 });

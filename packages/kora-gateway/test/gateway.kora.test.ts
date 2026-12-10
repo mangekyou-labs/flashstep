@@ -16,7 +16,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createBudget } from "../src/budget.ts";
 import { startGateway } from "../src/gateway.ts";
 import { MEMO_PROGRAM, PRIVY_CHECK_MEMO } from "../src/vet.ts";
-import { createAtaIdempotentIx, setComputeUnitLimitIx } from "@flashstep/predict-client";
+import { createAtaIdempotentIx, setComputeUnitLimitIx, STREAM_TRADE_COMPUTE_UNITS } from "@flashstep/predict-client";
 import { DEMO_MINT, port, world } from "./helpers.ts";
 
 const url = process.env.KORA_SMOKE_URL;
@@ -32,7 +32,7 @@ async function gateway(koraUrl: string, allowMemo: boolean, w: Awaited<ReturnTyp
   const direct = await fetch(koraUrl, { method: "POST", headers: { "content-type": "application/json", "x-api-key": apiKey ?? "" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getPayerSigner", params: [] }) });
   const payer = ((await direct.json()) as any).result.signer_address as Address;
   const server = await startGateway({
-    port: 0, koraUrl, koraApiKey: apiKey, payer, allowedOrigins: ["https://game.example"], collateralMint: DEMO_MINT, maxComputeUnits: 1_400_000, allowMemo,
+    port: 0, koraUrl, koraApiKey: apiKey, payer, allowedOrigins: ["https://game.example"], collateralMint: DEMO_MINT, maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS, allowMemo,
     findMarket: async () => null, budget: createBudget({ perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, windowSecs: 3600 }),
   });
   servers.push(server);

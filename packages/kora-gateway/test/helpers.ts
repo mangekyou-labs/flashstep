@@ -2,7 +2,7 @@ import {
   address, type Address, type Blockhash, generateKeyPairSigner, getBase64EncodedWireTransaction, getTransactionDecoder, partiallySignTransaction,
   type KeyPairSigner,
 } from "@solana/kit";
-import { FAUCET_DEMO_MINT, prepareClaim, prepareTrade, type SimulationPort, type SwapDirection } from "@flashstep/predict-client";
+import { FAUCET_DEMO_MINT, prepareClaim, STREAM_TRADE_COMPUTE_UNITS, prepareTrade, type SimulationPort, type SwapDirection } from "@flashstep/predict-client";
 import type { StreamMarket } from "../src/vet.ts";
 
 /** The Phase 1 Demo USDC mint. The gateway takes it from config, so tests pass it in like the operator would. */
@@ -44,7 +44,7 @@ export async function world() {
   const ctx = (markets: StreamMarket[] = [stream()]) => ({
     payer: payer.address,
     collateralMint: DEMO_MINT,
-    maxComputeUnits: 1_400_000,
+    maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS,
     allowMemo: false,
     findMarket: async (a: Address) => markets.find(m => m.market === a) ?? null,
   });

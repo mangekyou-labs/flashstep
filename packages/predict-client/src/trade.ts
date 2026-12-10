@@ -118,8 +118,11 @@ function buildUnsigned(payer: Address, blockhash: Blockhash, ixs: Instruction[])
   return { tx, wire: getBase64EncodedWireTransaction(tx), keys };
 }
 
+/** The compute unit limit every Stream buy, sell and claim sets. The Kora gateway bounds sponsored transactions by it. */
+export const STREAM_TRADE_COMPUTE_UNITS = 1_400_000;
+
 async function setupAccounts(payer: Address, me: Address, collateralMint: Address, yes: Address, no: Address): Promise<Instruction[]> {
-  return [setComputeUnitLimitIx(1_400_000), ...await Promise.all([yes, no, collateralMint].map(mint => createAtaIdempotentIx(payer, me, mint)))];
+  return [setComputeUnitLimitIx(STREAM_TRADE_COMPUTE_UNITS), ...await Promise.all([yes, no, collateralMint].map(mint => createAtaIdempotentIx(payer, me, mint)))];
 }
 
 export async function prepareClaim(port: SimulationPort, a: { signer: Address; feePayer: Address; market: Address; collateralMint: Address; blockhash: Blockhash }) {

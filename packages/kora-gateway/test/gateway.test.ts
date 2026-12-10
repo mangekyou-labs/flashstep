@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { startGateway } from "../src/gateway.ts";
 import { createBudget } from "../src/budget.ts";
+import { STREAM_TRADE_COMPUTE_UNITS } from "@flashstep/predict-client";
 import { world } from "./helpers.ts";
 
 const ORIGIN = "https://game.example";
@@ -24,7 +25,7 @@ async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof cre
   };
   const server = await startGateway({
     port: 0, koraUrl: "http://kora.internal", payer: w.payer.address, koraApiKey: KEY, fetchFn: kora, allowedOrigins: [ORIGIN],
-    collateralMint: w.ctx().collateralMint, maxComputeUnits: 1_400_000, allowMemo: over.allowMemo ?? false,
+    collateralMint: w.ctx().collateralMint, maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS, allowMemo: over.allowMemo ?? false,
     findMarket: over.markets === "none" ? async () => null : w.ctx().findMarket,
     budget: createBudget(over.budget ?? { perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, windowSecs: 3600 }),
     now: () => 1_000,

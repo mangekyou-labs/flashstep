@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.ts";
+import { STREAM_TRADE_COMPUTE_UNITS } from "@flashstep/predict-client";
 import { DEMO_MINT } from "./helpers.ts";
 
 const required = {
@@ -14,7 +15,7 @@ describe("gateway configuration", () => {
   it("defaults to port 8090, a local Kora, no memo, and the documented limits", () => {
     const c = loadConfig(required);
     expect(c).toMatchObject({
-      port: 8090, koraUrl: "http://127.0.0.1:8080", allowMemo: false, maxComputeUnits: 1_400_000,
+      port: 8090, koraUrl: "http://127.0.0.1:8080", allowMemo: false, maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS,
       allowedOrigins: ["https://game.example", "https://staging.example"], collateralMint: required.DEMO_MINT,
     });
     expect(c.koraApiKey).toBeUndefined();

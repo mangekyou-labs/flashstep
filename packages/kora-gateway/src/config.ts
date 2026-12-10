@@ -1,4 +1,5 @@
 import { type Address, address, isAddress } from "@solana/kit";
+import { STREAM_TRADE_COMPUTE_UNITS } from "@flashstep/predict-client";
 import type { BudgetLimits } from "./budget.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -59,7 +60,7 @@ export function loadConfig(env: Env): Config {
     jobsFile: need(env, "JOBS_FILE"),
     devnetRpc: env.DEVNET_RPC?.trim() || "https://api.devnet.solana.com",
     authorities: authorities.map(a => addr("MARKET_AUTHORITIES", a)),
-    maxComputeUnits: int(env, "MAX_COMPUTE_UNITS", 1_400_000),
+    maxComputeUnits: int(env, "MAX_COMPUTE_UNITS", STREAM_TRADE_COMPUTE_UNITS),
     claimGraceSecs: int(env, "CLAIM_GRACE_SECS", 86_400),
     allowMemo: env.ALLOW_PRIVY_MEMO === "1" || env.ALLOW_PRIVY_MEMO === "true",
     budget: {

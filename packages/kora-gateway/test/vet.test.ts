@@ -22,8 +22,8 @@ describe("vetting a transaction Kora is asked to sign", () => {
 });
 
 import { AccountRole, generateKeyPairSigner, getBase64EncodedWireTransaction, getTransactionDecoder } from "@solana/kit";
-import { DEVNET_MUSDC, createAtaIdempotentIx, depositLiquidityIx, setComputeUnitLimitIx } from "@flashstep/predict-client";
-import { custom, transferFrom, traderSigns, world as makeWorld } from "./helpers.ts";
+import { createAtaIdempotentIx, depositLiquidityIx, setComputeUnitLimitIx } from "@flashstep/predict-client";
+import { custom, DEMO_MINT, transferFrom, traderSigns, world as makeWorld } from "./helpers.ts";
 import { MEMO_PROGRAM, PRIVY_CHECK_MEMO } from "../src/vet.ts";
 
 const refused = (reason: string) => ({ ok: false, reason: expect.stringContaining(reason) });
@@ -117,7 +117,7 @@ describe("what the gateway refuses", () => {
     const victim = (await generateKeyPairSigner()).address;
     const wire = await custom({
       payer: w.payer.address, signers: [w.trader],
-      ixs: [setComputeUnitLimitIx(200_000), traderSigns(w.trader.address), await createAtaIdempotentIx(w.payer.address, victim, DEVNET_MUSDC)],
+      ixs: [setComputeUnitLimitIx(200_000), traderSigns(w.trader.address), await createAtaIdempotentIx(w.payer.address, victim, DEMO_MINT)],
     });
     expect(await vetTransaction(wire, w.ctx())).toMatchObject({ ok: false });
   });
@@ -126,8 +126,8 @@ describe("what the gateway refuses", () => {
     const w = await makeWorld();
     const wire = await custom({
       payer: w.payer.address, signers: [w.trader],
-      ixs: [setComputeUnitLimitIx(200_000), await createAtaIdempotentIx(w.payer.address, w.trader.address, DEVNET_MUSDC), await createAtaIdempotentIx(w.payer.address, w.trader.address, DEVNET_MUSDC), await createAtaIdempotentIx(w.payer.address, w.trader.address, DEVNET_MUSDC),
-        await depositLiquidityIx({ signer: w.trader.address, market: w.market.address, amount: 1n, collateralMint: DEVNET_MUSDC })],
+      ixs: [setComputeUnitLimitIx(200_000), await createAtaIdempotentIx(w.payer.address, w.trader.address, DEMO_MINT), await createAtaIdempotentIx(w.payer.address, w.trader.address, DEMO_MINT), await createAtaIdempotentIx(w.payer.address, w.trader.address, DEMO_MINT),
+        await depositLiquidityIx({ signer: w.trader.address, market: w.market.address, amount: 1n, collateralMint: DEMO_MINT })],
     });
     expect(await vetTransaction(wire, w.ctx())).toMatchObject(refused("only swap and claim_winnings"));
   });

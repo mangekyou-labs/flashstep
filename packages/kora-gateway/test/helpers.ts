@@ -1,10 +1,12 @@
 import {
-  type Address, type Blockhash, generateKeyPairSigner, getBase64EncodedWireTransaction, getTransactionDecoder, partiallySignTransaction,
+  address, type Address, type Blockhash, generateKeyPairSigner, getBase64EncodedWireTransaction, getTransactionDecoder, partiallySignTransaction,
   type KeyPairSigner,
 } from "@solana/kit";
-import { DEVNET_MUSDC, prepareClaim, prepareTrade, type SimulationPort, type SwapDirection } from "@flashstep/predict-client";
+import { prepareClaim, prepareTrade, type SimulationPort, type SwapDirection } from "@flashstep/predict-client";
 import type { StreamMarket } from "../src/vet.ts";
 
+/** The Phase 1 Demo USDC mint. The gateway takes it from config, so tests pass it in like the operator would. */
+export const DEMO_MINT = address("8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A");
 export const BLOCKHASH = { blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k" as Blockhash, lastValidBlockHeight: 100n };
 
 const tokenBytes = (amount: bigint) => {
@@ -29,19 +31,19 @@ export const port: SimulationPort = {
 export async function world() {
   const [payer, trader, authority, market] = await Promise.all(Array.from({ length: 4 }, () => generateKeyPairSigner()));
   const stream = (over: Partial<StreamMarket> = {}): StreamMarket => ({
-    market: market.address, authority: authority.address, collateralMint: DEVNET_MUSDC, resolved: false, endTs: 2_000_000_000, ...over,
+    market: market.address, authority: authority.address, collateralMint: DEMO_MINT, resolved: false, endTs: 2_000_000_000, ...over,
   });
   const sign = async (unsignedWire: string, signer: KeyPairSigner = trader) =>
     getBase64EncodedWireTransaction(await partiallySignTransaction([signer.keyPair], getTransactionDecoder().decode(Buffer.from(unsignedWire, "base64"))));
   const trade = async (direction: SwapDirection = "UsdcToYes", over: { feePayer?: Address; amountIn?: bigint } = {}) =>
     (await prepareTrade(port, {
-      signer: trader, feePayer: over.feePayer ?? payer.address, market: market.address, creator: authority.address, collateralMint: DEVNET_MUSDC,
+      signer: trader, feePayer: over.feePayer ?? payer.address, market: market.address, creator: authority.address, collateralMint: DEMO_MINT,
       direction, amountIn: over.amountIn ?? 5_000_000n, blockhash: BLOCKHASH,
     })).unsignedWire;
-  const claim = () => prepareClaim(port, { signer: trader.address, feePayer: payer.address, market: market.address, collateralMint: DEVNET_MUSDC, blockhash: BLOCKHASH });
+  const claim = () => prepareClaim(port, { signer: trader.address, feePayer: payer.address, market: market.address, collateralMint: DEMO_MINT, blockhash: BLOCKHASH });
   const ctx = (markets: StreamMarket[] = [stream()]) => ({
     payer: payer.address,
-    collateralMint: DEVNET_MUSDC,
+    collateralMint: DEMO_MINT,
     maxComputeUnits: 1_400_000,
     allowMemo: false,
     findMarket: async (a: Address) => markets.find(m => m.market === a) ?? null,
@@ -50,7 +52,7 @@ export async function world() {
 }
 
 import {
-  AccountRole, address, appendTransactionMessageInstructions, compileTransaction, createTransactionMessage, type Instruction, pipe,
+  AccountRole, appendTransactionMessageInstructions, compileTransaction, createTransactionMessage, type Instruction, pipe,
   setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash,
 } from "@solana/kit";
 

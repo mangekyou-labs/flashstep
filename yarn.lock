@@ -2162,6 +2162,7 @@ __metadata:
     "@flashstep/predict-client": "workspace:*"
     "@flashstep/slate-service": "workspace:*"
     "@privy-io/react-auth": "npm:^3.52.2"
+    "@solana-program/memo": "npm:^0.16.0"
     "@solana-program/system": "npm:^0.16.0"
     "@solana-program/token": "npm:^0.18.0"
     "@solana/kit": "npm:8.6.0"
@@ -5468,6 +5469,15 @@ __metadata:
   version: 3.1.2
   resolution: "@socket.io/component-emitter@npm:3.1.2"
   checksum: 10/89888f00699eb34e3070624eb7b8161fa29f064aeb1389a48f02195d55dd7c52a504e52160016859f6d6dffddd54324623cdd47fd34b3d46f9ed96c18c456edc
+  languageName: node
+  linkType: hard
+
+"@solana-program/memo@npm:^0.16.0":
+  version: 0.16.0
+  resolution: "@solana-program/memo@npm:0.16.0"
+  peerDependencies:
+    "@solana/kit": ^8.5.0
+  checksum: 10/b885c4450e435445c9e8c2120efa829f4948da2c244496e3c8c8fdef25d9bb45d3eebb388ec240c5c4cba0c48df3175012371f70e0cdfb588a0d661b3748e0a8
   languageName: node
   linkType: hard
 

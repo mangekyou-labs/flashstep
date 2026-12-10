@@ -39,6 +39,15 @@ Predict’s upstream mint service pays for the faucet transaction and the Trader
 - **Deviation (2026-12-10): Readings runs on Devnet for the rehearsal.** The operator had no Mainnet SOL for the deploy, and the old program id's keypair was lost. Readings got a new id, `4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh` (Flashstep `10bc086`). It is deployed on Devnet with upgrade authority `ECmGsG…YSFy`, config `3F1SKh…64qz`, and the Crank resolver `FYQbpA…VFTA` as the only Crank. Pump.fun and PumpSwap are live on Devnet, and the sponsored Pyth SOL/USD feed is fresh there. So Streams sample Devnet Pump.fun coins, and `NEXT_PUBLIC_READINGS_RPC`/`_WS`, `SLATE_READINGS_WS` and `KEEPER_READINGS_RPC` point at Devnet. Devnet accepts only SBPF v3 deploys since SIMD-0500 (epoch 1224): build with `cargo build-sbf --arch v3 --tools-version v1.57` and deploy with the Agave 4.x CLI. Before Mainnet, deploy the same v3 build to Mainnet under a new id.
 - Hosted stack (2026-12-10): Streamer, heartbeat board, both Crank hosts (memory key) and the Kora gateway run under compose on the operator's Mac behind Cloudflare quick tunnels, whose URLs change on restart. Kora payer `4AMSDP…2Juq` holds 3 Devnet SOL. Vercel Preview env is set in full.
 
+## Hosted Devnet results (2026-12-10)
+
+- The rehearsal stack smoke test with Crank and Kora passed all 21 checks. Public Account, Slate, Streamer, heartbeat and Kora health checks passed. Streamer `GET /streams` returned HTTP 200 with Preview CORS after recreating only Streamer with the new wallet allowlisted. The heartbeat board showed both Crank hosts reporting and host `a` leading.
+- Email sign-in produced the embedded Devnet Trader `3k1Hjf9cQSuFkGcXMLzPMVdTmgK8duv2x4ymcym6zvMn`. The Wallet Standard registry was empty in the rehearsal browser. Privy's embedded signer fallback passed the v0 Memo co-signing check in `/dev/privy-check` with the configured Kora payer `4AMSDPU8xAuy2dtxymgjNRyi8AXxawZh5Y1R6JWP2Juq`.
+- A direct request to Predict's faucet for that Trader succeeded in Devnet slot 531506416. The service paid 5,000 lamports, the Trader stayed at 0 lamports, and the Trader received 1,000 Demo USDC. The browser faucet button and phone sign-in still need a live check.
+- Both Readings and Predict are executable on Devnet. The only authorized Readings Crank, `FYQbpAcP8njEsqrcZqRKREZrhXasnjHuJ7jE3rCCVFTA`, held 3 SOL and 1,000 Demo USDC at preflight. Predict market initialization also creates its required fee accounts for the configured mint.
+- Up or down candidate `CnbihTpdezuNxbrqGgAe2a1d8N9eoF9mTKNgdDXM6XVr` had recent successful Devnet Pump.fun trades and a live canonical SOL curve `7xMs7kRsTRzuikzt8fgASYHLavjghALLoJs2nDMmC1WP`. The mint authority was revoked. The curve had no Mayhem flag and held about 0.127 SOL of real quote reserve. This gives the wider mirrored pair a cap of about $0.045 at the observed SOL/USD price, below its $50 floor. The shared volume had no pair-input directory or Stream jobs. The mirrored pair still needs an eligible funded venue and real price history for the hour ending at the actual opening pin.
+- Streamer registration still needs a wallet exposed to the console through Wallet Standard with message signing. Verification then needs a matching Pump.fun livestream creator or the one-time code in a public Stream title or description the operator controls. The operator confirmed they control neither a Devnet Pump.fun coin nor a public Stream URL. This blocked hosted Stream registration and opening.
+
 ## Local preflight results
 
 - At Flashstep `3042920`, the merged Phase 1 sponsorship implementation passed all 602 regular tests, all five workspace type checks, and the Game Day production build. An independent run on the integration checkout passed all four offline Surfpool tests. The local Trader started at zero SOL and remained at zero after the sponsored buy and sell. The claim started at zero SOL, used the sponsor as fee payer, and credited the Trader 4,078,560 lamports in rent when Predict closed both outcome token accounts.
@@ -56,16 +65,16 @@ For each row, record pass, fail, or pending. Include the public transaction sign
 
 | Step | Evidence to record | Live status |
 | --- | --- | --- |
-| Streamer verification and both Templates | Coin mint, market addresses, pair opening pin, and both legs visible | Pending |
+| Streamer verification and both Templates | Coin mint, market addresses, pair opening pin, and both legs visible | Pending. Trader wallet allowlisted. Console wallet, verified Stream and eligible mirrored-pair history outstanding. |
 | Share link and OBS overlay | Device, in-app browser, short-link destination, live price and result in OBS | Pending |
-| Email sign-in and Demo USDC faucet | Fresh email session, confirmed Trader SOL before and after the faucet, Demo USDC received, faucet signature and actual service fee payer | Pending |
+| Email sign-in and Demo USDC faucet | Fresh email session, confirmed Trader SOL before and after the faucet, Demo USDC received, faucet signature and actual service fee payer | Email sign-in and direct faucet passed. Trader 0 → 0 lamports, +1,000 of mint `8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A`. [Devnet receipt](https://explorer.solana.com/tx/5WS6VGmy2unWSeKPmP3TZcPNXwEJkDyyqBRrJ2bJaQSv4stFR5NgQQBUXdMeRBGuRDDPsiAG2MWSq2XmLvo2GEdi?cluster=devnet), slot 531506416. Service payer `6hAvuJ9qJjPLyeT7RdE4SVFdwBaBAo2YS4B4iZnjg5By` paid 5,000 lamports. Browser faucet button and phone pass pending. |
 | Stream buy | Confirmed Trader SOL before and after, shares received, devnet signature and actual Kora fee payer | Pending |
 | Stream sell | Confirmed Trader SOL before and after, shares sold and Demo USDC received, devnet signature and actual Kora fee payer | Pending |
 | Full-tier Game trade | Follow persists after sign-in, first-trade declaration, confirmed mainnet order | Pending |
 | Stream settlement and claim | Finalized Readings, browser Check result, confirmed Trader SOL before and after, Demo USDC and outcome account rent credited, devnet signature and actual Kora fee payer | Pending |
 | Game settlement and claim | Settled Game and confirmed Game claim | Pending |
 | Games read-only | Region shown by the deployed edge, Game order refusal, and Stream browsing available | Pending |
-| Privy and Kora build checks | Wallet discovery result or Privy signer fallback, plus verified v0 co-sign result | Pending |
+| Privy and Kora build checks | Wallet discovery result or Privy signer fallback, plus verified v0 co-sign result | Passed via Privy signer fallback. Registry empty, v0 Kora co-sign verified against the configured Devnet payer. |
 
 - Jupiter written-OK status and wording used in the demo: pending operator record.
 - Mainnet SOL, devnet SOL, RPC plan and cost, Jupiter tier and cost: pending live measurement.

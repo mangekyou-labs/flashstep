@@ -11,7 +11,7 @@ import {
   verifySignature,
 } from "@solana/kit";
 import {
-  claimWinningsIx, createAtaIdempotentIx, noMintPda, PREDICT_PROGRAM, setComputeUnitLimitIx, swapIx, type SwapDirection, yesMintPda,
+  claimWinningsIx, createAtaIdempotentIx, noMintPda, PREDICT_PROGRAM, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda,
 } from "@flashstep/predict-client";
 
 /** A market the gateway knows to be a current Stream market, as read from the chain. */
@@ -31,7 +31,8 @@ export type VetContext = {
 };
 
 export type Vetted =
-  | { ok: true; kind: "buy" | "sell" | "claim"; trader: Address; market: Address; maxLamports: bigint }
+  /** `atas` are the Trader token accounts the transaction would create, at the sponsor's expense, if they do not exist yet. */
+  | { ok: true; kind: "buy" | "sell" | "claim"; trader: Address; market: Address; maxLamports: bigint; atas: Address[] }
   | { ok: true; kind: "memo"; trader: Address; maxLamports: bigint }
   | { ok: false; reason: string };
 
@@ -136,7 +137,8 @@ async function vetPredict({ tx, trader, ixs, blockhash }: Decoded, ctx: VetConte
 
   const expected = compile(ctx.payer, blockhash, [...setup, action]);
   if (!sameBytes(expected, tx.messageBytes)) return no("the transaction is not the exact transaction the Game Day builders produce for this Trader");
-  return { ok: true, kind, trader, market: market.market, maxLamports: 2n * SIGNATURE_FEE_LAMPORTS + 3n * ATA_RENT_LAMPORTS };
+  const atas = await Promise.all([yesMint, noMint, ctx.collateralMint].map(mint => tokenAta(trader, mint)));
+  return { ok: true, kind, trader, market: market.market, maxLamports: 2n * SIGNATURE_FEE_LAMPORTS + 3n * ATA_RENT_LAMPORTS, atas };
 }
 
 export async function vetTransaction(wire: string, ctx: VetContext): Promise<Vetted> {

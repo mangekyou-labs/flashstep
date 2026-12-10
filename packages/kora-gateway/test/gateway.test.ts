@@ -4,14 +4,19 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startGateway } from "../src/gateway.ts";
 import { createBudget } from "../src/budget.ts";
 import { STREAM_TRADE_COMPUTE_UNITS } from "@flashstep/predict-client";
+import { createPrivyVerifier } from "../src/privy.ts";
 import { world } from "./helpers.ts";
+import { APP_ID, mintIdentityToken, privyKeys } from "./privy-token.ts";
 
 const ORIGIN = "https://game.example";
 const KEY = "private-kora-key";
 
 type KoraCall = { method: string; params: Record<string, unknown>; apiKey: string | null };
 
-async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof createBudget>[0]; koraDown?: boolean; koraPayer?: string; markets?: "none" } = {}) {
+const keys = privyKeys();
+const LIMITS = { perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, perWalletAtas: 9, windowSecs: 3600 };
+
+async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof createBudget>[0]; koraDown?: boolean; koraPayer?: string; markets?: "none"; existing?: boolean } = {}) {
   const w = await world();
   const calls: KoraCall[] = [];
   const kora: typeof fetch = async (_url, init) => {
@@ -27,15 +32,18 @@ async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof cre
     port: 0, koraUrl: "http://kora.internal", payer: w.payer.address, koraApiKey: KEY, fetchFn: kora, allowedOrigins: [ORIGIN],
     collateralMint: w.ctx().collateralMint, maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS, allowMemo: over.allowMemo ?? false,
     findMarket: over.markets === "none" ? async () => null : w.ctx().findMarket,
-    budget: createBudget(over.budget ?? { perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, windowSecs: 3600 }),
+    budget: createBudget(over.budget ?? LIMITS),
+    authenticate: createPrivyVerifier({ appId: APP_ID, verificationKey: keys.pem }),
+    accountExists: async () => over.existing ?? false,
     now: () => 1_000,
   });
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const rpc = async (method: string, params: unknown, headers: Record<string, string> = { origin: ORIGIN }) => {
+  const asTrader = { origin: ORIGIN, authorization: `Bearer ${mintIdentityToken(keys.privateKey, [w.trader.address])}` };
+  const rpc = async (method: string, params: unknown, headers: Record<string, string> = asTrader) => {
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }) });
     return { status: r.status, headers: r.headers, body: (await r.json().catch(() => null)) as any };
   };
-  return { w, calls, server, url, rpc };
+  return { w, calls, server, url, rpc, asTrader };
 }
 
 let open: Server[] = [];
@@ -93,10 +101,10 @@ describe("the sponsorship gateway", () => {
 
   it("scopes CORS to the configured origins", async () => {
     const g = await boot();
-    const pre = await fetch(g.url, { method: "OPTIONS", headers: { origin: ORIGIN, "access-control-request-method": "POST", "access-control-request-headers": "content-type" } });
+    const pre = await fetch(g.url, { method: "OPTIONS", headers: { origin: ORIGIN, "access-control-request-method": "POST", "access-control-request-headers": "content-type, authorization" } });
     expect(pre.status).toBe(204);
     expect(pre.headers.get("access-control-allow-origin")).toBe(ORIGIN);
-    expect(pre.headers.get("access-control-allow-headers")).toBe("content-type");
+    expect(pre.headers.get("access-control-allow-headers")).toBe("content-type, authorization");
     const bad = await g.rpc("getPayerSigner", [], { origin: "https://evil.example" });
     expect(bad.status).toBe(403);
     expect(bad.headers.get("access-control-allow-origin")).toBeNull();
@@ -112,7 +120,7 @@ describe("the sponsorship gateway", () => {
   });
 
   it("enforces per-wallet budgets", async () => {
-    const g = await boot({ budget: { perWalletTxs: 1, demoTxs: 9, demoLamports: 10n ** 9n, windowSecs: 3600 } });
+    const g = await boot({ budget: { ...LIMITS, perWalletTxs: 1 } });
     const wire = await g.w.sign(await g.w.trade());
     const params = { transaction: wire, signer_key: g.w.payer.address, sig_verify: false };
     expect((await g.rpc("signTransaction", params)).body.result).toBeDefined();
@@ -130,5 +138,70 @@ describe("the sponsorship gateway", () => {
     const r = await g.rpc("getPayerSigner", []);
     expect(r.status).toBe(502);
     expect(r.body.error.message).toContain("configured");
+  });
+
+  describe("Trader eligibility", () => {
+    const sign = async (g: Awaited<ReturnType<typeof boot>>) =>
+      ({ transaction: await g.w.sign(await g.w.trade()), signer_key: g.w.payer.address, sig_verify: false });
+    const bearer = (token: string) => ({ origin: ORIGIN, authorization: `Bearer ${token}` });
+    const signCalls = (g: Awaited<ReturnType<typeof boot>>) => g.calls.filter(c => c.method === "signTransaction");
+
+    it("refuses signTransaction without a Privy token, before Kora is asked to sign", async () => {
+      const g = await boot();
+      for (const headers of [{ origin: ORIGIN }, bearer("junk"), { origin: ORIGIN, authorization: "Basic abc" }]) {
+        const r = await g.rpc("signTransaction", await sign(g), headers);
+        expect(r.body.error).toMatchObject({ code: -32001 });
+      }
+      expect(signCalls(g)).toEqual([]);
+    });
+
+    it("refuses a token from another app, an expired one, and one signed with another key", async () => {
+      const g = await boot();
+      const wallet = [g.w.trader.address];
+      for (const token of [
+        mintIdentityToken(keys.privateKey, wallet, { claims: { aud: "other-app" } }),
+        mintIdentityToken(keys.privateKey, wallet, { claims: { exp: 1_000 } }),
+        mintIdentityToken(privyKeys().privateKey, wallet),
+      ]) {
+        expect((await g.rpc("signTransaction", await sign(g), bearer(token))).body.error).toMatchObject({ code: -32001 });
+      }
+      expect(signCalls(g)).toEqual([]);
+    });
+
+    it("refuses a signed-in user whose linked embedded wallet is not the Trader, and one with no wallet", async () => {
+      const g = await boot();
+      const other = (await world()).trader.address;
+      for (const wallets of [[other], []]) {
+        const r = await g.rpc("signTransaction", await sign(g), bearer(mintIdentityToken(keys.privateKey, wallets)));
+        expect(r.body.error).toMatchObject({ code: -32001, message: expect.stringContaining("wallet") });
+      }
+      expect(signCalls(g)).toEqual([]);
+    });
+
+    it("sponsors a Trader whose token links their embedded wallet, among several", async () => {
+      const g = await boot();
+      const other = (await world()).trader.address;
+      const r = await g.rpc("signTransaction", await sign(g), bearer(mintIdentityToken(keys.privateKey, [other, g.w.trader.address])));
+      expect(r.body.result.signer_pubkey).toBe(g.w.payer.address);
+    });
+
+    it("requires a valid Privy token for getPayerSigner too", async () => {
+      const g = await boot();
+      expect((await g.rpc("getPayerSigner", [], { origin: ORIGIN })).body.error).toMatchObject({ code: -32001 });
+      expect((await g.rpc("getPayerSigner", [], bearer("junk"))).body.error).toMatchObject({ code: -32001 });
+      expect(g.calls).toEqual([]);
+      expect((await g.rpc("getPayerSigner", [])).body.result.signer_address).toBe(g.w.payer.address);
+    });
+
+    it("caps the token accounts the sponsor creates for one wallet, counting only accounts that do not exist yet", async () => {
+      const fresh = await boot({ budget: { ...LIMITS, perWalletAtas: 5 } });
+      const params = await sign(fresh);
+      expect((await fresh.rpc("signTransaction", params)).body.result).toBeDefined();
+      expect((await fresh.rpc("signTransaction", params)).body.error).toMatchObject({ code: -32004, message: expect.stringContaining("token accounts") });
+      const funded = await boot({ budget: { ...LIMITS, perWalletAtas: 1 }, existing: true });
+      const again = await sign(funded);
+      expect((await funded.rpc("signTransaction", again)).body.result).toBeDefined();
+      expect((await funded.rpc("signTransaction", again)).body.result).toBeDefined();
+    });
   });
 });

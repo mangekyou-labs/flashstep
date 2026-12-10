@@ -9,6 +9,8 @@ const required = {
   JOBS_FILE: "/data/jobs.json",
   MARKET_AUTHORITIES: "11111111111111111111111111111111",
   KORA_PAYER: "11111111111111111111111111111112",
+  PRIVY_APP_ID: "app-id",
+  PRIVY_VERIFICATION_KEY: "-----BEGIN PUBLIC KEY-----\\nabc\\n-----END PUBLIC KEY-----",
 };
 
 describe("gateway configuration", () => {
@@ -21,6 +23,13 @@ describe("gateway configuration", () => {
     expect(c.koraApiKey).toBeUndefined();
   });
 
+  it("limits sponsored token accounts per wallet by default, and reads the Privy settings", () => {
+    const c = loadConfig(required);
+    expect(c.budget).toMatchObject({ perWalletAtas: 10 });
+    expect(c).toMatchObject({ privyAppId: "app-id", privyVerificationKey: required.PRIVY_VERIFICATION_KEY });
+    expect(loadConfig({ ...required, WALLET_ATAS: "4" }).budget.perWalletAtas).toBe(4);
+  });
+
   it("reads PORT for hosts such as Render", () => {
     expect(loadConfig({ ...required, PORT: "10000" }).port).toBe(10000);
   });
@@ -30,7 +39,7 @@ describe("gateway configuration", () => {
     expect(loadConfig({ ...required, ALLOW_PRIVY_MEMO: "yes" }).allowMemo).toBe(false);
   });
 
-  it.each(["ALLOWED_ORIGINS", "DEMO_MINT", "JOBS_FILE", "MARKET_AUTHORITIES", "KORA_PAYER"])("refuses to start without %s", name => {
+  it.each(["ALLOWED_ORIGINS", "DEMO_MINT", "JOBS_FILE", "MARKET_AUTHORITIES", "KORA_PAYER", "PRIVY_APP_ID", "PRIVY_VERIFICATION_KEY"])("refuses to start without %s", name => {
     const { [name as keyof typeof required]: _, ...rest } = required;
     expect(() => loadConfig(rest)).toThrow(name);
   });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { vetTransaction } from "../src/vet.ts";
+import { noMintPda, tokenAta, yesMintPda } from "@flashstep/predict-client";
 import { world } from "./helpers.ts";
 
 describe("vetting a transaction Kora is asked to sign", () => {
@@ -7,6 +8,14 @@ describe("vetting a transaction Kora is asked to sign", () => {
     const w = await world();
     const vetted = await vetTransaction(await w.sign(await w.trade("UsdcToYes")), w.ctx());
     expect(vetted).toMatchObject({ ok: true, kind: "buy", trader: w.trader.address, market: w.market.address });
+  });
+
+  it("reports the three Trader token accounts the sponsor might pay to create", async () => {
+    const w = await world();
+    const vetted = await vetTransaction(await w.sign(await w.trade("UsdcToYes")), w.ctx());
+    if (!vetted.ok || vetted.kind === "memo") throw new Error("expected a Predict transaction");
+    const expected = await Promise.all([yesMintPda(w.market.address), noMintPda(w.market.address), DEMO_MINT].map(async m => tokenAta(w.trader.address, await m)));
+    expect(vetted.atas).toEqual(expected);
   });
 
   it("allows a sell built by the real trade builder", async () => {

@@ -10,6 +10,10 @@ export type Config = {
   koraApiKey?: string;
   /** The Kora fee payer the operator expects. Required: the gateway never trusts the first payer Kora reports. */
   payer: Address;
+  /** Privy app whose identity tokens the gateway accepts. */
+  privyAppId: string;
+  /** Privy's public (ES256, PEM) verification key for that app. The app secret is never needed here. */
+  privyVerificationKey: string;
   allowedOrigins: string[];
   collateralMint: Address;
   jobsFile: string;
@@ -55,6 +59,8 @@ export function loadConfig(env: Env): Config {
     koraUrl: env.KORA_URL?.trim() || "http://127.0.0.1:8080",
     koraApiKey: env.KORA_API_KEY?.trim() || undefined,
     payer: addr("KORA_PAYER", need(env, "KORA_PAYER")),
+    privyAppId: need(env, "PRIVY_APP_ID"),
+    privyVerificationKey: need(env, "PRIVY_VERIFICATION_KEY"),
     allowedOrigins: origins,
     collateralMint: addr("DEMO_MINT", need(env, "DEMO_MINT")),
     jobsFile: need(env, "JOBS_FILE"),
@@ -67,6 +73,7 @@ export function loadConfig(env: Env): Config {
       perWalletTxs: int(env, "WALLET_TXS", 20),
       demoTxs: int(env, "DEMO_TXS", 2_000),
       demoLamports: BigInt(int(env, "DEMO_LAMPORTS", 5_000_000_000)),
+      perWalletAtas: int(env, "WALLET_ATAS", 10),
       windowSecs: int(env, "BUDGET_WINDOW_SECS", 3_600),
     },
   };

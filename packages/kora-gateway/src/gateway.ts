@@ -7,12 +7,17 @@ import type { Address } from "@solana/kit";
 import type { Config } from "./config.ts";
 import type { createBudget } from "./budget.ts";
 import { record } from "./json.ts";
+import type { PrivyIdentity, PrivyVerifier } from "./privy.ts";
 import { vetTransaction, type VetContext } from "./vet.ts";
 
 /** What the gateway takes from the operator's `Config`, plus the pieces that `main.ts` wires up. */
 export type GatewayConfig = Pick<Config, "port" | "koraUrl" | "koraApiKey" | "payer" | "allowedOrigins" | "collateralMint" | "maxComputeUnits" | "allowMemo"> & {
   findMarket: VetContext["findMarket"];
   budget: ReturnType<typeof createBudget>;
+  /** Verifies the Privy identity token the browser sends. Throws unless it is valid for this app. */
+  authenticate: PrivyVerifier;
+  /** Whether a token account already exists, so only accounts the sponsor would create count against the cap. */
+  accountExists(a: Address): Promise<boolean>;
   /** Unix seconds. */
   now?: () => number;
   fetchFn?: typeof fetch;
@@ -58,7 +63,18 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
     return { signer_address: address, payment_address: result.payment_address };
   }
 
-  async function signTransaction(params: unknown) {
+  /** Eligibility: a valid Privy identity token for this app. Fails closed. */
+  function identify(authorization: string | undefined) {
+    const token = /^Bearer (\S+)$/.exec(authorization ?? "")?.[1];
+    if (!token) throw new RpcError(-32001, "Sign in to use the demo fee sponsor.");
+    try {
+      return c.authenticate(token);
+    } catch {
+      throw new RpcError(-32001, "Sign in again to use the demo fee sponsor.");
+    }
+  }
+
+  async function signTransaction(params: unknown, who: PrivyIdentity) {
     if (!record(params) || typeof params.transaction !== "string") throw new RpcError(-32602, "transaction is required");
     const pin = c.payer;
     if (params.signer_key !== pin) throw new RpcError(-32602, "signer_key must be the payer returned by getPayerSigner");
@@ -66,7 +82,10 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
       payer: pin, collateralMint: c.collateralMint, maxComputeUnits: c.maxComputeUnits, allowMemo: c.allowMemo, findMarket: c.findMarket, now: c.now?.(),
     });
     if (!vetted.ok) throw new RpcError(-32003, `Not sponsored: ${vetted.reason}`);
-    const reservation = c.budget.reserve(vetted.trader, vetted.maxLamports);
+    // The Trader is the signer whose signature vetting verified. They must be the user's own embedded wallet.
+    if (!who.wallets.includes(vetted.trader)) throw new RpcError(-32001, "The Trader is not the embedded wallet linked to your account.");
+    const missing = vetted.kind === "memo" ? [] : (await Promise.all(vetted.atas.map(async a => ((await c.accountExists(a).catch(() => false)) ? null : a)))).filter(Boolean);
+    const reservation = c.budget.reserve(vetted.trader, vetted.maxLamports, missing.length);
     if (!reservation.ok) throw new RpcError(-32004, `Not sponsored: ${reservation.reason}`);
     try {
       // Sign-only, and Kora's simulation runs without signature checks: the gateway has verified the Trader's signature.
@@ -88,7 +107,7 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
     const path = (req.url ?? "").split("?")[0];
     if (req.method === "GET" && path === "/health") return send(200, { ok: true });
     if (origin !== undefined && !allowed) return send(403, { error: "origin not allowed" });
-    if (req.method === "OPTIONS") return send(204, undefined, { "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "600" });
+    if (req.method === "OPTIONS") return send(204, undefined, { "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type, authorization", "access-control-max-age": "600" });
     if (req.method !== "POST" || path !== "/") return send(404, { error: "not found" });
 
     let id: unknown = null;
@@ -102,8 +121,11 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
       }
       if (!record(message) || message.jsonrpc !== "2.0" || typeof message.method !== "string") throw new RpcError(-32600, "Invalid request");
       id = message.id ?? null;
-      if (message.method === "getPayerSigner") return send(200, { jsonrpc: "2.0", id, result: await payer() });
-      if (message.method === "signTransaction") return send(200, { jsonrpc: "2.0", id, result: await signTransaction(message.params) });
+      if (message.method === "getPayerSigner") {
+        identify(req.headers.authorization);
+        return send(200, { jsonrpc: "2.0", id, result: await payer() });
+      }
+      if (message.method === "signTransaction") return send(200, { jsonrpc: "2.0", id, result: await signTransaction(message.params, identify(req.headers.authorization)) });
       throw new RpcError(-32601, "Method not found");
     } catch (error) {
       if (error instanceof RpcError) return send(error.status, { jsonrpc: "2.0", id, error: { code: error.code, message: error.message } });

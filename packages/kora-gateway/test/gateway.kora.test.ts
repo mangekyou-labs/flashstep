@@ -17,7 +17,9 @@ import { createBudget } from "../src/budget.ts";
 import { startGateway } from "../src/gateway.ts";
 import { MEMO_PROGRAM, PRIVY_CHECK_MEMO } from "../src/vet.ts";
 import { createAtaIdempotentIx, setComputeUnitLimitIx, STREAM_TRADE_COMPUTE_UNITS } from "@flashstep/predict-client";
+import { createPrivyVerifier } from "../src/privy.ts";
 import { DEMO_MINT, port, world } from "./helpers.ts";
+import { APP_ID, mintIdentityToken, privyKeys } from "./privy-token.ts";
 
 const url = process.env.KORA_SMOKE_URL;
 const memoUrl = process.env.KORA_SMOKE_MEMO_URL;
@@ -28,18 +30,22 @@ void port;
 const servers: Server[] = [];
 afterAll(() => Promise.all(servers.map(s => new Promise(r => s.close(r)))));
 
+const keys = privyKeys();
+
 async function gateway(koraUrl: string, allowMemo: boolean, w: Awaited<ReturnType<typeof world>>) {
   const direct = await fetch(koraUrl, { method: "POST", headers: { "content-type": "application/json", "x-api-key": apiKey ?? "" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getPayerSigner", params: [] }) });
   const payer = ((await direct.json()) as any).result.signer_address as Address;
   const server = await startGateway({
     port: 0, koraUrl, koraApiKey: apiKey, payer, allowedOrigins: ["https://game.example"], collateralMint: DEMO_MINT, maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS, allowMemo,
-    findMarket: async () => null, budget: createBudget({ perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, windowSecs: 3600 }),
+    findMarket: async () => null, budget: createBudget({ perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, perWalletAtas: 9, windowSecs: 3600 }),
+    authenticate: createPrivyVerifier({ appId: APP_ID, verificationKey: keys.pem }), accountExists: async () => false,
   });
   servers.push(server);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  // The gateway wants the Trader's Privy token. Kora itself ignores the extra header.
+  const authorization = `Bearer ${mintIdentityToken(keys.privateKey, [w.trader.address])}`;
   const call = async (target: string, method: string, params: unknown) =>
-    (await (await fetch(target, { method: "POST", headers: { "content-type": "application/json", "x-api-key": apiKey ?? "", origin: "https://game.example" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json()) as any;
-  void w;
+    (await (await fetch(target, { method: "POST", headers: { "content-type": "application/json", "x-api-key": apiKey ?? "", origin: "https://game.example", authorization }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json()) as any;
   return { base, call };
 }
 

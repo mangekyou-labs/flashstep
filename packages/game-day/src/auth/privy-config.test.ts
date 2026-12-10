@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isInAppBrowser, privyConfig, SPEND_CAP_USD, withinSpendCap } from "./privy-config";
+import { isInAppBrowser, needsEmbeddedSolanaWallet, privyConfig, SPEND_CAP_USD, withinSpendCap } from "./privy-config";
 
 describe("isInAppBrowser", () => {
   it("spots the in-app browsers where Google blocks OAuth", () => {
@@ -29,5 +29,24 @@ describe("spend cap", () => {
     expect(SPEND_CAP_USD).toBe(500);
     expect(withinSpendCap(500)).toBe(true);
     expect(withinSpendCap(500.01)).toBe(false);
+  });
+});
+
+describe("needsEmbeddedSolanaWallet", () => {
+  // Privy skips createOnLogin for whitelabel logins (loginWithCode, OAuth), so the bridge creates the wallet itself.
+  const email = { type: "email", address: "t@example.com" };
+  const solana = { type: "wallet", chainType: "solana", walletClientType: "privy", address: "So1" };
+  it("asks for a wallet once a signed-in user has no embedded Solana wallet", () => {
+    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: true, linkedAccounts: [email] })).toBe(true);
+  });
+  it("leaves users who already have one, or an Ethereum-only or external wallet, as they are", () => {
+    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: true, linkedAccounts: [email, solana] })).toBe(false);
+    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: true, linkedAccounts: [email, { ...solana, walletClientType: "phantom" }] })).toBe(true);
+    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: true, linkedAccounts: [email, { ...solana, chainType: "ethereum" }] })).toBe(true);
+  });
+  it("waits until Privy is ready and the user is signed in", () => {
+    expect(needsEmbeddedSolanaWallet({ ready: false, authenticated: true, linkedAccounts: [email] })).toBe(false);
+    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: false, linkedAccounts: [] })).toBe(false);
+    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: true, linkedAccounts: undefined })).toBe(false);
   });
 });

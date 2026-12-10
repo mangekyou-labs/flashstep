@@ -6,18 +6,31 @@
  * the kit plugin discovering it. Loaded only when NEXT_PUBLIC_PRIVY_APP_ID is set.
  */
 import { getIdentityToken, PrivyProvider, useLoginWithEmail, useLoginWithOAuth, usePrivy } from "@privy-io/react-auth";
-import { useExportWallet, useWallets } from "@privy-io/react-auth/solana";
-import { type ReactNode, useMemo } from "react";
-import { isInAppBrowser, privyConfig } from "~/auth/privy-config";
+import { useCreateWallet, useExportWallet, useWallets } from "@privy-io/react-auth/solana";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { isInAppBrowser, needsEmbeddedSolanaWallet, privyConfig } from "~/auth/privy-config";
 import { type PrivyApi, PrivyCtx } from "./privy-context";
 
 function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed: boolean }) {
-  const { ready, authenticated, getAccessToken, logout } = usePrivy();
+  const { ready, authenticated, user, getAccessToken, logout } = usePrivy();
   const { sendCode, loginWithCode } = useLoginWithEmail();
   const { initOAuth } = useLoginWithOAuth();
   const { wallets } = useWallets();
   const { exportWallet } = useExportWallet();
+  const { createWallet } = useCreateWallet();
   const embedded = wallets[0];
+
+  // Email-code and Google sign-in are whitelabel logins, which Privy's createOnLogin skips. Create it here, once per session.
+  const creating = useRef(false);
+  const needsWallet = needsEmbeddedSolanaWallet({ ready, authenticated, linkedAccounts: user?.linkedAccounts });
+  useEffect(() => {
+    if (!needsWallet || creating.current) return;
+    creating.current = true;
+    createWallet().catch(e => {
+      creating.current = false;
+      console.error("Could not create the Solana wallet", e);
+    });
+  }, [needsWallet, createWallet]);
 
   const api = useMemo<PrivyApi>(() => {
     // The Wallet Standard object Privy exposes for each wallet.

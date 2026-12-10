@@ -18,3 +18,15 @@ export function privyConfig(o: { inAppBrowser: boolean }) {
     },
   };
 }
+
+type LinkedAccount = { type: string; chainType?: string; walletClientType?: string };
+
+/**
+ * Privy's `createOnLogin` covers only its own modal, not whitelabel logins such as `loginWithCode` and
+ * OAuth, which is how Traders sign in. So the bridge creates the Solana wallet itself when this says so:
+ * signed in, and no Privy-embedded Solana wallet among the linked accounts.
+ */
+export function needsEmbeddedSolanaWallet(o: { ready: boolean; authenticated: boolean; linkedAccounts: readonly LinkedAccount[] | undefined }): boolean {
+  if (!o.ready || !o.authenticated || !o.linkedAccounts) return false;
+  return !o.linkedAccounts.some(a => a.type === "wallet" && a.chainType === "solana" && a.walletClientType === "privy");
+}

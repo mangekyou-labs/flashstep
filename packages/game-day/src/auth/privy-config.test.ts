@@ -37,16 +37,17 @@ describe("needsEmbeddedSolanaWallet", () => {
   const email = { type: "email", address: "t@example.com" };
   const solana = { type: "wallet", chainType: "solana", walletClientType: "privy", address: "So1" };
   it("asks for a wallet once a signed-in user has no embedded Solana wallet", () => {
-    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: true, linkedAccounts: [email] })).toBe(true);
+    expect(needsEmbeddedSolanaWallet({ ready: true, walletsReady: true, authenticated: true, linkedAccounts: [email] })).toBe(true);
   });
   it("leaves users who already have one, or an Ethereum-only or external wallet, as they are", () => {
-    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: true, linkedAccounts: [email, solana] })).toBe(false);
-    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: true, linkedAccounts: [email, { ...solana, walletClientType: "phantom" }] })).toBe(true);
-    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: true, linkedAccounts: [email, { ...solana, chainType: "ethereum" }] })).toBe(true);
+    expect(needsEmbeddedSolanaWallet({ ready: true, walletsReady: true, authenticated: true, linkedAccounts: [email, solana] })).toBe(false);
+    expect(needsEmbeddedSolanaWallet({ ready: true, walletsReady: true, authenticated: true, linkedAccounts: [email, { ...solana, walletClientType: "phantom" }] })).toBe(true);
+    expect(needsEmbeddedSolanaWallet({ ready: true, walletsReady: true, authenticated: true, linkedAccounts: [email, { ...solana, chainType: "ethereum" }] })).toBe(true);
   });
-  it("waits until Privy is ready and the user is signed in", () => {
-    expect(needsEmbeddedSolanaWallet({ ready: false, authenticated: true, linkedAccounts: [email] })).toBe(false);
-    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: false, linkedAccounts: [] })).toBe(false);
-    expect(needsEmbeddedSolanaWallet({ ready: true, authenticated: true, linkedAccounts: undefined })).toBe(false);
+  it("waits for the wallet connection after the user signs in", () => {
+    expect(needsEmbeddedSolanaWallet({ ready: true, walletsReady: false, authenticated: true, linkedAccounts: [email] })).toBe(false);
+    expect(needsEmbeddedSolanaWallet({ ready: false, walletsReady: true, authenticated: true, linkedAccounts: [email] })).toBe(false);
+    expect(needsEmbeddedSolanaWallet({ ready: true, walletsReady: true, authenticated: false, linkedAccounts: [] })).toBe(false);
+    expect(needsEmbeddedSolanaWallet({ ready: true, walletsReady: true, authenticated: true, linkedAccounts: undefined })).toBe(false);
   });
 });

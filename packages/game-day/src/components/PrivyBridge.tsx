@@ -15,14 +15,14 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
   const { ready, authenticated, user, getAccessToken, logout } = usePrivy();
   const { sendCode, loginWithCode } = useLoginWithEmail();
   const { initOAuth } = useLoginWithOAuth();
-  const { wallets } = useWallets();
+  const { wallets, ready: walletsReady } = useWallets();
   const { exportWallet } = useExportWallet();
   const { createWallet } = useCreateWallet();
   const embedded = wallets[0];
 
-  // Email-code and Google sign-in are whitelabel logins, which Privy's createOnLogin skips. Create it here, once per session.
+  // Whitelabel sign-in skips createOnLogin. Wait for the wallet connection before asking Privy to create a wallet.
   const creating = useRef(false);
-  const needsWallet = needsEmbeddedSolanaWallet({ ready, authenticated, linkedAccounts: user?.linkedAccounts });
+  const needsWallet = needsEmbeddedSolanaWallet({ ready, walletsReady, authenticated, linkedAccounts: user?.linkedAccounts });
   useEffect(() => {
     if (!needsWallet || creating.current) return;
     creating.current = true;

@@ -134,7 +134,7 @@ beforeAll(async () => {
   await setAccount(METAPLEX_METADATA, { lamports: 1_000_000_000, owner: LOADER, executable: true, data: readFileSync(path.join(dumps, "mpl_token_metadata.so")) });
   await setAccount(DEVNET_MUSDC, { lamports: 1_461_600, owner: TOKEN, data: mintBytes(mintAuthority.address) });
   await fundToken(resolver.address, DEVNET_MUSDC, 1_000n * USDC);
-  keeper = new MarketKeeper({ resolver, readingsProgram: READINGS, chain, send: keeperSend, log: e => events.push(e) });
+  keeper = new MarketKeeper({ resolver, readingsProgram: READINGS, collateralMint: DEVNET_MUSDC, chain, send: keeperSend, log: e => events.push(e) });
 });
 
 afterAll(() => surf?.kill());

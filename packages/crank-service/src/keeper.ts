@@ -7,7 +7,6 @@
 import {
   createAtaIdempotentIx,
   decodeMarket,
-  DEVNET_MUSDC,
   decideUpOrDown,
   decideAboveCap,
   depositLiquidityIx,
@@ -50,7 +49,8 @@ export type KeeperChain = {
 export type KeeperConfig = {
   resolver: { address: Address };
   readingsProgram: Address;
-  collateralMint?: Address;
+  /** The Demo USDC every market opens and seeds in. Required: there is no default, so a missing setting cannot trade the wrong mint. */
+  collateralMint: Address;
   /** Predict's cluster (devnet): the market, the clock, and where transactions land. */
   chain: KeeperChain;
   /** Where the Readings are read. The Readings program is on mainnet in both phases; defaults to `chain`. */
@@ -107,7 +107,7 @@ export class MarketKeeper {
 
   constructor(c: KeeperConfig) {
     this.#c = c;
-    this.#mint = c.collateralMint ?? DEVNET_MUSDC;
+    this.#mint = c.collateralMint;
   }
 
   /**

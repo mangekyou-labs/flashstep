@@ -240,6 +240,7 @@ const streams = (): StreamSource[] => [
 const wallet = (over: Partial<WalletState> = {}): WalletState => ({
   signedIn: true,
   via: "email",
+  balancesPending: false,
   usdc: 240,
   demo: 100,
   sol: 0.05,

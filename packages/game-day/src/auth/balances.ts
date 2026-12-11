@@ -1,6 +1,7 @@
-export type Balances = { lamports: number; sol: number; usdc: number; demo: number };
+/** A null amount means the configured source could not confirm that balance. */
+export type Balances = { lamports: number | null; sol: number | null; usdc: number | null; demo: number | null };
 
-/** Plain JSON-RPC reads. USDC and SOL are mainnet (Games), demo USDC is devnet (Streams). A failed part reads as 0. */
+/** USDC and SOL are mainnet (Games), Demo USDC is devnet (Streams). Unconfigured sources default to zero. */
 export async function fetchBalances(a: {
   wallet: string;
   mainnetRpc?: string;
@@ -13,21 +14,35 @@ export async function fetchBalances(a: {
   const call = async <T>(url: string, method: string, params: unknown[]): Promise<T | null> => {
     try {
       const r = await doFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-      return ((await r.json()) as { result?: T }).result ?? null;
+      if (!r.ok) return null;
+      const body = (await r.json()) as { result?: T; error?: unknown };
+      return body.error ? null : body.result ?? null;
     } catch {
       return null;
     }
   };
-  type Tokens = { value: { account: { data: { parsed: { info: { tokenAmount: { uiAmount: number | null } } } } } }[] };
-  const token = async (url: string, mint: string) => {
-    const r = await call<Tokens>(url, "getTokenAccountsByOwner", [a.wallet, { mint }, { encoding: "jsonParsed" }]);
-    return (r?.value ?? []).reduce((s, v) => s + (v.account.data.parsed.info.tokenAmount.uiAmount ?? 0), 0);
+  const validAmount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+  const readLamports = async (url: string) => {
+    const r = await call<{ value: number }>(url, "getBalance", [a.wallet]);
+    return validAmount(r?.value) ? r.value : null;
   };
-  const [sol, usdc, demo] = await Promise.all([
-    a.mainnetRpc ? call<{ value: number }>(a.mainnetRpc, "getBalance", [a.wallet]) : null,
+  type TokenAccount = { account?: { data?: { parsed?: { info?: { tokenAmount?: { uiAmount?: number | null; uiAmountString?: string } } } } } };
+  const token = async (url: string, mint: string) => {
+    const r = await call<{ value: TokenAccount[] }>(url, "getTokenAccountsByOwner", [a.wallet, { mint }, { encoding: "jsonParsed" }]);
+    if (!Array.isArray(r?.value)) return null;
+    let total = 0;
+    for (const entry of r.value) {
+      const amount = entry?.account?.data?.parsed?.info?.tokenAmount;
+      const value = amount?.uiAmount ?? (amount?.uiAmountString ? Number(amount.uiAmountString) : null);
+      if (!validAmount(value)) return null;
+      total += value;
+    }
+    return total;
+  };
+  const [lamports, usdc, demo] = await Promise.all([
+    a.mainnetRpc ? readLamports(a.mainnetRpc) : 0,
     a.mainnetRpc ? token(a.mainnetRpc, a.usdcMint) : 0,
     a.devnetRpc && a.demoMint ? token(a.devnetRpc, a.demoMint) : 0,
   ]);
-  const lamports = sol?.value ?? 0;
-  return { lamports, sol: lamports / 1e9, usdc, demo };
+  return { lamports, sol: lamports === null ? null : lamports / 1e9, usdc, demo };
 }

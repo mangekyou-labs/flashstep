@@ -133,7 +133,8 @@ export type ReadingProgress = {
 export type WalletState = {
   signedIn: boolean;
   via: "email" | "wallet" | null;
-  /** Balances stay null until the wallet's initial read completes. */
+  balancesPending: boolean;
+  /** A null amount is unknown. */
   usdc: number | null;
   demo: number | null;
   sol: number | null;

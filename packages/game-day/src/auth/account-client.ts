@@ -10,9 +10,10 @@ export type Me = { wallet: string; via: "email" | "wallet"; follows: string[]; a
 
 /** Browser side of the account service. The session lives in an httpOnly cookie, so every call sends credentials. */
 export function createAccountClient(base: string, fetchFn: typeof fetch = fetch) {
-  async function call<T>(method: string, path: string, body?: unknown): Promise<{ status: number; json: T }> {
+  async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<{ status: number; json: T }> {
     const r = await fetchFn(`${base}${path}`, {
       method,
+      signal,
       credentials: "include",
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -26,8 +27,8 @@ export function createAccountClient(base: string, fetchFn: typeof fetch = fetch)
     challenge: (address: string) => call<Awaited<ReturnType<AccountApi["challenge"]>>>("POST", "/auth/challenge", { address }).then(r => r.json),
     wallet: (b: { address: string; message: string; signature: string }) => call<{ wallet: string }>("POST", "/auth/wallet", b).then(r => r.json),
     privy: (accessToken: string) => call<{ wallet: string }>("POST", "/auth/privy", { accessToken }).then(r => r.json),
-    me: async (): Promise<Me | null> => {
-      const r = await call<Me>("GET", "/me");
+    me: async (signal?: AbortSignal): Promise<Me | null> => {
+      const r = await call<Me>("GET", "/me", undefined, signal);
       return r.status === 401 ? null : r.json;
     },
     mergeFollows: (follows: string[]) => call<{ follows: string[] }>("POST", "/follows/merge", { follows }).then(r => r.json.follows),

@@ -19,7 +19,7 @@ describe("scene: live", () => {
   it("waits for the signed-in Trader's balances before showing cash or offering funding", () => {
     const snap = sceneSnapshot("live");
     snap.liveDemoTrades = "configured";
-    snap.wallet = { ...snap.wallet, usdc: null, demo: null, sol: null };
+    snap.wallet = { ...snap.wallet, usdc: null, demo: null, sol: null, balancesPending: true };
     const market = { kind: "market", id: "bonker-cap", mode: "buy" } as const;
     const game = { kind: "game", id: "ars-che", mode: "buy" } as const;
     const view = (detail: UiState["detail"]) => {
@@ -32,6 +32,16 @@ describe("scene: live", () => {
     expect(pending.header).toMatchObject({ signedIn: true, balances: { usdc: "…", demo: "…" } });
     expect(pending.button).toMatchObject({ label: "Loading balances…", kind: "none", disabled: true });
     expect(view(game).button).toMatchObject({ kind: "none", disabled: true });
+
+    snap.wallet = { ...snap.wallet, usdc: 240, demo: null, sol: 0.5, balancesPending: false };
+    const unavailable = view(market);
+    expect(unavailable.header).toMatchObject({ balances: { usdc: "$240.00", demo: "Unavailable" } });
+    expect(unavailable.button).toMatchObject({ label: "Balances unavailable", kind: "none", disabled: true });
+    expect(view(game).button).toMatchObject({ kind: "buy", disabled: false });
+
+    snap.wallet = { ...snap.wallet, usdc: 240, demo: 2_000, sol: null };
+    expect(view(game).button).toMatchObject({ label: "Balances unavailable", kind: "none", disabled: true });
+    expect(view(market).button).toMatchObject({ kind: "buy", disabled: false });
 
     snap.wallet = { ...snap.wallet, usdc: 0, demo: 0, sol: 0 };
     const empty = view(market);

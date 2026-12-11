@@ -703,7 +703,7 @@ function buildTicket(i: TicketInput): TicketView {
   else if (!isGame && w.noDevnet && w.signedIn)
     button = none("Your wallet doesn't support the demo network", "Sign in with email to use the embedded wallet.");
   else if (!w.signedIn) button = { label: "Sign in to trade", kind: "sign-in", disabled: false, note: null };
-  else if (available === null || feeSol === null) button = none("Loading balances…");
+  else if (available === null || feeSol === null) button = none(w.balancesPending ? "Loading balances…" : "Balances unavailable");
   else if (isFork && available < amount + 0.01) button = none("Insufficient test USDC for the order and network fee");
   else if (!isGame && !isFork && available < amount) button = { label: "Get demo USDC", kind: "faucet", disabled: false, note: null };
   else if (isGame && (available < amount || feeSol < 0.005))
@@ -974,7 +974,8 @@ function buildHeader(snap: Snapshot, games: GameState[], streams: StreamState[])
   if (!snap.wallet.signedIn) return { signedIn: false, title: "Game day" };
   const t = totals(games, streams);
   const { usdc, demo } = snap.wallet;
-  const balance = (value: number | null) => value === null ? "…" : usd(value);
+  const missingBalance = snap.wallet.balancesPending ? "…" : "Unavailable";
+  const balance = (value: number | null) => value === null ? missingBalance : usd(value);
   if (forkMarket(snap)) return {
     signedIn: true,
     games: { label: "in positions", value: usd(t.real.value + t.demo.value), pl: snap.streamMarketMode === "fork-local" ? unknownMoney : signedMoney(t.real.pl + t.demo.pl + snap.realized.real + snap.realized.demo) },

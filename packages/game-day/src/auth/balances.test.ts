@@ -6,7 +6,8 @@ const rpc = (handlers: Record<string, unknown>) =>
     const { method, params } = JSON.parse(String(init?.body));
     const key = `${url} ${method}${method === "getTokenAccountsByOwner" ? ` ${params[1].mint}` : ""}`;
     if (!(key in handlers)) throw new Error(`unexpected ${key}`);
-    return new Response(JSON.stringify({ result: handlers[key] }));
+    const result = handlers[key];
+    return result instanceof Response ? result : Response.json({ result });
   }) as typeof fetch;
 
 const tokenResult = (ui: number[]) => ({ value: ui.map(n => ({ account: { data: { parsed: { info: { tokenAmount: { uiAmount: n } } } } } })) });
@@ -35,8 +36,34 @@ describe("fetchBalances", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
-  it("reports zero for a part that fails instead of failing the whole read", async () => {
-    const b = await fetchBalances({ wallet: "W", mainnetRpc: "http://main", devnetRpc: "http://dev", usdcMint: "USDC", demoMint: "DEMO", fetchFn: rpc({ "http://main getBalance": { value: 5 } }) });
-    expect(b).toEqual({ lamports: 5, sol: 5e-9, usdc: 0, demo: 0 });
+  it("keeps confirmed balances when a configured RPC fails or omits a result", async () => {
+    const b = await fetchBalances({
+      wallet: "W",
+      mainnetRpc: "http://main",
+      devnetRpc: "http://dev",
+      usdcMint: "USDC",
+      demoMint: "DEMO",
+      fetchFn: rpc({
+        "http://main getBalance": { value: 0 },
+        "http://main getTokenAccountsByOwner USDC": undefined,
+        "http://dev getTokenAccountsByOwner DEMO": Response.json({ error: { code: -32000, message: "Unavailable" } }),
+      }),
+    });
+    expect(b).toEqual({ lamports: 0, sol: 0, usdc: null, demo: null });
+  });
+
+  it("keeps confirmed empty token accounts separate from a failed SOL read", async () => {
+    const b = await fetchBalances({
+      wallet: "W",
+      mainnetRpc: "http://main",
+      devnetRpc: "http://dev",
+      usdcMint: "USDC",
+      demoMint: "DEMO",
+      fetchFn: rpc({
+        "http://main getTokenAccountsByOwner USDC": tokenResult([]),
+        "http://dev getTokenAccountsByOwner DEMO": tokenResult([2_000]),
+      }),
+    });
+    expect(b).toEqual({ lamports: null, sol: null, usdc: 0, demo: 2_000 });
   });
 });

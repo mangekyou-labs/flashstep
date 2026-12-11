@@ -288,6 +288,7 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
       wallet: {
         signedIn: !!me,
         via: me ? (account.via ?? me.via) : null,
+        balancesPending: b === null,
         usdc: b?.usdc ?? null,
         demo: b?.demo ?? null,
         sol: b?.sol ?? null,
@@ -468,8 +469,14 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
           balances={account.balances}
           solUsd={solUsd}
           onClose={() => setSheet(null)}
-          onGetUsdc={() => swap(getUsdcPlan({ lamports: account.balances?.lamports ?? 0 }))}
-          onTopUp={() => swap(solUsd ? topUpPlan({ lamports: account.balances?.lamports ?? 0, solUsd }) : null)}
+          onGetUsdc={() => {
+            const lamports = account.balances?.lamports;
+            return swap(lamports != null ? getUsdcPlan({ lamports }) : null);
+          }}
+          onTopUp={() => {
+            const lamports = account.balances?.lamports;
+            return swap(lamports != null && solUsd ? topUpPlan({ lamports, solUsd }) : null);
+          }}
         />
       )}
     </>

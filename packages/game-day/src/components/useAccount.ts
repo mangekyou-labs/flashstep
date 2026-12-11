@@ -19,6 +19,9 @@ export function useAccount(env: AccountEnv, privy: PrivyApi | null) {
   const [wallets, setWallets] = useState<StdWallet[]>([]);
   const [balances, setBalances] = useState<Balances | null>(null);
   const balanceScope = useRef<{ wallet: string | null; revision: number }>({ wallet: null, revision: 0 });
+  const accountReadId = useRef(0);
+  const pendingAccountRead = useRef<AbortController | null>(null);
+  const signingOut = useRef(false);
   const connected = useRef<StdWallet | null>(null);
   const via = me?.via ?? signedVia;
 
@@ -38,8 +41,27 @@ export function useAccount(env: AccountEnv, privy: PrivyApi | null) {
     }
     setMe(next);
   }, []);
-  const refresh = useCallback(async () => updateSession(client ? await client.me().catch(() => null) : null), [client, updateSession]);
-  useEffect(() => void refresh(), [refresh]);
+  const invalidateAccountRead = useCallback(() => {
+    accountReadId.current += 1;
+    // /me can roll the session cookie as well as update this hook.
+    pendingAccountRead.current?.abort();
+    pendingAccountRead.current = null;
+  }, []);
+  const refresh = useCallback(async () => {
+    if (signingOut.current) return;
+    invalidateAccountRead();
+    const requestId = accountReadId.current;
+    const controller = new AbortController();
+    pendingAccountRead.current = controller;
+    const next = client ? await client.me(controller.signal).catch(() => null) : null;
+    if (requestId !== accountReadId.current) return;
+    pendingAccountRead.current = null;
+    updateSession(next);
+  }, [client, invalidateAccountRead, updateSession]);
+  useEffect(() => {
+    void refresh();
+    return invalidateAccountRead;
+  }, [refresh, invalidateAccountRead]);
 
   const refreshBalances = useCallback(async () => {
     const scope = balanceScope.current;
@@ -63,31 +85,44 @@ export function useAccount(env: AccountEnv, privy: PrivyApi | null) {
     async (localFollows: string[]) => {
       const token = await privy?.getAccessToken();
       if (!client || !token) throw new Error("Email sign-in did not finish. Try again.");
+      invalidateAccountRead();
       await client.privy(token);
       setVia("email");
       await afterSignIn(localFollows);
     },
-    [client, privy, afterSignIn],
+    [client, privy, afterSignIn, invalidateAccountRead],
   );
 
   const signInWallet = useCallback(
     async (w: StdWallet, localFollows: string[]) => {
       if (!client) throw new Error("Sign-in is not set up here yet.");
+      invalidateAccountRead();
       await signInWithWallet({ wallet: w, api: client });
       connected.current = w;
       setVia("wallet");
       await afterSignIn(localFollows);
     },
-    [client, afterSignIn],
+    [client, afterSignIn, invalidateAccountRead],
   );
 
   const signOut = useCallback(async () => {
-    await client?.signOut();
-    await privy?.logout();
-    connected.current = null;
-    updateSession(null);
-    setVia(null);
-  }, [client, privy, updateSession]);
+    if (signingOut.current) return;
+    signingOut.current = true;
+    invalidateAccountRead();
+    let signedOut = false;
+    try {
+      await client?.signOut();
+      signedOut = true;
+      await privy?.logout();
+    } finally {
+      if (signedOut) {
+        connected.current = null;
+        updateSession(null);
+        setVia(null);
+      }
+      signingOut.current = false;
+    }
+  }, [client, privy, invalidateAccountRead, updateSession]);
 
   /** Signs a serialized transaction with whichever wallet the Trader signed in with. */
   const signTransaction = useCallback(

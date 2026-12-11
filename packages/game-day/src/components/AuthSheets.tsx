@@ -166,9 +166,10 @@ export function DepositSheet(p: {
   useEffect(() => {
     void QRCode.toString(p.address, { type: "svg", margin: 1 }).then(setQr);
   }, [p.address]);
-  const lamports = p.balances?.lamports ?? 0;
-  const canGetUsdc = getUsdcPlan({ lamports }) !== null;
-  const canTopUp = p.solUsd !== null && (p.balances?.usdc ?? 0) > 0 && topUpPlan({ lamports, solUsd: p.solUsd }) !== null;
+  const lamports = p.balances?.lamports ?? null;
+  const canGetUsdc = lamports !== null && getUsdcPlan({ lamports }) !== null;
+  const canTopUp = lamports !== null && p.solUsd !== null && (p.balances?.usdc ?? 0) > 0 && topUpPlan({ lamports, solUsd: p.solUsd }) !== null;
+  const missingBalance = p.balances ? "Unavailable" : "…";
   const run = (which: "usdc" | "sol", f: () => Promise<void>) => {
     setBusy(which);
     setError(null);
@@ -185,7 +186,7 @@ export function DepositSheet(p: {
         Copy address
       </button>
       <p className={`${num} mb-3 text-xs`}>
-        SOL {p.balances ? p.balances.sol.toFixed(4) : "…"} · USDC {p.balances ? p.balances.usdc.toFixed(2) : "…"}
+        SOL {p.balances?.sol?.toFixed(4) ?? missingBalance} · USDC {p.balances?.usdc?.toFixed(2) ?? missingBalance}
       </p>
       <div className="space-y-2">
         <button type="button" className={`${inkButton} w-full`} disabled={!canGetUsdc || busy !== null} onClick={() => run("usdc", p.onGetUsdc)}>

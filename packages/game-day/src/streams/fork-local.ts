@@ -80,7 +80,7 @@ export async function readLocalFork(env: NodeJS.ProcessEnv): Promise<Snapshot> {
   }
   return {
     now, region: "full", streamMarketMode: "fork-local", liquidityVault, slate: [], positions: [], follows: [], readings: {}, realized: { real: 0, demo: 0 },
-    wallet: { signedIn: true, via: "wallet", ackStream: true, ackGame: false, usdc: dollars(usdc), demo: 0, sol: 0, noDevnet: false },
+    wallet: { signedIn: true, via: "wallet", ackStream: true, ackGame: false, balancesPending: false, usdc: dollars(usdc), demo: 0, sol: 0, noDevnet: false },
     streams: [{ id: "fork-local", coin: env.FORK_LOCAL_COIN ?? "Local market", streamer: "Local Streamer", platform: "Pump.fun", viewers: 0, markets: [source] }],
   };
 }

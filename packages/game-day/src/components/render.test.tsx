@@ -22,7 +22,7 @@ describe("GameDayScreen", () => {
 
   it("renders pending balances and a disabled Stream buy action for a signed-in Trader", () => {
     const snap = sceneSnapshot("live");
-    snap.wallet = { ...snap.wallet, usdc: null, demo: null, sol: null };
+    snap.wallet = { ...snap.wallet, usdc: null, demo: null, sol: null, balancesPending: true };
     const ui = initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" } });
     const out = renderToString(<GameDayScreen view={buildScreen(snap, ui)} dispatch={() => {}} toast={null} />);
     expect(out).toContain("USDC …");

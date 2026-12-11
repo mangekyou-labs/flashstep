@@ -133,9 +133,10 @@ export type ReadingProgress = {
 export type WalletState = {
   signedIn: boolean;
   via: "email" | "wallet" | null;
-  usdc: number;
-  demo: number;
-  sol: number;
+  /** Balances stay null until the wallet's initial read completes. */
+  usdc: number | null;
+  demo: number | null;
+  sol: number | null;
   ackStream: boolean; // first-trade self-declaration seen
   ackGame: boolean;
   noDevnet: boolean; // the connected wallet can't use devnet

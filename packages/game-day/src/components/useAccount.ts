@@ -18,6 +18,7 @@ export function useAccount(env: AccountEnv, privy: PrivyApi | null) {
   const [signedVia, setVia] = useState<"email" | "wallet" | null>(null);
   const [wallets, setWallets] = useState<StdWallet[]>([]);
   const [balances, setBalances] = useState<Balances | null>(null);
+  const balanceScope = useRef<{ wallet: string | null; revision: number }>({ wallet: null, revision: 0 });
   const connected = useRef<StdWallet | null>(null);
   const via = me?.via ?? signedVia;
 
@@ -29,12 +30,23 @@ export function useAccount(env: AccountEnv, privy: PrivyApi | null) {
     return () => off.forEach(f => f());
   }, []);
 
-  const refresh = useCallback(async () => setMe(client ? await client.me().catch(() => null) : null), [client]);
+  const updateSession = useCallback((next: Me | null) => {
+    const wallet = next?.wallet ?? null;
+    if (balanceScope.current.wallet !== wallet) {
+      balanceScope.current = { wallet, revision: 0 };
+      setBalances(null);
+    }
+    setMe(next);
+  }, []);
+  const refresh = useCallback(async () => updateSession(client ? await client.me().catch(() => null) : null), [client, updateSession]);
   useEffect(() => void refresh(), [refresh]);
 
   const refreshBalances = useCallback(async () => {
-    if (!me) return;
-    setBalances(await fetchBalances({ wallet: me.wallet, mainnetRpc: env.mainnetRpc, devnetRpc: env.devnetRpc, usdcMint: USDC_MAINNET, demoMint: env.demoMint }));
+    const scope = balanceScope.current;
+    if (!me || scope.wallet !== me.wallet) return;
+    const revision = ++scope.revision;
+    const next = await fetchBalances({ wallet: me.wallet, mainnetRpc: env.mainnetRpc, devnetRpc: env.devnetRpc, usdcMint: USDC_MAINNET, demoMint: env.demoMint });
+    if (balanceScope.current === scope && scope.revision === revision) setBalances(next);
   }, [me, env.mainnetRpc, env.devnetRpc, env.demoMint]);
   useEffect(() => void refreshBalances(), [refreshBalances]);
 
@@ -73,10 +85,9 @@ export function useAccount(env: AccountEnv, privy: PrivyApi | null) {
     await client?.signOut();
     await privy?.logout();
     connected.current = null;
-    setMe(null);
+    updateSession(null);
     setVia(null);
-    setBalances(null);
-  }, [client, privy]);
+  }, [client, privy, updateSession]);
 
   /** Signs a serialized transaction with whichever wallet the Trader signed in with. */
   const signTransaction = useCallback(

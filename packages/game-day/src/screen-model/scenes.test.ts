@@ -16,6 +16,36 @@ function screen(scene: Scene, ui: Partial<UiState> = {}): Screen {
 }
 
 describe("scene: live", () => {
+  it("waits for the signed-in Trader's balances before showing cash or offering funding", () => {
+    const snap = sceneSnapshot("live");
+    snap.liveDemoTrades = "configured";
+    snap.wallet = { ...snap.wallet, usdc: null, demo: null, sol: null };
+    const market = { kind: "market", id: "bonker-cap", mode: "buy" } as const;
+    const game = { kind: "game", id: "ars-che", mode: "buy" } as const;
+    const view = (detail: UiState["detail"]) => {
+      const v = buildScreen(snap, initialUi({ detail }));
+      if (v.kind !== "screen" || !v.detail?.ticket) throw new Error("no ticket");
+      return { header: v.header, button: v.detail.ticket.button };
+    };
+
+    const pending = view(market);
+    expect(pending.header).toMatchObject({ signedIn: true, balances: { usdc: "…", demo: "…" } });
+    expect(pending.button).toMatchObject({ label: "Loading balances…", kind: "none", disabled: true });
+    expect(view(game).button).toMatchObject({ kind: "none", disabled: true });
+
+    snap.wallet = { ...snap.wallet, usdc: 0, demo: 0, sol: 0 };
+    const empty = view(market);
+    expect(empty.header).toMatchObject({ balances: { usdc: "$0.00", demo: "$0.00" } });
+    expect(empty.button).toMatchObject({ label: "Get demo USDC", kind: "faucet", disabled: false });
+    expect(view(game).button).toMatchObject({ kind: "deposit", disabled: false });
+
+    snap.wallet = { ...snap.wallet, usdc: 240, demo: 2_000, sol: 0.5 };
+    const funded = view(market);
+    expect(funded.header).toMatchObject({ balances: { usdc: "$240.00", demo: "$2,000.00" } });
+    expect(funded.button).toMatchObject({ kind: "buy", disabled: false });
+    expect(view(game).button).toMatchObject({ kind: "buy", disabled: false });
+  });
+
   it("shows Games and Streams value separately in the header, never summed", () => {
     const v = screen("live");
     expect(v.header).toEqual({
@@ -316,7 +346,7 @@ describe("detail panel and trade preview", () => {
     };
     const market = { kind: "market", id: "bonker-cap", mode: "buy" } as const;
     const game = { kind: "game", id: "ars-che", mode: "buy" } as const;
-    expect(base(s => (s.wallet.demo = 2), market)).toMatchObject({ label: "Get $100 demo USDC", kind: "faucet" });
+    expect(base(s => (s.wallet.demo = 2), market)).toMatchObject({ label: "Get demo USDC", kind: "faucet" });
     expect(base(s => (s.wallet.usdc = 3), game)).toMatchObject({ label: "Add USDC to trade Games", kind: "deposit" });
     expect(base(s => (s.wallet.sol = 0.001), game)).toMatchObject({ kind: "deposit" });
     expect(base(s => (s.wallet.ackGame = false), game)).toMatchObject({ label: "Continue", kind: "first-trade" });

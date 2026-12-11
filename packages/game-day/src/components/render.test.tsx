@@ -20,6 +20,16 @@ describe("GameDayScreen", () => {
     expect(html("live", initialUi({ tab: "games" }))).toContain("71¢");
   });
 
+  it("renders pending balances and a disabled Stream buy action for a signed-in Trader", () => {
+    const snap = sceneSnapshot("live");
+    snap.wallet = { ...snap.wallet, usdc: null, demo: null, sol: null };
+    const ui = initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" } });
+    const out = renderToString(<GameDayScreen view={buildScreen(snap, ui)} dispatch={() => {}} toast={null} />);
+    expect(out).toContain("USDC …");
+    expect(out).not.toContain("Demo $0.00");
+    expect(out).toMatch(/<button[^>]* disabled=""[^>]*>Loading balances…<\/button>/);
+  });
+
   it("renders the detail panels", () => {
     expect(html("live", initialUi({ detail: { kind: "game", id: "ars-che", mode: "buy" } }))).toContain("Buy YES · $10.00");
     expect(html("live", initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" } }))).toContain("Buy YES · $5.00");

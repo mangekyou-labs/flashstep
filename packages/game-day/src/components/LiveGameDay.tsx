@@ -288,9 +288,9 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
       wallet: {
         signedIn: !!me,
         via: me ? (account.via ?? me.via) : null,
-        usdc: b?.usdc ?? 0,
-        demo: b?.demo ?? 0,
-        sol: b?.sol ?? 0,
+        usdc: b?.usdc ?? null,
+        demo: b?.demo ?? null,
+        sol: b?.sol ?? null,
         ackStream: me?.acks.stream ?? false,
         ackGame: me?.acks.game ?? false,
         noDevnet: account.noDevnet,

@@ -630,6 +630,8 @@ function buildTicket(i: TicketInput): TicketView {
   const { snap, ui, isGame, mode, side } = i;
   const w = snap.wallet;
   const isFork = !isGame && forkMarket(snap);
+  const available = isGame || isFork ? w.usdc : w.demo;
+  const feeSol = isGame ? w.sol : 0;
   const feeRate = (isFork ? i.streamFeeBps ?? 500 : 200) / 10_000;
   const feeLabel = `Fee ${feeRate * 100}%`;
   const amountText = ui.amountText ?? (isGame ? "10" : "5");
@@ -701,9 +703,10 @@ function buildTicket(i: TicketInput): TicketView {
   else if (!isGame && w.noDevnet && w.signedIn)
     button = none("Your wallet doesn't support the demo network", "Sign in with email to use the embedded wallet.");
   else if (!w.signedIn) button = { label: "Sign in to trade", kind: "sign-in", disabled: false, note: null };
-  else if (isFork && w.usdc < amount + 0.01) button = none("Insufficient test USDC for the order and network fee");
-  else if (!isGame && !isFork && w.demo < amount) button = { label: "Get $100 demo USDC", kind: "faucet", disabled: false, note: null };
-  else if (isGame && (w.usdc < amount || w.sol < 0.005))
+  else if (available === null || feeSol === null) button = none("Loading balances…");
+  else if (isFork && available < amount + 0.01) button = none("Insufficient test USDC for the order and network fee");
+  else if (!isGame && !isFork && available < amount) button = { label: "Get demo USDC", kind: "faucet", disabled: false, note: null };
+  else if (isGame && (available < amount || feeSol < 0.005))
     button = { label: "Add USDC to trade Games", kind: "deposit", disabled: false, note: null };
   else if (isGame ? !w.ackGame : !w.ackStream)
     button = { label: isGame ? "Continue" : "I understand, continue", kind: "first-trade", disabled: false, note: null };
@@ -970,17 +973,19 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
 function buildHeader(snap: Snapshot, games: GameState[], streams: StreamState[]): HeaderView {
   if (!snap.wallet.signedIn) return { signedIn: false, title: "Game day" };
   const t = totals(games, streams);
+  const { usdc, demo } = snap.wallet;
+  const balance = (value: number | null) => value === null ? "…" : usd(value);
   if (forkMarket(snap)) return {
     signedIn: true,
     games: { label: "in positions", value: usd(t.real.value + t.demo.value), pl: snap.streamMarketMode === "fork-local" ? unknownMoney : signedMoney(t.real.pl + t.demo.pl + snap.realized.real + snap.realized.demo) },
     streams: null,
-    balances: { usdc: usd(snap.wallet.usdc + snap.wallet.demo), demo: null },
+    balances: { usdc: balance(usdc === null || demo === null ? null : usdc + demo), demo: null },
   };
   return {
     signedIn: true,
     games: { label: "in Games", value: usd(t.real.value), pl: signedMoney(t.real.pl + snap.realized.real) },
     streams: { label: "in Streams", value: usd(t.demo.value), pl: snap.liveDemoTrades ? unknownMoney : signedMoney(t.demo.pl + snap.realized.demo), tag: "Demo" },
-    balances: { usdc: usd(snap.wallet.usdc), demo: usd(snap.wallet.demo) },
+    balances: { usdc: balance(usdc), demo: balance(demo) },
   };
 }
 

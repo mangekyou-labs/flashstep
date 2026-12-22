@@ -8,6 +8,7 @@ export * from "./trade.ts";
 export * from "./wallet.ts";
 export * from "./rpc.ts";
 export * from "./execute.ts";
+export { within } from "./within.ts";
 export * from "./fork-open.ts";
 export * from "./fork-trade.ts";
 export { coSignSponsoredTransaction, getStreamFeePayer, koraStreamSponsor, SPONSOR_UNAVAILABLE } from "./sponsor.ts";

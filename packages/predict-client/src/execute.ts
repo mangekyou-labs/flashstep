@@ -3,7 +3,7 @@ import type { Address } from "@solana/kit";
 import type { SwapDirection } from "./instructions.ts";
 import { sendThroughTrustedRpc } from "./rpc.ts";
 import { coSignSponsoredTransaction, getStreamFeePayer, type StreamSponsor } from "./sponsor.ts";
-import { prepareTrade, type SimulationPort } from "./trade.ts";
+import { type Blockhash, prepareTrade, type SimulationPort } from "./trade.ts";
 import { assertTrustedRpc, walletSupportsDevnet } from "./wallet.ts";
 
 export class NoDevnetWallet extends Error {
@@ -29,11 +29,11 @@ export async function executeStreamTrade(a: {
   direction: SwapDirection;
   amountIn: bigint;
   toleranceBps?: number;
-  blockhash: { blockhash: string; lastValidBlockHeight: bigint };
+  blockhash: Blockhash | (() => Promise<Blockhash>);
   rpcUrl: string;
   trustedRpcs: readonly string[];
-  send?: (url: string, signedWire: string) => Promise<string>;
-}): Promise<{ signature: string; simulatedOutput: bigint; minOutput: bigint }> {
+  send?: (url: string, signedWire: string, lastValidBlockHeight: bigint) => Promise<string>;
+}): Promise<{ signature: string; simulatedOutput: bigint; minOutput: bigint; lastValidBlockHeight: bigint }> {
   if (!walletSupportsDevnet(a.wallet.account)) throw new NoDevnetWallet();
   assertTrustedRpc(a.rpcUrl, a.trustedRpcs);
   const trader = a.wallet.account.address;
@@ -43,6 +43,6 @@ export async function executeStreamTrade(a: {
     unsignedWire: t.unsignedWire, trader, payer, sponsor: a.sponsor,
     sign: (transaction, chain) => a.wallet.signTransaction({ chain, transaction }),
   });
-  const signature = await (a.send ?? ((url, w) => sendThroughTrustedRpc(url, a.trustedRpcs, w)))(a.rpcUrl, wire);
-  return { signature, simulatedOutput: t.simulatedOutput, minOutput: t.minOutput };
+  const signature = await (a.send ?? ((url, w) => sendThroughTrustedRpc(url, a.trustedRpcs, w)))(a.rpcUrl, wire, t.lastValidBlockHeight);
+  return { signature, simulatedOutput: t.simulatedOutput, minOutput: t.minOutput, lastValidBlockHeight: t.lastValidBlockHeight };
 }

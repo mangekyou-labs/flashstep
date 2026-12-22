@@ -4,13 +4,24 @@ import {
 import {
   coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, executeStreamTrade, getStreamFeePayer, isMarketAccount,
   marketPda, noMintPda, PREDICT_PROGRAM, prepareClaim, rpcSimulationPort,
-  sendThroughTrustedRpc, type StreamSponsor, TOKEN_PROGRAM, tokenAmount, tokenAta, yesMintPda,
+  sendThroughTrustedRpc, type StreamSponsor, TOKEN_PROGRAM, tokenAmount, tokenAta, within, yesMintPda,
 } from "@flashstep/predict-client";
 import type { Side, StreamMarketSource, StreamSource } from "~/screen-model";
 
 type SignedOrder = { wire: string; signature: ReturnType<typeof getSignatureFromTransaction>; lastValidBlockHeight: bigint };
 type Sign = (tx: Uint8Array, chain: string) => Promise<Uint8Array>;
 const decode = (wire: string) => Uint8Array.from(getBase64Encoder().encode(wire));
+/** A Devnet blockhash lasts about 37 seconds, so a signature that takes longer than this is already useless. */
+const SIGN_TIMEOUT_MS = 30_000;
+/** Logs each slow step to the console, so a stalled demo trade shows where it stopped. */
+async function timed<T>(step: string, work: Promise<T>): Promise<T> {
+  const start = performance.now();
+  try {
+    return await work;
+  } finally {
+    console.info(`[demo trade] ${step}: ${Math.round(performance.now() - start)} ms`);
+  }
+}
 const timeout = () => ({ abortSignal: AbortSignal.timeout(5000) });
 
 export async function readPredictHoldings(devnet: string, wallet: string) {
@@ -42,9 +53,14 @@ export function withPredictHoldings(streams: StreamSource[], holdings: ReadonlyM
   }) }));
 }
 
-export function livePredict(devnet: string, trusted: string, sponsor: StreamSponsor, collateralMint: Address) {
+export function livePredict(devnet: string, trusted: string, kora: StreamSponsor, collateralMint: Address) {
   const rpc = createSolanaRpc(devnet);
-  const port = rpcSimulationPort(devnet);
+  const chain = rpcSimulationPort(devnet);
+  const port: typeof chain = { ...chain, simulate: (wire, watch) => timed("simulate", chain.simulate(wire, watch)) };
+  const sponsor: StreamSponsor = {
+    getFeePayer: () => timed("fee payer", kora.getFeePayer()),
+    coSign: (payer, wire) => timed("co-sign", kora.coSign(payer, wire)),
+  };
   // The exact signed bytes remain tied to this wallet until the chain confirms or rejects them.
   const pending = new Map<string, SignedOrder>();
   const active = new Set<string>();
@@ -75,6 +91,8 @@ export function livePredict(devnet: string, trusted: string, sponsor: StreamSpon
   }) => {
     if (active.has(a.wallet)) throw new Error("Your previous demo action is still running.");
     active.add(a.wallet);
+    const sign: Sign = (tx, network) =>
+      timed("wallet signature", within(SIGN_TIMEOUT_MS, "Your wallet took too long to sign. Nothing was sent. Try again.", a.sign(tx, network)));
     try {
       const previous = pending.get(a.wallet);
       if (previous) {
@@ -92,10 +110,10 @@ export function livePredict(devnet: string, trusted: string, sponsor: StreamSpon
         account.yesMint !== await yesMintPda(market) || account.noMint !== await noMintPda(market)) {
         throw new Error("This market does not match its demo listing.");
       }
-      const blockhash = (await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(timeout())).value;
-      const send = async (_url: string, wire: string) => {
+      const getBlockhash = async () => (await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(timeout())).value;
+      const send = async (_url: string, wire: string, lastValidBlockHeight: bigint) => {
         const signature = getSignatureFromTransaction(getTransactionDecoder().decode(decode(wire)));
-        const tx = { wire, signature, lastValidBlockHeight: blockhash.lastValidBlockHeight };
+        const tx = { wire, signature, lastValidBlockHeight };
         pending.set(wallet, tx);
         return deliver(wallet, tx);
       };
@@ -105,11 +123,12 @@ export function livePredict(devnet: string, trusted: string, sponsor: StreamSpon
         const winner = account.winningSide === 1 ? account.yesMint : account.noMint;
         if (tokenAmount(await port.getAccountData(await tokenAta(wallet, winner))) <= 0n) throw new Error("You have no winning shares to claim here.");
         const payer = await getStreamFeePayer(sponsor, wallet);
+        const blockhash = await getBlockhash();
         const unsignedWire = await prepareClaim(port, {
           signer: wallet, feePayer: payer, market, collateralMint, blockhash,
         });
-        const wire = await coSignSponsoredTransaction({ unsignedWire, trader: wallet, payer, sign: a.sign, sponsor });
-        await send(trusted, wire);
+        const wire = await coSignSponsoredTransaction({ unsignedWire, trader: wallet, payer, sign, sponsor });
+        await send(trusted, wire, blockhash.lastValidBlockHeight);
         return "Demo USDC claim confirmed.";
       }
       const now = Math.floor(Date.now() / 1000);
@@ -127,9 +146,9 @@ export function livePredict(devnet: string, trusted: string, sponsor: StreamSpon
       const direction = a.side === "YES" ? (buying ? "UsdcToYes" : "YesToUsdc") : (buying ? "UsdcToNo" : "NoToUsdc");
       await executeStreamTrade({
         port, sponsor,
-        wallet: { account: { address: wallet, chains: [DEVNET_CHAIN] }, signTransaction: ({ transaction, chain }) => a.sign(transaction, chain) },
+        wallet: { account: { address: wallet, chains: [DEVNET_CHAIN] }, signTransaction: ({ transaction, chain }) => sign(transaction, chain) },
         market, creator: account.authority, collateralMint, direction, amountIn,
-        toleranceBps: Math.round(a.tolerancePct * 100), blockhash, rpcUrl: trusted, trustedRpcs: [trusted], send,
+        toleranceBps: Math.round(a.tolerancePct * 100), blockhash: getBlockhash, rpcUrl: trusted, trustedRpcs: [trusted], send,
       });
       return buying ? "Demo buy confirmed." : "Demo sell confirmed.";
     } finally {

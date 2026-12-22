@@ -110,7 +110,10 @@ async function fixture({
   return { action, walletRequests, submitted, simulated, payer, trader, sponsor: koraStreamSponsor(kora, fetchFn) };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("live Phase 1 Stream transactions", () => {
   it("claims using the sponsored, simulated message and submits the two signatures to the trusted RPC", async () => {
@@ -130,6 +133,22 @@ describe("live Phase 1 Stream transactions", () => {
     await expect(trade(f.action)).resolves.toBe("Previous demo transaction confirmed.");
     expect(f.submitted).toEqual([f.submitted[0], f.submitted[0]]);
     expect(f.walletRequests).toHaveLength(1);
+  });
+
+  it("gives up on a wallet that never signs, sends nothing, and lets the Trader try again", async () => {
+    const f = await fixture();
+    const trade = livePredict(devnet, trusted, f.sponsor, DEVNET_MUSDC);
+    let asked = () => {};
+    const signing = new Promise<void>(resolve => (asked = resolve));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const stalled = trade({ ...f.action, sign: () => (asked(), new Promise<never>(() => {})) });
+    const refused = expect(stalled).rejects.toThrow("Your wallet took too long to sign. Nothing was sent. Try again.");
+    await signing;
+    await vi.advanceTimersByTimeAsync(30_000);
+    await refused;
+    vi.useRealTimers();
+    expect(f.submitted).toHaveLength(0);
+    await expect(trade(f.action)).resolves.toBe("Demo buy confirmed.");
   });
 
   it("shows the sponsorship refusal without sending a transaction to the trusted RPC", async () => {

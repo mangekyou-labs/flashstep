@@ -49,6 +49,8 @@ export type PreparedTrade = {
   minOutput: bigint;
   unitsConsumed: number;
   accountKeys: Address[];
+  /** The last block that can include the unsigned transaction. */
+  lastValidBlockHeight: bigint;
 };
 
 export const tokenAmount = (d: Uint8Array | null) => (d && d.length >= 72 ? new DataView(d.buffer, d.byteOffset).getBigUint64(64, true) : 0n);
@@ -69,7 +71,8 @@ export async function prepareTrade(
     direction: SwapDirection;
     amountIn: bigint;
     toleranceBps?: number;
-    blockhash: { blockhash: string; lastValidBlockHeight: bigint };
+    /** Pass a function to have the transaction the wallet signs built on a blockhash fetched during the probe. */
+    blockhash: Blockhash | (() => Promise<Blockhash>);
   },
 ): Promise<PreparedTrade> {
   const me = a.signer.address;
@@ -85,27 +88,28 @@ export async function prepareTrade(
     throw new Error("Invalid Stream slippage");
   }
   const setup = await setupAccounts(a.feePayer, me, a.collateralMint, yes, no);
-  const build = async (min: bigint) => buildUnsigned(a.feePayer, a.blockhash, [
+  const getBlockhash = async () => (typeof a.blockhash === "function" ? a.blockhash() : a.blockhash);
+  const build = async (min: bigint, blockhash: Blockhash) => buildUnsigned(a.feePayer, blockhash, [
     ...setup,
     await swapIx({ signer: me, market: a.market, direction: a.direction, amountIn: a.amountIn, minOutput: min, creator: a.creator, collateralMint: a.collateralMint }),
   ]);
 
   // 1. a probe with no bound, to learn what the chain would give right now
-  const probe = await build(0n);
-  const p = await port.simulate(probe.wire, [outAta]);
+  const probe = await build(0n, await getBlockhash());
+  const [p, blockhash] = await Promise.all([port.simulate(probe.wire, [outAta]), getBlockhash()]);
   if (p.err) throw new TradeRefused(`Simulation failed: ${reason(p.err, p.logs)}`, p.err, p.logs);
   const simulatedOutput = tokenAmount(p.accounts[0] ?? null) - before;
   if (simulatedOutput <= 0n) throw new TradeRefused("This trade would give you nothing.", null, p.logs);
 
   // 2. the exact transaction the wallet will be asked to sign, with the bound
   const min = minOutput(simulatedOutput, a.toleranceBps ?? DEFAULT_TOLERANCE_BPS);
-  const final = await build(min);
+  const final = await build(min, blockhash);
   const f = await port.simulate(final.wire, [outAta]);
   if (f.err) throw new TradeRefused(`Simulation failed: ${reason(f.err, f.logs)}`, f.err, f.logs);
-  return { unsignedWire: final.wire, messageBytes: Uint8Array.from(final.tx.messageBytes), simulatedOutput, minOutput: min, unitsConsumed: f.unitsConsumed, accountKeys: final.keys };
+  return { unsignedWire: final.wire, messageBytes: Uint8Array.from(final.tx.messageBytes), simulatedOutput, minOutput: min, unitsConsumed: f.unitsConsumed, accountKeys: final.keys, lastValidBlockHeight: blockhash.lastValidBlockHeight };
 }
 
-type Blockhash = { blockhash: string; lastValidBlockHeight: bigint };
+export type Blockhash = { blockhash: string; lastValidBlockHeight: bigint };
 
 function buildUnsigned(payer: Address, blockhash: Blockhash, ixs: Instruction[]) {
   const tx = compileTransaction(pipe(

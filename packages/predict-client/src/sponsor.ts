@@ -3,6 +3,7 @@ import {
   getPublicKeyFromAddress, getTransactionDecoder, isAddress, verifySignature,
 } from "@solana/kit";
 import { DEVNET_CHAIN } from "./wallet.ts";
+import { within } from "./within.ts";
 
 export type StreamSponsor = {
   getFeePayer(): Promise<Address>;
@@ -28,7 +29,7 @@ function sameBytes(a: ArrayLike<number>, b: ArrayLike<number>) {
  */
 export function koraStreamSponsor(url: string, fetchFn: typeof fetch = fetch, getAuthToken?: () => Promise<string | null>): StreamSponsor {
   async function call(id: number, method: string, params: [] | Record<string, string | boolean>) {
-    const token = getAuthToken ? await getAuthToken().catch(() => null) : undefined;
+    const token = getAuthToken ? await within(10_000, "Checking your sign-in took too long. Nothing was sent. Try again.", getAuthToken().catch(() => null)) : undefined;
     if (token === null) throw new Error("Sign in to use the demo fee sponsor.");
     const response = await fetchFn(url, {
       method: "POST",

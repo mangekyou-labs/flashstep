@@ -87,6 +87,25 @@ describe("a Stream trade end to end", () => {
     }
   });
 
+  it("signs a blockhash fetched after the probe, because Devnet blockhashes last well under a minute", async () => {
+    const f = await fixture(["solana:devnet"]);
+    const a = await args(f);
+    const fresh = "4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi";
+    const simulated: string[] = [];
+    const { simulate } = a.port;
+    a.port.simulate = (wire, watch) => (simulated.push(wire), simulate(wire, watch));
+    let fetches = 0;
+    const r = await executeStreamTrade({ ...a, blockhash: async () => ({ blockhash: ++fetches === 1 ? BLOCKHASH.blockhash : fresh, lastValidBlockHeight: BigInt(fetches) }) });
+    const lifetime = (tx: Uint8Array) => {
+      const message = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(tx).messageBytes);
+      return "lifetimeToken" in message ? message.lifetimeToken : undefined;
+    };
+    expect(fetches).toBe(2);
+    expect(lifetime(f.calls[0].tx)).toBe(fresh);
+    expect(r.lastValidBlockHeight).toBe(2n);
+    expect(f.calls[0].tx).toEqual(Uint8Array.from(getBase64Encoder().encode(simulated.at(-1)!)));
+  });
+
   it("a wallet without devnet gets 'Your wallet doesn't support the demo network' and is never asked to sign", async () => {
     const f = await fixture(["solana:mainnet"]);
     await expect(executeStreamTrade(await args(f))).rejects.toThrow(NoDevnetWallet);

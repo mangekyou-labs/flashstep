@@ -27,11 +27,13 @@ describe("vetting a transaction Kora is asked to sign", () => {
     const w = await world();
     const ctx = w.ctx([w.stream({ resolved: true })]);
     expect(await vetTransaction(await w.sign(await w.claim()), ctx)).toMatchObject({ ok: true, kind: "claim" });
+    // No deadline: Predict has none, so a Trader who comes back after days can still claim.
+    expect(await vetTransaction(await w.sign(await w.claim()), { ...ctx, now: 2_000_000_000 + 30 * 86_400 })).toMatchObject({ ok: true, kind: "claim" });
   });
 });
 
 import { AccountRole, generateKeyPairSigner, getBase64EncodedWireTransaction, getTransactionDecoder } from "@solana/kit";
-import { createAtaIdempotentIx, depositLiquidityIx, setComputeUnitLimitIx } from "@flashstep/predict-client";
+import { createAtaIdempotentIx, depositLiquidityIx, redeemPairIx, setComputeUnitLimitIx } from "@flashstep/predict-client";
 import { custom, DEMO_MINT, transferFrom, traderSigns, world as makeWorld } from "./helpers.ts";
 import { MEMO_PROGRAM, PRIVY_CHECK_MEMO } from "../src/vet.ts";
 
@@ -138,7 +140,7 @@ describe("what the gateway refuses", () => {
       ixs: [setComputeUnitLimitIx(200_000), await createAtaIdempotentIx(w.payer.address, w.trader.address, DEMO_MINT), await createAtaIdempotentIx(w.payer.address, w.trader.address, DEMO_MINT), await createAtaIdempotentIx(w.payer.address, w.trader.address, DEMO_MINT),
         await depositLiquidityIx({ signer: w.trader.address, market: w.market.address, amount: 1n, collateralMint: DEMO_MINT })],
     });
-    expect(await vetTransaction(wire, w.ctx())).toMatchObject(refused("only swap and claim_winnings"));
+    expect(await vetTransaction(wire, w.ctx())).toMatchObject(refused("only swap, claim_winnings and redeem_pair"));
   });
 
   it("refuses a transaction that uses a lookup table", async () => {
@@ -151,6 +153,77 @@ describe("what the gateway refuses", () => {
       transform: m => compressTransactionMessageUsingAddressLookupTables(m, { [lut]: [readonly] }),
     });
     expect(await vetTransaction(wire, w.ctx())).toMatchObject(refused("lookup tables"));
+  });
+});
+
+describe("redeeming pairs", () => {
+  const ENDED = 2_000_000_000; // the fixture market's end
+  /** The Trader's balances on the stuck Devnet market of 2026-12-22. */
+  const YES = 10_451_584n;
+  const NO = 10_057_135n;
+  async function vet(over: { amount?: bigint; yes?: bigint; no?: bigint; now?: number; resolved?: boolean; markets?: []; wire?: (w: Awaited<ReturnType<typeof makeWorld>>) => Promise<string> } = {}) {
+    const w = await makeWorld();
+    const wire = over.wire ? await over.wire(w) : await w.sign(await w.redeem(over.amount ?? NO));
+    const vetted = await vetTransaction(wire, {
+      ...w.ctx(over.markets ?? [w.stream({ resolved: over.resolved ?? false })]), now: over.now ?? ENDED + 40, tokenBalance: await w.holding(over.yes ?? YES, over.no ?? NO),
+    });
+    return { w, vetted };
+  }
+  /** A redemption put together by hand, for the shapes the real builder will not produce. */
+  const byHand = async (w: Awaited<ReturnType<typeof makeWorld>>, amount: bigint, change: (accounts: NonNullable<Awaited<ReturnType<typeof redeemPairIx>>["accounts"]>[number][]) => void = () => {}) => {
+    const trader = w.trader.address;
+    const mints = [await yesMintPda(w.market.address), await noMintPda(w.market.address), DEMO_MINT];
+    const ix = await redeemPairIx({ signer: trader, market: w.market.address, collateralMint: DEMO_MINT, amount });
+    const accounts = [...ix.accounts!];
+    change(accounts);
+    return custom({
+      payer: w.payer.address, signers: [w.trader],
+      ixs: [setComputeUnitLimitIx(200_000), ...await Promise.all(mints.map(mint => createAtaIdempotentIx(w.payer.address, trader, mint))), { ...ix, accounts }],
+    });
+  };
+
+  it("allows the whole smaller side of an ended, unresolved market, whichever side that is", async () => {
+    const { w, vetted } = await vet();
+    expect(vetted).toMatchObject({ ok: true, kind: "redeem", trader: w.trader.address, market: w.market.address });
+    expect((await vet({ yes: NO, no: YES })).vetted).toMatchObject({ ok: true, kind: "redeem" });
+  });
+
+  it("allows it years after the end", async () => {
+    expect((await vet({ now: ENDED + 3 * 365 * 86_400 })).vetted).toMatchObject({ ok: true, kind: "redeem" });
+  });
+
+  it("refuses a zero amount", async () => {
+    expect((await vet({ wire: w => byHand(w, 0n) })).vetted).toMatchObject(refused("at least one"));
+  });
+
+  it("refuses one base unit more than the smaller balance", async () => {
+    expect((await vet({ amount: NO + 1n })).vetted).toMatchObject(refused("more pairs than the Trader holds"));
+    expect((await vet({ amount: NO + 1n, yes: NO, no: YES })).vetted).toMatchObject(refused("more pairs than the Trader holds"));
+    expect((await vet({ amount: 1n, no: 0n })).vetted).toMatchObject(refused("more pairs than the Trader holds"));
+  });
+
+  it("refuses when the balances cannot be read", async () => {
+    const w = await makeWorld();
+    const ctx = { ...w.ctx(), now: ENDED + 40, tokenBalance: async () => { throw new Error("RPC down"); } };
+    expect(await vetTransaction(await w.sign(await w.redeem(NO)), ctx)).toMatchObject(refused("balances could not be read"));
+  });
+
+  it("refuses an unknown market", async () => {
+    expect((await vet({ markets: [] })).vetted).toMatchObject(refused("current Stream market"));
+  });
+
+  it("allows the hand-built equivalent, and refuses it with any one account changed", async () => {
+    expect((await vet({ wire: w => byHand(w, NO) })).vetted).toMatchObject({ ok: true, kind: "redeem" });
+    const stranger = (await generateKeyPairSigner()).address;
+    for (const i of [2, 3, 4, 5, 6, 7, 8, 9]) { // 0 is the signer and 1 the market, both covered elsewhere
+      const { vetted } = await vet({ wire: w => byHand(w, NO, accounts => void (accounts[i] = { ...accounts[i], address: stranger })) });
+      expect(vetted, `account ${i}`).toMatchObject(refused("exact transaction"));
+    }
+  });
+
+  it("refuses before the market ends, and after it resolves, when a claim pays everything", async () => {
+    expect((await vet({ now: ENDED - 1 })).vetted).toMatchObject(refused("has not ended"));
+    expect((await vet({ resolved: true })).vetted).toMatchObject(refused("resolved"));
   });
 });
 

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Authorization gateway in front of a private Kora: sponsors only exact Predict buy, sell and claim transactions for current Stream markets",
+  "description": "Authorization gateway in front of a private Kora: sponsors only exact Predict buy, sell, claim and pair redemption transactions for current Stream markets",
   "scripts": {
     "start": "node src/main.ts",
     "test": "vitest run",

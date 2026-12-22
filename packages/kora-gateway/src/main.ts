@@ -1,4 +1,5 @@
 import { type Address, createSolanaRpc, getBase64Encoder } from "@solana/kit";
+import { TOKEN_PROGRAM, tokenAmount } from "@flashstep/predict-client";
 import { streamMarketCatalog } from "./catalog.ts";
 import { createBudget } from "./budget.ts";
 import { loadConfig } from "./config.ts";
@@ -19,12 +20,15 @@ await startGateway({
   ...c,
   authenticate: createPrivyVerifier({ appId: c.privyAppId, verificationKey: c.privyVerificationKey }),
   accountExists: async a => (await chain.getAccount(a)) !== null,
+  async tokenBalance(a) {
+    const account = await chain.getAccount(a);
+    return account?.owner === TOKEN_PROGRAM ? tokenAmount(account.data) : 0n;
+  },
   budget: createBudget(c.budget),
   findMarket: streamMarketCatalog({
     jobsFile: c.jobsFile,
     collateralMint: c.collateralMint,
     authorities: c.authorities,
-    claimGraceSecs: c.claimGraceSecs,
     chain,
   }),
   now: () => Date.now() / 1000,

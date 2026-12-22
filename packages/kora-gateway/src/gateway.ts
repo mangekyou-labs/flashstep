@@ -18,8 +18,10 @@ export type GatewayConfig = Pick<Config, "port" | "koraUrl" | "koraApiKey" | "pa
   authenticate: PrivyVerifier;
   /** Whether a token account already exists, so only accounts the sponsor would create count against the cap. */
   accountExists(a: Address): Promise<boolean>;
+  /** The base units a token account holds, 0 if it does not exist. Throws if the chain cannot be read. */
+  tokenBalance: VetContext["tokenBalance"];
   /** Unix seconds. */
-  now?: () => number;
+  now: () => number;
   fetchFn?: typeof fetch;
 };
 
@@ -79,7 +81,8 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
     const pin = c.payer;
     if (params.signer_key !== pin) throw new RpcError(-32602, "signer_key must be the payer returned by getPayerSigner");
     const vetted = await vetTransaction(params.transaction, {
-      payer: pin, collateralMint: c.collateralMint, maxComputeUnits: c.maxComputeUnits, allowMemo: c.allowMemo, findMarket: c.findMarket, now: c.now?.(),
+      payer: pin, collateralMint: c.collateralMint, maxComputeUnits: c.maxComputeUnits, allowMemo: c.allowMemo, findMarket: c.findMarket,
+      tokenBalance: c.tokenBalance, now: c.now(),
     });
     if (!vetted.ok) throw new RpcError(-32003, `Not sponsored: ${vetted.reason}`);
     // The Trader is the signer whose signature vetting verified. They must be the user's own embedded wallet.

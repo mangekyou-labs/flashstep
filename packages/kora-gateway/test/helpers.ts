@@ -2,7 +2,7 @@ import {
   address, type Address, type Blockhash, generateKeyPairSigner, getBase64EncodedWireTransaction, getTransactionDecoder, partiallySignTransaction,
   type KeyPairSigner,
 } from "@solana/kit";
-import { FAUCET_DEMO_MINT, prepareClaim, STREAM_TRADE_COMPUTE_UNITS, prepareTrade, type SimulationPort, type SwapDirection } from "@flashstep/predict-client";
+import { FAUCET_DEMO_MINT, prepareClaim, prepareRedeemPairs, STREAM_TRADE_COMPUTE_UNITS, prepareTrade, type SimulationPort, type SwapDirection, tokenAta, noMintPda, yesMintPda } from "@flashstep/predict-client";
 import type { StreamMarket } from "../src/vet.ts";
 
 /** The Phase 1 Demo USDC mint. The gateway takes it from config, so tests pass it in like the operator would. */
@@ -41,14 +41,24 @@ export async function world() {
       direction, amountIn: over.amountIn ?? 5_000_000n, blockhash: BLOCKHASH,
     })).unsignedWire;
   const claim = () => prepareClaim(port, { signer: trader.address, feePayer: payer.address, market: market.address, collateralMint: DEMO_MINT, blockhash: BLOCKHASH });
+  /** A redemption of `amount` pairs from the real builder, which takes the amount from the balances it reads. */
+  const redeem = async (amount: bigint) =>
+    (await prepareRedeemPairs({ ...port, getAccountData: async () => tokenBytes(amount) }, { signer: trader.address, feePayer: payer.address, market: market.address, collateralMint: DEMO_MINT, blockhash: BLOCKHASH })).unsignedWire;
+  /** What the gateway reads on chain: the Trader's YES and NO, and nothing in any other account. */
+  const holding = async (yes: bigint, no: bigint) => {
+    const [yesAta, noAta] = await Promise.all([yesMintPda(market.address), noMintPda(market.address)].map(async m => tokenAta(trader.address, await m)));
+    return async (a: Address) => (a === yesAta ? yes : a === noAta ? no : 0n);
+  };
   const ctx = (markets: StreamMarket[] = [stream()]) => ({
     payer: payer.address,
     collateralMint: DEMO_MINT,
     maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS,
     allowMemo: false,
     findMarket: async (a: Address) => markets.find(m => m.market === a) ?? null,
+    tokenBalance: async (_a: Address) => 0n,
+    now: 1_000,
   });
-  return { payer, trader, authority, market, stream, sign, trade, claim, ctx };
+  return { payer, trader, authority, market, stream, sign, trade, claim, redeem, holding, ctx };
 }
 
 import {

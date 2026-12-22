@@ -11,7 +11,7 @@ import {
   verifySignature,
 } from "@solana/kit";
 import {
-  claimWinningsIx, createAtaIdempotentIx, noMintPda, PREDICT_PROGRAM, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda,
+  claimWinningsIx, createAtaIdempotentIx, noMintPda, PREDICT_PROGRAM, redeemPairIx, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda,
 } from "@flashstep/predict-client";
 
 /** A market the gateway knows to be a current Stream market, as read from the chain. */
@@ -26,13 +26,15 @@ export type VetContext = {
   allowMemo: boolean;
   /** `null` unless the address is a current Stream market (and its authority is an expected one). */
   findMarket(market: Address): Promise<StreamMarket | null>;
-  /** Unix seconds. Buys and sells stop at the market's end. */
-  now?: number;
+  /** Base units a token account holds on chain, 0 if it does not exist. Read only for a pair redemption. */
+  tokenBalance(tokenAccount: Address): Promise<bigint>;
+  /** Unix seconds. Buys and sells stop at the market's end, and redemptions start there. */
+  now: number;
 };
 
 export type Vetted =
   /** `atas` are the Trader token accounts the transaction would create, at the sponsor's expense, if they do not exist yet. */
-  | { ok: true; kind: "buy" | "sell" | "claim"; trader: Address; market: Address; maxLamports: bigint; atas: Address[] }
+  | { ok: true; kind: "buy" | "sell" | "claim" | "redeem"; trader: Address; market: Address; maxLamports: bigint; atas: Address[] }
   | { ok: true; kind: "memo"; trader: Address; maxLamports: bigint }
   | { ok: false; reason: string };
 
@@ -45,6 +47,7 @@ export const PRIVY_CHECK_MEMO = "privy+kora check";
 const COMPUTE_BUDGET = address("ComputeBudget111111111111111111111111111111");
 const DISC_SWAP = Uint8Array.of(248, 198, 158, 145, 225, 117, 135, 200);
 const DISC_CLAIM = Uint8Array.of(161, 215, 24, 59, 14, 236, 242, 221);
+const DISC_REDEEM = Uint8Array.of(157, 102, 125, 192, 31, 48, 165, 114);
 const DIRECTIONS: SwapDirection[] = ["UsdcToYes", "UsdcToNo", "YesToUsdc", "NoToUsdc"];
 
 const startsWith = (data: ArrayLike<number>, prefix: Uint8Array) => prefix.every((b, i) => data[i] === b);
@@ -97,10 +100,10 @@ function vetMemo({ tx, trader, blockhash }: Decoded, ctx: VetContext): Vetted {
   return sameBytes(expected, tx.messageBytes) ? { ok: true, kind: "memo", trader, maxLamports: 2n * SIGNATURE_FEE_LAMPORTS } : no("only the Privy check memo is sponsored");
 }
 
-/** Step 3: a Predict buy, sell or claim, rebuilt with the real builders and compared byte for byte. */
+/** Step 3: a Predict buy, sell, claim or pair redemption, rebuilt with the real builders and compared byte for byte. */
 async function vetPredict({ tx, trader, ixs, blockhash }: Decoded, ctx: VetContext): Promise<Vetted> {
   const last = ixs.at(-1);
-  if (ixs.length !== 5 || !last || last.program !== PREDICT_PROGRAM) return no("the transaction is not a Predict buy, sell or claim");
+  if (ixs.length !== 5 || !last || last.program !== PREDICT_PROGRAM) return no("the transaction is not a Predict buy, sell, claim or pair redemption");
   const [limit] = ixs;
   if (limit.program !== COMPUTE_BUDGET || limit.data.length !== 5 || limit.data[0] !== 2) return no("the first instruction must set the compute unit limit");
   const units = new DataView(limit.data.buffer, limit.data.byteOffset).getUint32(1, true);
@@ -114,13 +117,14 @@ async function vetPredict({ tx, trader, ixs, blockhash }: Decoded, ctx: VetConte
   const [yesMint, noMint] = await Promise.all([yesMintPda(market.market), noMintPda(market.market)]);
   const setup = [setComputeUnitLimitIx(units), ...await Promise.all([yesMint, noMint, ctx.collateralMint].map(mint => createAtaIdempotentIx(ctx.payer, trader, mint)))];
 
-  let kind: "buy" | "sell" | "claim";
+  let kind: "buy" | "sell" | "claim" | "redeem";
+  let pairs = 0n;
   let action: Instruction;
   if (startsWith(last.data, DISC_SWAP)) {
     if (last.data.length !== 25) return no("the swap data is malformed");
     const direction = DIRECTIONS[last.data[8]];
     if (!direction) return no("the swap direction is unknown");
-    if (market.resolved || (ctx.now !== undefined && ctx.now >= market.endTs)) return no("this market no longer takes trades");
+    if (market.resolved || ctx.now >= market.endTs) return no("this market no longer takes trades");
     const view = new DataView(last.data.buffer, last.data.byteOffset);
     kind = direction.startsWith("Usdc") ? "buy" : "sell";
     action = await swapIx({
@@ -131,13 +135,26 @@ async function vetPredict({ tx, trader, ixs, blockhash }: Decoded, ctx: VetConte
     if (!market.resolved) return no("this market is not resolved, so there is nothing to claim");
     kind = "claim";
     action = await claimWinningsIx({ signer: trader, market: market.market, collateralMint: ctx.collateralMint });
+  } else if (startsWith(last.data, DISC_REDEEM)) {
+    if (last.data.length !== 16) return no("the redemption data is malformed");
+    if (market.resolved) return no("this market is resolved, so claim instead of redeeming pairs");
+    if (ctx.now < market.endTs) return no("this market has not ended, so its pairs cannot be redeemed yet");
+    pairs = new DataView(last.data.buffer, last.data.byteOffset).getBigUint64(8, true);
+    if (pairs === 0n) return no("a redemption must be of at least one base unit");
+    kind = "redeem";
+    action = await redeemPairIx({ signer: trader, market: market.market, collateralMint: ctx.collateralMint, amount: pairs });
   } else {
-    return no("only swap and claim_winnings are sponsored");
+    return no("only swap, claim_winnings and redeem_pair are sponsored");
   }
 
   const expected = compile(ctx.payer, blockhash, [...setup, action]);
   if (!sameBytes(expected, tx.messageBytes)) return no("the transaction is not the exact transaction the Game Day builders produce for this Trader");
   const atas = await Promise.all([yesMint, noMint, ctx.collateralMint].map(mint => tokenAta(trader, mint)));
+  if (kind === "redeem") {
+    const held = await Promise.all([atas[0], atas[1]].map(a => ctx.tokenBalance(a))).catch(() => null);
+    if (!held) return no("the Trader's balances could not be read, try again");
+    if (held.some(balance => pairs > balance)) return no("the redemption is for more pairs than the Trader holds");
+  }
   return { ok: true, kind, trader, market: market.market, maxLamports: 2n * SIGNATURE_FEE_LAMPORTS + 3n * ATA_RENT_LAMPORTS, atas };
 }
 

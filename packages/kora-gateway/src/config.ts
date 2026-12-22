@@ -20,7 +20,6 @@ export type Config = {
   devnetRpc: string;
   authorities: Address[];
   maxComputeUnits: number;
-  claimGraceSecs: number;
   allowMemo: boolean;
   budget: BudgetLimits;
 };
@@ -67,7 +66,6 @@ export function loadConfig(env: Env): Config {
     devnetRpc: env.DEVNET_RPC?.trim() || "https://api.devnet.solana.com",
     authorities: authorities.map(a => addr("MARKET_AUTHORITIES", a)),
     maxComputeUnits: int(env, "MAX_COMPUTE_UNITS", STREAM_TRADE_COMPUTE_UNITS),
-    claimGraceSecs: int(env, "CLAIM_GRACE_SECS", 86_400),
     allowMemo: env.ALLOW_PRIVY_MEMO === "1" || env.ALLOW_PRIVY_MEMO === "true",
     budget: {
       perWalletTxs: int(env, "WALLET_TXS", 20),

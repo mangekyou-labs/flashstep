@@ -44,7 +44,7 @@ describe("current Stream markets", () => {
         return a === market ? { owner: over.owner ?? PREDICT_PROGRAM, data: marketAccount({ authority: over.authority ?? authority, marketId: over.id ?? 7n, collateralMint: over.collateralMint ?? DEMO_MINT, endTs: 1_000 }) } : null;
       },
     };
-    const catalogOf = (jobsFile: string) => streamMarketCatalog({ jobsFile, chain, collateralMint: DEMO_MINT, authorities: [authority], now: () => 1_100, claimGraceSecs: 3_600 });
+    const catalogOf = (jobsFile: string) => streamMarketCatalog({ jobsFile, chain, collateralMint: DEMO_MINT, authorities: [authority] });
     return { find: catalogOf(file), catalogOf, market, authority };
   }
 
@@ -71,9 +71,9 @@ describe("current Stream markets", () => {
     expect(await s.find(s.market)).toBeNull();
   });
 
-  it("does not know a market after its claim grace has passed", async () => {
-    const s = await setup([job({}, 1_100 - 3_601)]);
-    expect(await s.find(s.market)).toBeNull();
+  it("still knows a market years after its end pin, so its Traders can claim or redeem", async () => {
+    const s = await setup([job({}, 1)]); // pinned in 1970
+    expect(await s.find(s.market)).toMatchObject({ market: s.market });
   });
 
   it("leaves fork jobs alone: those markets are not Predict's", async () => {
@@ -91,7 +91,7 @@ describe("current Stream markets", () => {
 
   it("knows nothing when the jobs file is missing", async () => {
     const s = await setup([job({}, 1_030)]);
-    const find = streamMarketCatalog({ jobsFile: join(dir, "none.json"), chain: { getAccount: async () => null }, collateralMint: DEMO_MINT, authorities: [s.authority], now: () => 1, claimGraceSecs: 1 });
+    const find = streamMarketCatalog({ jobsFile: join(dir, "none.json"), chain: { getAccount: async () => null }, collateralMint: DEMO_MINT, authorities: [s.authority] });
     expect(await find(s.market)).toBeNull();
   });
 });

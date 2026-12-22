@@ -16,7 +16,7 @@ type KoraCall = { method: string; params: Record<string, unknown>; apiKey: strin
 const keys = privyKeys();
 const LIMITS = { perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, perWalletAtas: 9, windowSecs: 3600 };
 
-async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof createBudget>[0]; koraDown?: boolean; koraPayer?: string; markets?: "none"; existing?: boolean } = {}) {
+async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof createBudget>[0]; koraDown?: boolean; koraPayer?: string; markets?: "none"; existing?: boolean; now?: number; resolved?: boolean; holds?: [yes: bigint, no: bigint] } = {}) {
   const w = await world();
   const calls: KoraCall[] = [];
   const kora: typeof fetch = async (_url, init) => {
@@ -31,11 +31,12 @@ async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof cre
   const server = await startGateway({
     port: 0, koraUrl: "http://kora.internal", payer: w.payer.address, koraApiKey: KEY, fetchFn: kora, allowedOrigins: [ORIGIN],
     collateralMint: w.ctx().collateralMint, maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS, allowMemo: over.allowMemo ?? false,
-    findMarket: over.markets === "none" ? async () => null : w.ctx().findMarket,
+    findMarket: over.markets === "none" ? async () => null : w.ctx([w.stream({ resolved: over.resolved ?? false })]).findMarket,
     budget: createBudget(over.budget ?? LIMITS),
     authenticate: createPrivyVerifier({ appId: APP_ID, verificationKey: keys.pem }),
     accountExists: async () => over.existing ?? false,
-    now: () => 1_000,
+    tokenBalance: await w.holding(...(over.holds ?? [0n, 0n])),
+    now: () => over.now ?? 1_000,
   });
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const asTrader = { origin: ORIGIN, authorization: `Bearer ${mintIdentityToken(keys.privateKey, [w.trader.address])}` };
@@ -77,6 +78,20 @@ describe("the sponsorship gateway", () => {
     const r = await g.rpc("signTransaction", { transaction: wire, signer_key: g.w.payer.address, sig_verify: false });
     expect(r.body.error.message).toContain("current Stream market");
     expect(g.calls.filter(c => c.method === "signTransaction")).toEqual([]);
+  });
+
+  it("co-signs a claim and a pair redemption days after the market ended, and no longer a buy", async () => {
+    const now = 2_000_000_000 + 3 * 86_400;
+    const sign = async (g: Awaited<ReturnType<typeof boot>>, unsigned: string) =>
+      (await g.rpc("signTransaction", { transaction: await g.w.sign(unsigned), signer_key: g.w.payer.address, sig_verify: false })).body;
+    const settled = await boot({ now, resolved: true });
+    expect((await sign(settled, await settled.w.claim())).result.signer_pubkey).toBe(settled.w.payer.address);
+    const stuck = await boot({ now, holds: [10_451_584n, 10_057_135n] });
+    expect((await sign(stuck, await stuck.w.redeem(10_057_135n))).result.signer_pubkey).toBe(stuck.w.payer.address);
+    const signed = stuck.calls.length;
+    expect((await sign(stuck, await stuck.w.redeem(10_057_136n))).error.message).toContain("more pairs than the Trader holds");
+    expect((await sign(stuck, await stuck.w.trade())).error.message).toContain("no longer takes trades");
+    expect(stuck.calls.length).toBe(signed); // Kora was not asked
   });
 
   it("refuses a signer_key that is not the pinned payer", async () => {

@@ -1,0 +1,36 @@
+# 33: Redeem YES and NO pairs, and claim after a day
+
+**Source:** [Ticket 17](17-demo-rehearsal.md), hosted run of 2026-12-22. [The spec](../../memecoin-game-day/spec.md), story 65.
+
+**Blocked by:** None (can start immediately)
+
+**Status:** ready-for-agent
+
+**Assignee:** none
+
+**Skills:** `solana-dev`, `mattpocock-skills:tdd`.
+
+**Why:** the app tells Traders that if a market is never resolved, the only way out is pair redemption: 1 YES + 1 NO redeems for $1. There is no way to do it in the app. The Kora gateway also refuses it, because it sponsors only swaps and claims, so a Trader at zero SOL has no way out at all.
+
+The same Trader has a second dead end. The gateway stops sponsoring a market `CLAIM_GRACE_SECS` after its end pin, 24 hours by default. Predict has no claim deadline, but a Trader at zero SOL who comes back after a day cannot claim.
+
+**What to build:** a **Redeem pairs** action, sponsored like a claim, and a sponsorship window that does not strand Traders.
+
+## Work
+
+- `predict-client`: a `redeem_pair` builder. The instruction is in `idl/pm_amm.json`: `amount: u64`, and the same accounts as a claim. The amount is the smaller of the YES and NO balances, in base units.
+- `kora-gateway`: allow exactly that transaction, checked byte for byte like the others, for a market it knows. Refuse zero and any amount above the smaller balance.
+- `game-day`: show the action when the Trader holds both sides and the market is past its end pin and unresolved. Say what they get ("Redeem 10.06 pairs for $10.06") and what is left over. Use the same progress and result messages as other trades. Once the market resolves, show Claim instead.
+- Hide or replace an old result message when the market's state changes. After settlement the ticket still said "Demo buy confirmed." above Claim.
+- Choose the sponsorship window. Recommended: no time limit for claims and redemptions on markets in the jobs file, leaving the per-wallet and demo-wide budgets to bound cost. If a limit stays, the app must show it before the Trader buys.
+
+Redemption leaves an unmatched remainder in the Trader's account. For a stuck market, [ticket 31](31-split-when-a-reading-is-missed.md) is what pays that remainder.
+
+## Acceptance
+
+- [ ] Surfpool test against the real Predict program: a Trader at zero SOL redeems pairs on an unresolved market and receives $1 a pair
+- [ ] Gateway tests cover the allowed redemption, a zero amount, too large an amount, an unknown market and a changed account
+- [ ] Unequal balances redeem the smaller side and show the remainder
+- [ ] A claim and a redemption more than 24 hours after the end pin are sponsored, or the limit is shown before buying
+- [ ] The old result message is gone after settlement
+- [ ] On Devnet, the Trader `F1NqKzJtMYQoyVSsSvUQMef6okwSNkdw8bDXAqpnhP3S` redeems 10.057135 pairs on market `17979414330001` and keeps 0.394449 YES, unless ticket 31 settled it first

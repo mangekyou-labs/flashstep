@@ -1,0 +1,40 @@
+# 30: An always-on host for the Crank, Streamer and Kora gateway
+
+**Source:** [Ticket 17](17-demo-rehearsal.md), hosted run of 2026-12-22. [Rehearsal runbook](../../../deploy/rehearsal/README.md).
+
+**Blocked by:** None (can start immediately)
+
+**Status:** ready-for-human
+
+**Assignee:** none
+
+**Why:** the stateful services run on the operator's laptop. It slept 46 s before a Cutoff, the closing Reading was missed, and that market is stuck with a Trader's shares in it. The Cloudflare quick tunnels also expired. A new tunnel URL needs a Vercel variable change, a rebuild and a manual alias move, because `NEXT_PUBLIC_*` values are fixed at build time.
+
+**What to build:** run `deploy/rehearsal/compose.yaml` on a machine that stays on, with fixed HTTPS names for the Streamer, heartbeat board and Kora gateway. Devnet only.
+
+## Decision for the user first
+
+The agent brings two or three options with current prices, checked that day. The user picks one, pays for it and owns the account and domain. No paid plan without a clear yes.
+
+- The stack needs one machine with a persistent shared disk: the Streamer writes the jobs file, both Crank hosts share state with it, and the gateway reads it. Free Render services sleep and have no disk, so they do not fit.
+- On the laptop the containers used about 640 MB of memory in total while mostly idle. Size from a measurement taken during a lookback, and leave room for image builds or build elsewhere.
+- Both Crank hosts on one machine survive a process crash, not a machine failure. Say so in the runbook. A second machine needs shared state and is out of scope here.
+
+## Work
+
+- Bring the stack up with `--profile crank --profile kora` and Caddy certificates on fixed names.
+- Move secrets without printing them. Keep one resolver key and one Kora payer. Stop the laptop's Crank hosts and gateway before starting the new ones, so two gateways never run separate budgets.
+- Move the `state` volume, or record why a fresh one is safe. Existing markets must stay listed and claimable.
+- Start on boot, restart on failure, and alert the operator when a heartbeat goes stale.
+- Update the Preview's Streamer and Kora URLs once, and `STREAMER_URL` on Render's Account so `/s/<id>` links work again.
+- Look at the two HTTP 429 sampler errors on host b (22:38:06 and 22:53:24 on 2026-12-22). Give each host enough RPC allowance for a full lookback.
+
+## Acceptance
+
+- [ ] The user chose the host and approved any cost
+- [ ] A 15-minute synthetic market opens, seeds, resolves and is claimed with the laptop off
+- [ ] After a reboot of the host, both Crank hosts, the Streamer and the gateway return without help, on the same URLs
+- [ ] `/m/<id>` and `/s/<id>` both open a market from the Preview
+- [ ] No sampler 429 across one full market
+- [ ] A stopped Crank host raises an alert that reaches the operator
+- [ ] The runbook covers setup, update, rollback and cost

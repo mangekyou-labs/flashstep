@@ -20,6 +20,8 @@ The agent brings two or three options with current prices, checked that day. The
 - On the laptop the containers used about 640 MB of memory in total while mostly idle. Size from a measurement taken during a lookback, and leave room for image builds or build elsewhere.
 - Both Crank hosts on one machine survive a process crash, not a machine failure. Say so in the runbook. A second machine needs shared state and is out of scope here.
 
+**Options checked 2026-12-22:** [host options](../research/30-host-options.md). Waiting for the user to pick one. Nothing has been bought or moved.
+
 ## Work
 
 - Bring the stack up with `--profile crank --profile kora` and Caddy certificates on fixed names.

@@ -97,8 +97,11 @@ export function projectLiveStreams(
   readingAccounts: Record<string, ChainUpdate>,
   now: number,
   parentHost: string,
+  syntheticMarkets: string[] = [],
 ): { streams: StreamSource[]; readings: Record<string, ReadingProgress> } {
-  const registrations = catalog.filter(stream => stream.verified);
+  const registrations = catalog.filter(stream => !stream.synthetic).filter(stream => stream.verified);
+  const reserved = new Set(syntheticMarkets);
+  const synthetics = catalog.filter(stream => stream.synthetic);
   const byMarketAndPin = new Map<string, NonNullable<ReturnType<typeof readingData>>>();
   const streams = new Map<string, StreamSource>();
   const readings: Record<string, ReadingProgress> = {};
@@ -119,7 +122,11 @@ export function projectLiveStreams(
       markets: [],
     });
   }
-  const listings = new Map(registrations.flatMap(record => (record.markets ?? []).map(entry => [entry.account, { record, entry }] as const)));
+  for (const { id, coin, mint } of synthetics) streams.set(id, { id, synthetic: true, coin: coin ?? mint, markets: [] });
+  // A synthetic entry holds only the Predict markets it lists, and never takes one a verified Stream lists.
+  const listings = new Map([...synthetics, ...registrations].flatMap(record => (record.markets ?? [])
+    .filter(entry => record.synthetic ? entry.program === PREDICT_PROGRAM : !reserved.has(entry.account))
+    .map(entry => [entry.account, { record, entry }] as const)));
   const shown = new Set<string>();
   for (const update of Object.values(marketAccounts)) {
     const decoded = decodeStreamMarket(update, now);
@@ -127,6 +134,11 @@ export function projectLiveStreams(
     const { fork, market, streamer } = decoded;
     const listing = listings.get(update.pubkey);
     if (listing && (listing.entry.id !== String(market.marketId) || listing.entry.closesAt !== market.endTs)) continue;
+    if (!listing && reserved.has(update.pubkey)) continue;
+    if (listing?.record.synthetic && fork) {
+      shown.add(update.pubkey);
+      continue;
+    }
     const source = !fork && listing ? phaseOneListing(listing.entry, decoded.source) : decoded.source;
     const readingMarket = source.readingPins?.market ?? decoded.readingMarket;
     const start = byMarketAndPin.get(`${readingMarket}:${source.readingPins?.start ?? decoded.startPinnedAt}`);
@@ -173,9 +185,10 @@ export function attachSharedMarket(
   market: BroadcastState,
   parentHost: string,
 ): StreamSource[] {
-  const feedStream = streams.find(stream => stream.markets.some(item => item.id === market.account))
-    ?? streams.find(stream => stream.id === broadcast.id);
-  const feedMarket = feedStream?.markets.find(item => item.id === market.account);
+  if (broadcast.synthetic && market.program !== PREDICT_PROGRAM) return streams;
+  const holder = streams.find(stream => stream.markets.some(item => item.id === market.account));
+  const feedStream = (broadcast.synthetic ? undefined : holder) ?? streams.find(stream => stream.id === broadcast.id);
+  const feedMarket = (holder ?? feedStream)?.markets.find(item => item.id === market.account);
   const chance = market.yes ?? feedMarket?.chance ?? 50;
   const state: StreamMarketSource = {
     ...feedMarket,
@@ -195,11 +208,16 @@ export function attachSharedMarket(
   };
   const source = market.program === PREDICT_PROGRAM ? phaseOneListing(market, state) : state;
   if (source.report && market.topUp) source.report = { ...source.report, topUp: reportTopUp(market.topUp) };
+  // Once the catalog drops a synthetic entry, a verified Stream on the same coin may have matched its market.
+  const rest = holder === feedStream ? streams : streams.map(stream => stream === holder
+    ? { ...stream, markets: stream.markets.filter(item => item !== feedMarket) }
+    : stream);
   if (feedStream) {
-    return streams.map(stream => stream === feedStream
+    return rest.map(stream => stream === feedStream
       ? { ...stream, markets: [...stream.markets.filter(item => item !== feedMarket), source] }
       : stream);
   }
+  if (broadcast.synthetic) return [...rest, { id: broadcast.id, synthetic: true, coin: market.coin, markets: [source] }];
   const player = playerFor(broadcast.platformUrl, { parentHost });
   if (!player) return streams;
   return [...streams, {

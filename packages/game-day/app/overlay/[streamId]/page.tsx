@@ -3,9 +3,15 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { StreamerBroadcast } from "~/components/StreamerBroadcast";
 
-export const metadata = { title: "Live Stream markets", robots: { index: false } };
+type Props = { params: Promise<{ streamId: string }> };
 
-export default async function Overlay({ params }: { params: Promise<{ streamId: string }> }) {
+export async function generateMetadata({ params }: Props) {
+  // The Streamer service gives this prefix to synthetic Streamers only.
+  const synthetic = (await params).streamId.startsWith("synthetic-");
+  return { title: synthetic ? "Rehearsal markets" : "Live Stream markets", robots: { index: false } };
+}
+
+export default async function Overlay({ params }: Props) {
   const { streamId } = await params;
   if (!/^[\w-]{1,80}$/.test(streamId)) notFound();
   const tier = tierFromHeaders(Object.fromEntries((await headers()).entries()));

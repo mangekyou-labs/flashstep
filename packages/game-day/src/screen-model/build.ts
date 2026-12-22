@@ -24,6 +24,7 @@ import {
   totals,
 } from "./derive";
 import { gameShareOptions, streamShareOptions } from "~/share/options";
+import { REHEARSAL } from "~/streams/rehearsal";
 import { clockLabel, cents, shortKey, signedMoney, untilLabel, usd } from "./format";
 import {
   followedKey,
@@ -33,7 +34,7 @@ import {
   isFollowedGame,
   searchTeams,
 } from "./follows";
-import type { ReportSource, Result, Side, Snapshot, StreamMarketSource, StreamSource } from "./types";
+import type { LiveStreamSource, ReportSource, Result, Side, Snapshot, StreamMarketSource, StreamSource } from "./types";
 import type { UiState } from "./ui";
 import type {
   Chip,
@@ -72,6 +73,8 @@ const forkPreview = (snap: Snapshot): boolean => snap.streamMarketMode === "fork
 const demoTradesUnavailable = (snap: Snapshot): boolean =>
   snap.liveDemoTrades === "unavailable" || snap.liveDemoTrades === "sponsor-unavailable";
 const streamDemoTag = (snap: Snapshot): string => forkMarket(snap) ? "" : " · Demo";
+/** Marks a synthetic Streamer's market wherever it is listed in one line. */
+const rehearsalTag = (s: StreamSource): string => s.synthetic ? ` · ${REHEARSAL.label}` : "";
 const isFollowed = (follows: string[], g: GameState): boolean => isFollowedGame(follows, g.src);
 
 /* ---------- chips and labels ---------- */
@@ -192,7 +195,7 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
         demo: !forkMarket(snap),
         title: `${s.src.coin} ${m.src.title}`,
         side: pos.side,
-        sub: marketChip(m).label,
+        sub: `${marketChip(m).label}${rehearsalTag(s.src)}`,
         value: usd(v),
         pl: snap.streamMarketMode === "fork-local" || pos.cost === null ? unknownMoney : signedMoney(v - pos.cost),
         action: forkPreview(snap) || demoTradesUnavailable(snap) || (settled && m.src.positions && !streamClaimable(m, pos)) ? undefined : settled
@@ -231,7 +234,7 @@ function buildRail(snap: Snapshot, games: GameState[], streams: StreamState[]): 
   for (const s of streams) {
     if (!s.markets.some(m => streamPositions(m.src).length)) continue;
     const m = s.markets.find(x => (x.status === "trading" || x.status === "opens") && !streamPositions(x.src).length);
-    if (m) add({ key: m.id, title: `${s.src.coin} ${m.src.title}`, sub: `${marketStateText(m)} · a coin you've traded${streamDemoTag(snap)}`, open: { kind: "market", id: m.id } });
+    if (m) add({ key: m.id, title: `${s.src.coin} ${m.src.title}`, sub: `${marketStateText(m)} · a coin you've traded${streamDemoTag(snap)}${rehearsalTag(s.src)}`, open: { kind: "market", id: m.id } });
   }
   // 2. today's Games of the Trader's Follows
   const today = games
@@ -295,7 +298,7 @@ function buildPositions(snap: Snapshot, ui: UiState, games: GameState[], streams
         .map(m => ({
           key: m.id,
           title: `${s.src.coin} ${m.src.title}`,
-          sub: `${marketStateText(m)}${streamDemoTag(snap)}`,
+          sub: `${marketStateText(m)}${streamDemoTag(snap)}${rehearsalTag(s.src)}`,
           open: { kind: "market", id: m.id } as const,
         })),
     ),
@@ -474,14 +477,14 @@ function buildDiscover(snap: Snapshot, ui: UiState, games: GameState[], streams:
     })),
     topGames: newTrader ? topGames(games).slice(0, FIRST_SCREEN_GAMES).map(g => gameCard(snap, ui, g, true)) : [],
     liveStreams: newTrader
-      ? streams.map(s => ({
-          id: s.src.id,
-          coin: s.src.coin,
-          streamer: s.src.streamer,
-          platform: s.src.platform,
-          viewers: `${s.src.viewers.toLocaleString("en-US")} watching`,
-          markets: s.markets.filter(m => m.status === "trading" || m.status === "opens").length,
-        }))
+      ? streams.flatMap(({ src, markets }) => src.synthetic ? [] : [{
+          id: src.id,
+          coin: src.coin,
+          streamer: src.streamer,
+          platform: src.platform,
+          viewers: viewersText(src),
+          markets: markets.filter(m => m.status === "trading" || m.status === "opens").length,
+        }])
       : [],
   };
 }
@@ -495,14 +498,16 @@ function sampleLine(m: MarketState): string | null {
   return `Samples ${samples} / ≥${needed}${slices ? ` · slices ${slices.filled}/${slices.total}` : ""}`;
 }
 
-function holdNote(s: StreamSource): string | null {
+const viewersText = (s: LiveStreamSource): string => `${s.viewers.toLocaleString("en-US")} watching`;
+
+function holdNote(s: LiveStreamSource): string | null {
   const h = s.holdings;
   if (h) return `Streamer holds ${h.streamerPct}% of supply · creator ${h.creatorPct === null ? "unknown" : `holds ${h.creatorPct}%`}`;
   if (s.holdPct !== undefined) return `Streamer holds ${s.holdPct}% of supply. Above-cap markets open as a pair, never one side.`;
   return null;
 }
 
-function playerView(s: StreamSource): PlayerView {
+function playerView(s: LiveStreamSource): PlayerView {
   const p = s.player;
   if (!p) return { kind: "placeholder", label: `${s.platform} player (placeholder)` };
   if (p.kind === "embed") return { kind: "embed", src: p.src, title: `${p.platform} player` };
@@ -558,6 +563,8 @@ function marketCard(m: MarketState, mode: Snapshot["streamMarketMode"]): MarketC
 
 function buildStreams(snap: Snapshot, ui: UiState, streams: StreamState[]): StreamsView {
   const sel = streams.find(s => s.src.id === ui.streamId) ?? streams[0];
+  /** Null for a synthetic Streamer, which has no broadcast to describe. */
+  const live = !sel || sel.src.synthetic ? null : sel.src;
   const nextClose = sel?.markets.filter(m => m.status === "trading").sort((a, b) => a.closesIn - b.closesIn)[0];
   return {
     forkPreview: forkMarket(snap),
@@ -566,21 +573,23 @@ function buildStreams(snap: Snapshot, ui: UiState, streams: StreamState[]): Stre
       coin: s.src.coin,
       held: s.markets.some(m => streamPositions(m.src).length),
       selected: s === sel,
+      rehearsal: s.src.synthetic === true,
     })),
     stream: sel
       ? {
           id: sel.src.id,
           coin: sel.src.coin,
-          byline: `${sel.src.coin} · ${sel.src.streamer} on ${sel.src.platform}`,
+          rehearsal: live ? null : REHEARSAL,
+          byline: live ? `${live.coin} · ${live.streamer} on ${live.platform}` : sel.src.coin,
           nextClose: nextClose ? `next market closes in ${untilLabel(nextClose.closesIn)}` : null,
-          holdNote: holdNote(sel.src),
-          holdBadge: sel.src.holdings?.knownWalletsOnly ? "known wallets only" : null,
-          player: playerView(sel.src),
+          holdNote: live && holdNote(live),
+          holdBadge: live?.holdings?.knownWalletsOnly ? "known wallets only" : null,
+          player: live && playerView(live),
           unavailable: (sel.src.notOffered ?? []).map(
             n => `${n.template === "mcap" ? "Above a market cap" : "Up or down"}: ${n.reason === "liquidity" ? "Not enough liquidity" : "not available for this coin"}`,
           ),
-          platform: sel.src.platform,
-          viewers: `${sel.src.viewers.toLocaleString("en-US")} watching`,
+          platform: live && live.platform,
+          viewers: live && viewersText(live),
           markets: sel.markets.map(m => marketCard(m, snap.streamMarketMode)),
         }
       : null,
@@ -901,7 +910,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
     kind: "market",
     id: m.id,
     title,
-    share: streamShareOptions(title, m.src),
+    share: streamShareOptions(title, m.src, s.src.synthetic),
     badges: [...(isFork ? [] : ["Demo"]), `${m.src.windowMin} min window`, ...(trading || m.status === "opens" ? [marketChip(m).label] : [])],
     chance: m.status === "opens" ? "50¢" : settled ? (m.status === "split" ? "Split" : m.status.toUpperCase()) : cents(m.src.chance),
     chanceLabel: settled ? "" : "chance YES",
@@ -948,7 +957,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
       : null,
     report: buildReport(m, ui, isFork),
     more: settled
-      ? streams.flatMap(stream => stream.markets
+      ? streams.filter(stream => !stream.src.synthetic).flatMap(stream => stream.markets
         .filter(candidate => candidate.id !== m.id && candidate.status === "trading")
         .map(candidate => ({ id: candidate.id, title: `${stream.src.coin} · ${candidate.src.title}`, price: cents(candidate.src.chance) })))
         .slice(0, 3)
@@ -957,8 +966,9 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
       m.src.liquidityCapUsd !== undefined
         ? `Liquidity cap ${usd(m.src.liquidityCapUsd)}${isFork ? "" : ", advisory in the demo: nothing enforces it until the vault opens markets."}`
         : null,
-    stream: {
-      byline: `${s.src.streamer} · ${s.src.platform} · ${s.src.viewers.toLocaleString("en-US")} watching`,
+    rehearsal: s.src.synthetic ? REHEARSAL : null,
+    stream: s.src.synthetic ? null : {
+      byline: `${s.src.streamer} · ${s.src.platform} · ${viewersText(s.src)}`,
       holdNote:
         s.src.holdPct !== undefined
           ? `Streamer holds ${s.src.holdPct}% of supply. Above-cap markets open as a mirrored pair.`

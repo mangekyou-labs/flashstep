@@ -1,3 +1,4 @@
+import { REHEARSAL } from "~/streams/rehearsal";
 import { type BroadcastState, resultText, shortMarketUrl } from "~/streams/broadcast";
 
 export function BroadcastCards({
@@ -5,14 +6,23 @@ export function BroadcastCards({
   markets,
   qr,
   onCopy,
+  synthetic = false,
 }: {
   origin: string;
   markets: BroadcastState[];
   qr: Record<string, string>;
   onCopy?: (market: BroadcastState) => void;
+  /** A synthetic Streamer's markets: say so above them. */
+  synthetic?: boolean;
 }) {
   return (
     <div className="grid gap-2">
+      {synthetic && (
+        <p role="note" className="rounded-lg border border-[#e6b84a] bg-[#131c17]/95 p-3 text-sm text-[#f4f8f5]">
+          <b className="block text-lg text-[#e6b84a]">{REHEARSAL.label}</b>
+          {REHEARSAL.note}
+        </p>
+      )}
       {markets.map(market => {
         const url = shortMarketUrl(origin, market.id);
         return (

@@ -39,6 +39,18 @@ describe("share card text", () => {
   });
 });
 
+describe("a rehearsal market's card", () => {
+  const spec: CardSpec = { kind: "market", title: "TEST · Will $TEST be up in 15 min?", now: 50, rehearsal: true };
+  it("says so in the title and footer, for the preview and the post text", () => {
+    const c = buildCard(spec);
+    expect(c.title).toBe("Rehearsal market: TEST · Will $TEST be up in 15 min?");
+    expect(c.footer).toBe("Demo · Opened by the operator for testing. No Streamer or broadcast is behind it.");
+  });
+  it("keeps the label through the link", () => {
+    expect(cardFromQuery(new URLSearchParams(cardToQuery(spec)))).toEqual(spec);
+  });
+});
+
 describe("share card query", () => {
   it("round-trips", () => {
     const spec: CardSpec = { ...game, side: "NO", entry: 30, now: 20, usdIn: 5, showUsd: true };

@@ -105,9 +105,17 @@ export type ReportSource = {
   topUp?: { slot: number; holders: { owner: string; shares: bigint; paid: bigint; done?: boolean }[] };
 };
 
-export type StreamSource = {
+type StreamBase = {
   id: string;
   coin: string;
+  markets: StreamMarketSource[];
+  /** Templates the Crank did not open for this coin. */
+  notOffered?: { template: Template; reason: "liquidity" | "ineligible" }[];
+};
+
+/** A verified Stream: a Streamer broadcasting on a platform. */
+export type LiveStreamSource = StreamBase & {
+  synthetic?: undefined;
   streamer: string;
   platform: "Pump.fun" | "Twitch" | "YouTube" | "Kick";
   viewers: number;
@@ -116,10 +124,12 @@ export type StreamSource = {
   holdings?: { streamerPct: number; creatorPct: number | null; knownWalletsOnly: boolean };
   /** Embedded player or link, built from the Stream's URL (`streams/player.ts`). */
   player?: PlayerSource;
-  markets: StreamMarketSource[];
-  /** Templates the Crank did not open for this coin. */
-  notOffered?: { template: Template; reason: "liquidity" | "ineligible" }[];
 };
+
+/** The operator's rehearsal markets on a coin. No Streamer or broadcast is behind it, so it has none of their facts. */
+export type SyntheticStreamSource = StreamBase & { synthetic: true };
+
+export type StreamSource = LiveStreamSource | SyntheticStreamSource;
 
 /** Sample progress for a market's end Reading, from the Readings program. */
 export type ReadingProgress = {

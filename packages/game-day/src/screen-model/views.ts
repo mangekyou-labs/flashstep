@@ -117,22 +117,27 @@ export type PlayerView =
   | { kind: "link"; href: string; label: string; thumbnail?: string }
   | { kind: "placeholder"; label: string };
 
+/** The label and note on a synthetic Streamer's markets: a rehearsal with no broadcast. */
+export type RehearsalView = { label: string; note: string };
+
 export type StreamsView = {
   forkPreview: boolean;
-  tabs: { id: string; coin: string; held: boolean; selected: boolean }[];
+  tabs: { id: string; coin: string; held: boolean; selected: boolean; rehearsal: boolean }[];
   stream: null | {
     id: string;
     coin: string;
+    /** Set for a synthetic Streamer, which has no player, platform, viewers or holdings. */
+    rehearsal: RehearsalView | null;
     byline: string;
     nextClose: string | null;
     holdNote: string | null;
     /** "known wallets only" once either wallet holds 5% or more. */
     holdBadge: string | null;
-    player: PlayerView;
+    player: PlayerView | null;
     /** Templates not offered for this coin, with why. */
     unavailable: string[];
-    platform: string;
-    viewers: string;
+    platform: string | null;
+    viewers: string | null;
     markets: MarketCardView[];
   };
 };
@@ -219,7 +224,9 @@ export type DetailView =
       /** Null until the market has a result. */
       report: ReportView | null;
       more: { id: string; title: string; price: string }[];
-      stream: { byline: string; holdNote: string | null; platform: string };
+      /** Set, with no `stream`, on a synthetic Streamer's market. */
+      rehearsal: RehearsalView | null;
+      stream: { byline: string; holdNote: string | null; platform: string } | null;
     };
 
 /** The Follow controls and the new Trader's first screen. */

@@ -43,6 +43,11 @@ async function forward(method: keyof typeof accountPaths, request: Request, { pa
       signal: AbortSignal.timeout(15_000),
     });
     const replyHeaders = new Headers({ "cache-control": "private, no-store" });
+    // No attribution for this market (a rehearsal market never has any): the short link still opens it.
+    if (referral && upstream.status === 404) {
+      replyHeaders.set("location", `/m/${referral[1]}`);
+      return new Response(null, { headers: replyHeaders, status: 303 });
+    }
     const contentType = upstream.headers.get("content-type");
     if (contentType) replyHeaders.set("content-type", contentType);
     for (const value of upstream.headers.getSetCookie()) {

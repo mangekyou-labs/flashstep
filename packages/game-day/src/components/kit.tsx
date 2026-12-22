@@ -1,6 +1,6 @@
 /** Presentational atoms and class tokens. No logic: tones arrive from the screen model. */
 import type { ReactNode } from "react";
-import type { Chip, Money } from "~/screen-model";
+import type { Chip, Money, RehearsalView } from "~/screen-model";
 
 export const hair = "border-[#1c1c1a]/15 dark:border-[#f3f4f2]/15";
 export const card = `rounded-[6px] border bg-white dark:bg-[#171a18] ${hair}`;
@@ -33,6 +33,15 @@ export function Badge({ children, tone = "ink" }: { children: ReactNode; tone?: 
     >
       {children}
     </span>
+  );
+}
+
+export function RehearsalNotice({ v, className = "" }: { v: RehearsalView; className?: string }) {
+  return (
+    <p role="note" className={`rounded-[6px] border border-[#b8860b] p-3 text-sm ${className}`}>
+      <b className="block">{v.label}</b>
+      {v.note}
+    </p>
   );
 }
 

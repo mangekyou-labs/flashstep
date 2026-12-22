@@ -36,9 +36,11 @@ import { planGameClaims, planGameTrade } from "~/games/plan";
 import { type JupPosition, positionsFromJupiter } from "~/games/positions";
 import { chainTargets } from "~/slate/chain-rpc";
 import { connectSlate, fetchSuggested, fetchTeams, type SlatePayload } from "~/slate/client";
-import { type ConsoleStream, createConsoleClient } from "~/streams/console-client";
+import { createConsoleClient, type StreamCatalog } from "~/streams/console-client";
 import { isShortMarketId } from "~/streams/broadcast";
+import { unlistedHeldMarkets, withRestored } from "~/streams/restored";
 import { useBroadcast } from "~/streams/useBroadcast";
+import { useRestoredMarkets } from "~/streams/useRestoredMarkets";
 import { attachSharedMarket, projectLiveStreams, reportTopUp } from "~/streams/live";
 import { livePredict, readPredictHoldings, withPredictHoldings } from "~/streams/predict-live";
 import type { OpenTarget } from "~/alerts/alerts";
@@ -74,6 +76,7 @@ const chainEnv = {
   readingsWs: process.env.NEXT_PUBLIC_READINGS_WS ?? process.env.NEXT_PUBLIC_DEVNET_WS,
 };
 const STREAMER_URL = process.env.NEXT_PUBLIC_STREAMER_URL;
+const streamService = STREAMER_URL ? createConsoleClient(STREAMER_URL) : null;
 const TRUSTED_STREAM_RPC = process.env.NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC;
 const KORA_RPC = process.env.NEXT_PUBLIC_KORA_RPC?.trim();
 // Live Predict stays off unless NEXT_PUBLIC_DEMO_MINT is a valid address.
@@ -102,7 +105,7 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
   );
   const { me, client } = account;
 
-  const [streamCatalog, setStreamCatalog] = useState<ConsoleStream[]>([]);
+  const [streamCatalog, setStreamCatalog] = useState<StreamCatalog>({ streams: [], syntheticMarkets: [] });
   const [parentHost, setParentHost] = useState("");
   const [slate, setSlate] = useState<{ payload: SlatePayload; offsetMs: number } | null>(null);
   const [down, setDown] = useState(false);
@@ -135,11 +138,11 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
   }, []);
   useEffect(() => {
     setParentHost(window.location.hostname);
-    if (!STREAMER_URL) return;
-    const catalog = createConsoleClient(STREAMER_URL);
+    if (!streamService) return;
+    const service = streamService;
     let active = true;
-    const refresh = () => void catalog.streams().then(streams => {
-      if (active) setStreamCatalog(streams);
+    const refresh = () => void service.catalog().then(catalog => {
+      if (active) setStreamCatalog(catalog);
     }).catch(() => {});
     refresh();
     const timer = setInterval(refresh, 30_000);
@@ -241,8 +244,13 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
   const follows = useMemo(() => [...new Set([...(me?.follows ?? []), ...(localFollows ?? [])])], [me, localFollows]);
 
   const now = Math.floor((clock + (slate?.offsetMs ?? 0)) / 1000);
-  const { streams: projected, readings } = useMemo(() => projectLiveStreams(streamCatalog, chain.markets, chain.readings, now, parentHost),
-    [streamCatalog, chain.markets, chain.readings, now, parentHost]);
+  const unlistedHeld = useMemo(() => streamHoldings && streamHoldings.wallet === wallet
+    ? unlistedHeldMarkets(streamCatalog.streams, streamCatalog.syntheticMarkets, chain.markets, streamHoldings.balances) : [],
+    [streamCatalog, chain.markets, streamHoldings, wallet]);
+  const restored = useRestoredMarkets(streamService, unlistedHeld, wallet);
+  const { streams: projected, readings } = useMemo(() => projectLiveStreams(
+    withRestored(streamCatalog.streams, restored), chain.markets, chain.readings, now, parentHost, streamCatalog.syntheticMarkets,
+  ), [streamCatalog, restored, chain.markets, chain.readings, now, parentHost]);
   const marketLinkId = link?.kind === "market" && isShortMarketId(link.id) ? link.id : undefined;
   const sharedBroadcast = useBroadcast(marketLinkId ? `/market/${marketLinkId}` : null);
   const sharedMarket = sharedBroadcast.markets[0];

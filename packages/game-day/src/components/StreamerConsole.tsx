@@ -9,7 +9,7 @@ import { getWallets } from "@wallet-standard/app";
 import { useEffect, useMemo, useState } from "react";
 import { ACCOUNT_BROWSER_BASE, createAccountClient } from "~/auth/account-client";
 import { listSolanaWallets, type StdWallet } from "~/auth/wallet-signin";
-import { type ConsoleStream, createConsoleClient, type MessageSigner, type OpenChoice } from "~/streams/console-client";
+import { type ConsoleStream, createConsoleClient, type MessageSigner, type OpenChoice, streamsOwnedBy } from "~/streams/console-client";
 import { openNow } from "~/streams/open-now";
 import { StreamerAttributionPanel } from "./StreamerAttributionPanel";
 import { StreamerBroadcast } from "./StreamerBroadcast";
@@ -50,7 +50,7 @@ export function StreamerConsole({ crankUrl, accountUrl, fork }: { crankUrl?: str
     return () => off.forEach(f => f());
   }, []);
 
-  const mine = streams.filter(s => s.streamer === signer?.address);
+  const mine = streamsOwnedBy(streams, signer?.address);
   const refresh = async () => client && setStreams(await client.streams().catch(() => []));
   useEffect(() => {
     void refresh();

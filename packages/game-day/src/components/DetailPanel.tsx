@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ShareCard } from "~/share/card";
 import { ShareCardPreview, ShareSheet } from "./ShareSheet";
 import type { Action, DetailView, TicketView } from "~/screen-model";
-import { Badge, ChipBadge, NO_COLOR, Sheet, Spark, YES_COLOR, card, fieldClass, ghostButton, hair, inkButton, num, selectedFill, sideColor } from "./kit";
+import { Badge, ChipBadge, NO_COLOR, RehearsalNotice, Sheet, Spark, YES_COLOR, card, fieldClass, ghostButton, hair, inkButton, num, selectedFill, sideColor } from "./kit";
 
 type Dispatch = (a: Action) => void;
 type Detail = DetailView;
@@ -195,6 +195,7 @@ export function DetailPanel({ d, dispatch, preview }: { d: Detail; dispatch: Dis
   return (
     <Sheet title={d.title} onClose={close}>
       {sharedCard}
+      {d.rehearsal && <RehearsalNotice v={d.rehearsal} className="mb-3" />}
       <div className="flex flex-wrap items-center gap-2">
         {d.badges.map((b, i) => <Badge key={b} tone={i === 0 ? "demo" : "ink"}>{b}</Badge>)}
       </div>
@@ -231,10 +232,12 @@ export function DetailPanel({ d, dispatch, preview }: { d: Detail; dispatch: Dis
           ))}
         </section>
       )}
-      <div className={`${card} mt-3 p-3 text-xs`}>
-        <p className="font-medium">{d.stream.byline}</p>
-        {d.stream.holdNote && <p className="mt-1 opacity-70">{d.stream.holdNote}</p>}
-      </div>
+      {d.stream && (
+        <div className={`${card} mt-3 p-3 text-xs`}>
+          <p className="font-medium">{d.stream.byline}</p>
+          {d.stream.holdNote && <p className="mt-1 opacity-70">{d.stream.holdNote}</p>}
+        </div>
+      )}
       <div className="mt-3">{shareButton}</div>
     </Sheet>
   );

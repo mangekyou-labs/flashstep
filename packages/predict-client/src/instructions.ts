@@ -52,6 +52,7 @@ const DISC = {
   swap: [248, 198, 158, 145, 225, 117, 135, 200],
   resolve_market: [155, 23, 80, 173, 46, 74, 23, 239],
   claim_winnings: [161, 215, 24, 59, 14, 236, 242, 221],
+  redeem_pair: [157, 102, 125, 192, 31, 48, 165, 114],
 } as const;
 
 /* ---------- addresses ---------- */
@@ -191,24 +192,32 @@ export async function resolveMarketIx(a: { signer: Address; market: Address; sid
   };
 }
 
-/** Burns the Trader's YES and NO and pays 1 USDC per winning token. `amount` is ignored on chain. */
-export async function claimWinningsIx(a: { signer: Address; market: Address; collateralMint: Address }): Promise<Instruction> {
+type HolderIx = { signer: Address; market: Address; collateralMint: Address };
+
+/** The IDL gives `claim_winnings` and `redeem_pair` the same accounts, in the same order with the same roles. */
+async function burnBothSidesAccounts(a: HolderIx) {
   const yes = await yesMintPda(a.market);
   const no = await noMintPda(a.market);
-  return {
-    programAddress: PREDICT_PROGRAM,
-    accounts: [
-      meta(a.signer, WS),
-      meta(a.market, R),
-      meta(a.collateralMint, R),
-      meta(yes, W),
-      meta(no, W),
-      meta(await vaultPda(a.market), W),
-      meta(await tokenAta(a.signer, yes), W),
-      meta(await tokenAta(a.signer, no), W),
-      meta(await tokenAta(a.signer, a.collateralMint), W),
-      meta(TOKEN_PROGRAM, R),
-    ],
-    data: bytes(DISC.claim_winnings, u64.encode(1n) as Uint8Array),
-  };
+  return [
+    meta(a.signer, WS),
+    meta(a.market, R),
+    meta(a.collateralMint, R),
+    meta(yes, W),
+    meta(no, W),
+    meta(await vaultPda(a.market), W),
+    meta(await tokenAta(a.signer, yes), W),
+    meta(await tokenAta(a.signer, no), W),
+    meta(await tokenAta(a.signer, a.collateralMint), W),
+    meta(TOKEN_PROGRAM, R),
+  ];
+}
+
+/** Burns the Trader's YES and NO and pays 1 USDC per winning token. `amount` is ignored on chain. */
+export async function claimWinningsIx(a: HolderIx): Promise<Instruction> {
+  return { programAddress: PREDICT_PROGRAM, accounts: await burnBothSidesAccounts(a), data: bytes(DISC.claim_winnings, u64.encode(1n) as Uint8Array) };
+}
+
+/** Burns `amount` YES and `amount` NO and pays `amount` USDC, all in base units. Works whether or not the market is resolved. */
+export async function redeemPairIx(a: HolderIx & { amount: bigint }): Promise<Instruction> {
+  return { programAddress: PREDICT_PROGRAM, accounts: await burnBothSidesAccounts(a), data: bytes(DISC.redeem_pair, u64.encode(a.amount) as Uint8Array) };
 }

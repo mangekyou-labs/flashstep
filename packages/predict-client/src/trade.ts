@@ -15,7 +15,7 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
   type TransactionSigner,
 } from "@solana/kit";
-import { claimWinningsIx, createAtaIdempotentIx, noMintPda, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda } from "./instructions.ts";
+import { claimWinningsIx, createAtaIdempotentIx, noMintPda, redeemPairIx, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda } from "./instructions.ts";
 import { DEFAULT_TOLERANCE_BPS, minOutput } from "./rules.ts";
 import { assertDistinctFeePayer } from "./sponsor.ts";
 
@@ -122,21 +122,33 @@ function buildUnsigned(payer: Address, blockhash: Blockhash, ixs: Instruction[])
   return { tx, wire: getBase64EncodedWireTransaction(tx), keys };
 }
 
-/** The compute unit limit every Stream buy, sell and claim sets. The Kora gateway bounds sponsored transactions by it. */
+/** The compute unit limit every sponsored Stream transaction sets. The Kora gateway bounds sponsored transactions by it. */
 export const STREAM_TRADE_COMPUTE_UNITS = 1_400_000;
 
 async function setupAccounts(payer: Address, me: Address, collateralMint: Address, yes: Address, no: Address): Promise<Instruction[]> {
   return [setComputeUnitLimitIx(STREAM_TRADE_COMPUTE_UNITS), ...await Promise.all([yes, no, collateralMint].map(mint => createAtaIdempotentIx(payer, me, mint)))];
 }
 
-export async function prepareClaim(port: SimulationPort, a: { signer: Address; feePayer: Address; market: Address; collateralMint: Address; blockhash: Blockhash }) {
+type HolderRequest = { signer: Address; feePayer: Address; market: Address; collateralMint: Address; blockhash: Blockhash };
+
+/** The usual setup followed by `action`, simulated. Returns the unsigned wire only if the simulation passes. */
+async function prepareAction(port: SimulationPort, a: HolderRequest, action: Instruction): Promise<string> {
   assertDistinctFeePayer(a.feePayer, a.signer);
   const [yes, no] = await Promise.all([yesMintPda(a.market), noMintPda(a.market)]);
-  const { wire } = buildUnsigned(a.feePayer, a.blockhash, [
-    ...await setupAccounts(a.feePayer, a.signer, a.collateralMint, yes, no),
-    await claimWinningsIx(a),
-  ]);
+  const { wire } = buildUnsigned(a.feePayer, a.blockhash, [...await setupAccounts(a.feePayer, a.signer, a.collateralMint, yes, no), action]);
   const sim = await port.simulate(wire, [await tokenAta(a.signer, a.collateralMint)]);
   if (sim.err) throw new TradeRefused(`Simulation failed: ${reason(sim.err, sim.logs)}`, sim.err, sim.logs);
   return wire;
+}
+
+export async function prepareClaim(port: SimulationPort, a: HolderRequest): Promise<string> {
+  return prepareAction(port, a, await claimWinningsIx(a));
+}
+
+/** Redeems every pair the Trader holds: the smaller of their YES and NO balances. The rest of the larger side stays with them. */
+export async function prepareRedeemPairs(port: SimulationPort, a: HolderRequest): Promise<{ unsignedWire: string; amount: bigint }> {
+  const [yes, no] = await Promise.all([yesMintPda(a.market), noMintPda(a.market)].map(async mint => tokenAmount(await port.getAccountData(await tokenAta(a.signer, await mint)))));
+  const amount = yes < no ? yes : no;
+  if (amount <= 0n) throw new TradeRefused("You need both YES and NO shares to redeem a pair.", null, []);
+  return { unsignedWire: await prepareAction(port, a, await redeemPairIx({ ...a, amount })), amount };
 }

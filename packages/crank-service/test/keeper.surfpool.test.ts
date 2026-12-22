@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, initializeMarketIx, marketPda, METAPLEX_METADATA, PREDICT_PROGRAM, PROTOCOL_DAO, prepareClaim, prepareTrade, rpcSimulationPort, type StreamSponsor, TradeRefused,
+  coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, initializeMarketIx, marketPda, METAPLEX_METADATA, PREDICT_PROGRAM, PROTOCOL_DAO, prepareClaim, prepareRedeemPairs, prepareTrade, rpcSimulationPort, type StreamSponsor, TradeRefused,
   tokenAta, noMintPda, yesMintPda,
 } from "@flashstep/predict-client";
 import {
@@ -273,5 +273,47 @@ describe("Up or down on Predict, driven by the Market keeper (Surfpool, no netwo
     expect(decodeMarket((await chain.getAccountData(await marketPda(105n)))!).name).toBe("x".repeat(64));
     await expect(create(106n, "x".repeat(65))).rejects.toThrow();
     expect(await chain.getAccountData(await marketPda(106n))).toBeNull();
+  });
+
+  it("a zero-SOL Trader redeems pairs for $1 each on a market that is still unresolved two days later, and keeps the rest", async () => {
+    const trader = await generateKeyPairSigner();
+    await fundToken(trader.address, DEVNET_MUSDC, 100n * USDC);
+    const startPinned = (await chain.getClockUnix()) + 330;
+    const m = await keeper.createUpOrDown({ marketId: 107n, coin: "$TEST", startPinnedAt: startPinned, windowMin: 5 });
+    await writeReading(m.market, startPinned, Array(30).fill(1_000_000n));
+    await travelTo(startPinned);
+    expect(await keeper.seed({ market: m.market, startPinnedAt: startPinned })).toEqual({ seeded: true });
+
+    const port = rpcSimulationPort(URL);
+    const common = { port, sponsor, market: m.market, creator: resolver.address, collateralMint: DEVNET_MUSDC, rpcUrl: URL, trustedRpcs: [URL], send: (_url: string, wire: string) => sendAndLand(wire) };
+    const wallet = {
+      account: { address: trader.address, chains: [DEVNET_CHAIN] },
+      signTransaction: ({ transaction, chain }: { transaction: Uint8Array; chain: string }) => signAsTrader(trader, transaction, chain),
+    };
+    for (const [direction, dollars] of [["UsdcToYes", 6n], ["UsdcToNo", 5n]] as const) {
+      await executeStreamTrade({ ...common, wallet, direction, amountIn: dollars * USDC, blockhash: await chain.getLatestBlockhash() });
+    }
+    const [yesMint, noMint] = await Promise.all([yesMintPda(m.market), noMintPda(m.market)]);
+    const [yes, no, cash] = await Promise.all([yesMint, noMint, DEVNET_MUSDC].map(mint => balance(trader.address, mint)));
+    const pairs = yes < no ? yes : no;
+    expect(pairs).toBeGreaterThan(0n);
+    expect(yes).not.toBe(no);
+
+    // Nobody reports a result. Two days pass.
+    await travelTo(m.endPinnedAt + 2 * 86_400);
+    expect(decodeMarket((await chain.getAccountData(m.market))!).resolved).toBe(false);
+    expect(await lamports(trader.address)).toBe(0n);
+    const { unsignedWire, amount } = await prepareRedeemPairs(port, {
+      signer: trader.address, feePayer: payer.address, market: m.market, collateralMint: DEVNET_MUSDC, blockhash: await chain.getLatestBlockhash(),
+    });
+    expect(amount).toBe(pairs);
+    await sendAndLand(await coSignSponsoredTransaction({
+      unsignedWire, trader: trader.address, payer: payer.address, sponsor,
+      sign: (transaction, chain) => signAsTrader(trader, transaction, chain),
+    }));
+    expect(await balance(trader.address, DEVNET_MUSDC)).toBe(cash + pairs); // $1 a pair, both with 6 decimals
+    expect(await balance(trader.address, yesMint)).toBe(yes - pairs);
+    expect(await balance(trader.address, noMint)).toBe(no - pairs);
+    expect(await lamports(trader.address)).toBe(0n);
   });
 });

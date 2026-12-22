@@ -1,6 +1,6 @@
 import { type Address, address, generateKeyPairSigner, getAddressEncoder } from "@solana/kit";
 import { describe, expect, it } from "vitest";
-import { JITO_DONT_FRONT, type SimulationPort, prepareTrade, TradeRefused, walletSupportsDevnet, DEVNET_CHAIN, assertTrustedRpc } from "../src/index.ts";
+import { JITO_DONT_FRONT, type SimulationPort, prepareRedeemPairs, prepareTrade, noMintPda, tokenAta, TradeRefused, yesMintPda, walletSupportsDevnet, DEVNET_CHAIN, assertTrustedRpc } from "../src/index.ts";
 
 const MINT = address("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
 const BLOCKHASH = { blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k", lastValidBlockHeight: 100n };
@@ -108,5 +108,42 @@ describe("devnet wallets and trusted RPCs", () => {
     expect(assertTrustedRpc("https://swqos.example.com/", trusted)).toBe("https://swqos.example.com/");
     expect(() => assertTrustedRpc("https://api.devnet.solana.com", trusted)).toThrow(/trusted/);
     expect(() => assertTrustedRpc("https://swqos.example.com/", [])).toThrow(/no trusted/);
+  });
+});
+
+describe("preparing a pair redemption", () => {
+  const REDEEM_PAIR = "9d667dc01f30a572"; // the discriminator in idl/pm_amm.json
+  async function redeem(yes: bigint | null, no: bigint | null, err: unknown = null) {
+    const { market, feePayer, signer } = await base();
+    const [yesAta, noAta] = await Promise.all([yesMintPda(market), noMintPda(market)].map(async m => tokenAta(signer.address, await m)));
+    const held = new Map([[yesAta, yes], [noAta, no]]);
+    const simulated: string[] = [];
+    const p = port({
+      getAccountData: async a => { const n = held.get(a); return n == null ? null : tokenBytes(n); },
+      simulate: async wire => (simulated.push(wire), { err, logs: [], unitsConsumed: 1, accounts: [] }),
+    });
+    return { simulated, prepared: prepareRedeemPairs(p, { signer: signer.address, feePayer, market, collateralMint: MINT, blockhash: BLOCKHASH }) };
+  }
+  const amountIn = (wire: string) => {
+    const raw = Buffer.from(wire, "base64");
+    return raw.readBigUInt64LE(raw.indexOf(REDEEM_PAIR, 0, "hex") + 8);
+  };
+
+  it.each([[10_451_584n, 10_057_135n], [10_057_135n, 10_451_584n]])("redeems the smaller side of %s YES and %s NO", async (yes, no) => {
+    const r = await redeem(yes, no);
+    const { unsignedWire, amount } = await r.prepared;
+    expect(amount).toBe(10_057_135n);
+    expect(amountIn(unsignedWire)).toBe(10_057_135n);
+    expect(r.simulated).toEqual([unsignedWire]); // what the wallet signs is what passed the simulation
+  });
+
+  it.each([[5n, null], [null, 5n], [5n, 0n], [null, null]])("refuses without both sides (%s YES, %s NO), before simulating", async (yes, no) => {
+    const r = await redeem(yes, no);
+    await expect(r.prepared).rejects.toThrow("You need both YES and NO shares to redeem a pair.");
+    expect(r.simulated).toEqual([]);
+  });
+
+  it("refuses to ask for a signature when the simulation fails", async () => {
+    await expect((await redeem(5n, 5n, "AccountNotFound")).prepared).rejects.toBeInstanceOf(TradeRefused);
   });
 });

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { type Address, address, AccountRole, type Instruction, generateKeyPairSigner, getAddressEncoder } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 import {
-  claimWinningsIx, depositLiquidityIx, initializeMarketIx, JITO_DONT_FRONT, marketPda, PREDICT_PROGRAM, resolveMarketIx, swapIx, tokenAta,
+  claimWinningsIx, depositLiquidityIx, initializeMarketIx, JITO_DONT_FRONT, marketPda, noMintPda, PREDICT_PROGRAM, redeemPairIx, resolveMarketIx, swapIx, tokenAta, vaultPda, yesMintPda,
 } from "../src/index.ts";
 
 const IDL = JSON.parse(readFileSync(new URL("../idl/pm_amm.json", import.meta.url), "utf8"));
@@ -51,6 +51,21 @@ describe("Predict instruction builders match the deployed IDL", () => {
     expectShape(yes, "resolve_market");
     expect([yes.data![8], no.data![8]]).toEqual([0, 1]); // Side::Yes, Side::No
     expectShape(await claimWinningsIx({ signer, market, collateralMint: MINT }), "claim_winnings");
+  });
+
+  it("redeem_pair carries the amount, and lines up with the IDL account by account", async () => {
+    const [signer, market] = await two();
+    const ix = await redeemPairIx({ signer, market, amount: 10_057_135n, collateralMint: MINT });
+    expectShape(ix, "redeem_pair");
+    expect(ix.data!.length).toBe(16);
+    expect(new DataView(ix.data!.buffer, ix.data!.byteOffset).getBigUint64(8, true)).toBe(10_057_135n);
+    const [yes, no] = [await yesMintPda(market), await noMintPda(market)];
+    const expected: Record<string, Address> = {
+      signer, market, collateral_mint: MINT, yes_mint: yes, no_mint: no, vault: await vaultPda(market),
+      user_yes: await tokenAta(signer, yes), user_no: await tokenAta(signer, no), user_collateral: await tokenAta(signer, MINT),
+      token_program: address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"),
+    };
+    expect(ix.accounts!.map(a => a.address)).toEqual(spec("redeem_pair").accounts.map((a: { name: string }) => expected[a.name]));
   });
 
   it("swap carries direction, amount and min_output, and ends with the jitodontfront account", async () => {

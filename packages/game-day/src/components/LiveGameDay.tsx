@@ -74,6 +74,7 @@ const chainEnv = {
   readingsProgram: process.env.NEXT_PUBLIC_READINGS_PROGRAM,
   readingsRpc: process.env.NEXT_PUBLIC_READINGS_RPC ?? env.mainnetRpc,
   readingsWs: process.env.NEXT_PUBLIC_READINGS_WS ?? process.env.NEXT_PUBLIC_DEVNET_WS,
+  crankKeys: process.env.NEXT_PUBLIC_CRANK_KEYS?.split(",").map(key => key.trim()).filter(Boolean),
 };
 const STREAMER_URL = process.env.NEXT_PUBLIC_STREAMER_URL;
 const streamService = STREAMER_URL ? createConsoleClient(STREAMER_URL) : null;

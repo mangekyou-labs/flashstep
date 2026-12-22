@@ -70,6 +70,13 @@ Predict’s upstream mint service pays for the faucet transaction and the Trader
 - At confirmed Devnet slot `533302777` (09:51:22 UTC), PULSET mint `AX8THq4kE2utvd22KPJTau1ZKx92VzFw8SRUoyWYZXBg` had a live canonical Pump.fun SOL curve `eAFbLSEFR9gwY1StxSEwkAmM9QBaCM6WXMyectZpFsJ` with 0.622436509 SOL of real quote reserve, no Mayhem flag, a revoked mint authority, and successful buys and sells in the prior three minutes. It is a candidate for 15-minute Up or down. Recheck the feed at the opening pin. The reserve was below the mirrored-pair floor. The previous FLOAT candidate had graduated and its pool activity was stale.
 - At `7efb4b3`, 44 Crank and 99 Game Day fixture tests passed, including concurrent market opening and simulated sponsorship. All four offline Surfpool tests passed against the Predict program with synthetic Readings and a local test payer. They covered sponsored buys and sells with a zero-SOL Trader, a claim that returned account rent, payouts on both rising and falling markets, and the DAO fee.
 
+## Rehearsal preflight (2026-12-22)
+
+- The Vercel branch Preview and Render Slate `/health` returned HTTP 200. Render Account `/health` first returned 502, then timed out on repeated tries of up to 60 seconds, and the Preview's `/api/account/me` returned 502. Render listed the service as live and not suspended, with its last deploy on 2026-12-10. It was not restarted, so the cause is unknown.
+- The Docker daemon and `cloudflared` were not running on the operator machine, so the Streamer, Crank hosts and Kora gateway were down.
+- On Devnet the Kora payer and the Crank resolver each held 3 SOL. The PULSET curve had seen no transaction for about five days, so the rehearsal needs another coin.
+- [28](28-synthetic-streamer-service.md) and [29](29-synthetic-streamer-screen.md) let the operator open a labelled rehearsal market without a Stream. They are not deployed. No market was opened and no trade was placed. They do not count towards the Streamer verification step.
+
 ## Local preflight results
 
 - At Flashstep `df94faa`, Chrome opened the normal Streams route with local Account and RPC fixtures. Initial navigation and a hard reload both showed **Demo …** during the pending RPC read and **Demo $2,000.00** when it completed, with no **Demo $0.00** in between. A successful RPC response with an empty token-account list showed **Demo $0.00**.

@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** claimed
+**Status:** resolved
 
 **Assignee:** MrSufferer
 
@@ -34,10 +34,18 @@
 
 ## Acceptance
 
-- [ ] Off by default, and off means no loopback listener and no synthetic entry in `/streams`
-- [ ] Mainnet, testnet, an unknown hash, an RPC error and a timeout each open nothing, in the Streamer service and on the Crank host
-- [ ] No request can attach a URL, a wallet or `verified: true`, and `StreamDesk.verify` cannot verify a synthetic id
-- [ ] The public listener cannot open a synthetic market, and the trigger listens on loopback only
-- [ ] A synthetic job goes through the real keeper job path and is accepted by the Kora gateway catalog, covered by a test in `packages/kora-gateway`
-- [ ] Env examples, compose and `deploy/rehearsal/README.md` cover it, off by default, with the operator command
-- [ ] Crank, Kora gateway and rehearsal-deploy tests and type checks pass
+- [x] Off by default, and off means no loopback listener and no synthetic entry in `/streams`
+- [x] Mainnet, testnet, an unknown hash, an RPC error and a timeout each open nothing, in the Streamer service and on the Crank host
+- [x] No request can attach a URL, a wallet or `verified: true`, and `StreamDesk.verify` cannot verify a synthetic id
+- [x] The public listener cannot open a synthetic market, and the trigger listens on loopback only
+- [x] A synthetic job goes through the real keeper job path and is accepted by the Kora gateway catalog, covered by a test in `packages/kora-gateway`
+- [x] Env examples, compose and `deploy/rehearsal/README.md` cover it, off by default, with the operator command
+- [x] Crank, Kora gateway and rehearsal-deploy tests and type checks pass
+
+## Resolution
+
+Merged to local `integration/solana-game-day` at `b5840b3`, not pushed or deployed. The Streamer service has an opt-in loopback trigger (`synthetic:open`), a Devnet genesis check before each opening, and a second check of every RPC on each Crank host. After review, the keeper also names these markets `Rehearsal: $COIN Up in 15 min` on chain, so the label holds when the Streamer service is down or its data is stale.
+
+Tests on the merged branch: crank-service 185, predict-client 59, kora-gateway 84, rehearsal-deploy 20 and offline Surfpool 6, with clean type checks.
+
+Not exercised: the Docker image and `docker compose exec`, a running `host-main.ts`, and anything on real Devnet. [Ticket 17](17-demo-rehearsal.md) covers those. Deploy the Streamer, both Crank hosts and the app from the same build, because an older host skips the Devnet check. Setup is in the [rehearsal runbook](../../../deploy/rehearsal/README.md#synthetic-streamer-devnet-rehearsals-only).

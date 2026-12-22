@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately against that contract)
 
-**Status:** claimed
+**Status:** resolved
 
 **Assignee:** MrSufferer
 
@@ -21,8 +21,14 @@
 
 ## Acceptance
 
-- [ ] Streams tab, detail, shared link and overlay carry the label, with no LIVE badge, viewers, platform or Streamer
-- [ ] A verified Stream and a synthetic entry on the same coin keep their own markets
-- [ ] Unverified ordinary Streams stay hidden, and existing Stream views are unchanged
-- [ ] Buy, sell and claim views work for a synthetic market through the existing screen model
-- [ ] Game Day tests, type check and production build pass
+- [x] Streams tab, detail, shared link and overlay carry the label, with no LIVE badge, viewers, platform or Streamer
+- [x] A verified Stream and a synthetic entry on the same coin keep their own markets
+- [x] Unverified ordinary Streams stay hidden, and existing Stream views are unchanged
+- [x] Buy, sell and claim views work for a synthetic market through the existing screen model
+- [x] Game Day tests, type check and production build pass
+
+## Resolution
+
+Merged to local `integration/solana-game-day` at `b5840b3`, not pushed or deployed. The Streams tab, detail, shared link and overlay carry the rehearsal label, as do Positions, share cards and alerts. A Trader who holds a position can still see and claim it after the feature is turned off, provided the Streamer service is reachable. The short link now opens the market when there is no referral, for any market id.
+
+Tests on the merged branch: Game Day 407, with a clean type check and production build. An early version was seen in Chrome against a local stub. The position restore, a browser trade or claim, the rendered share image and OBS have not been checked in a browser.

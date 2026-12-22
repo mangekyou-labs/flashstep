@@ -18,8 +18,14 @@ export type PairJob = { kind: "pair"; streamId: string; coin: string; mint: stri
 export type StreamerJob = UpDownJob | PairJob;
 /** The Sampler's schedule entry shape. */
 export type Lookback = { market: string; mint: string; pinnedAt: number };
-/** `fork` jobs are Streamer-signed (ticket 23): the hosts sample their Readings and never create the markets. */
-export type PlannedJob = { job: StreamerJob; endPinnedAt: number; lookbacks: Lookback[]; fork?: true; plan?: ForkPlan; broadcast?: Pick<StreamRecord, "streamer" | "platform" | "platformUrl"> };
+/**
+ * `synthetic` jobs are the operator's labelled stand-in for a Stream (synthetic.ts): Devnet only, never with `broadcast` or `fork`.
+ * `fork` jobs are Streamer-signed (ticket 23): the hosts sample their Readings and never create the markets.
+ */
+export type PlannedJob = { job: StreamerJob; endPinnedAt: number; lookbacks: Lookback[]; fork?: true; plan?: ForkPlan; broadcast?: Pick<StreamRecord, "streamer" | "platform" | "platformUrl">; synthetic?: true };
+
+/** Every synthetic Streamer's id starts with this, and no Stream's does. */
+export const SYNTHETIC_PREFIX = "synthetic-";
 
 /** What the keeper may open for a planned job: nothing for a fork job, whose Streamer signs the opening. */
 export const keeperJob = (p: PlannedJob): StreamerJob | null => (p.fork ? null : p.job);
@@ -45,7 +51,7 @@ export async function planForkJob(a: { now: number; choice: OpenChoice; stream: 
   };
 }
 
-export async function planJob(a: { now: number; choice: OpenChoice; stream: StreamRecord; ids: { next(): bigint } }): Promise<PlannedJob> {
+export async function planJob(a: { now: number; choice: OpenChoice; stream: Pick<StreamRecord, "id" | "mint" | "coin">; ids: { next(): bigint } }): Promise<PlannedJob> {
   const { stream, now } = a;
   const coin = stream.coin ?? `${stream.mint.slice(0, 4)}…`;
   const start = now + LEAD_SECS;

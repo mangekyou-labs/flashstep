@@ -12,19 +12,23 @@ import { fileTopUpStore } from "./topup.ts";
  *                          the fork, Kora pays the fee, the Crank only samples). `fork` also needs KORA_URL, KORA_FEE_PAYER,
  *                          FORK_COLLATERAL_MINT and optionally KORA_API_KEY and FORK_LOOKUP_TABLE (the address of the table
  *                          holding forkLookupTableAddresses(FORK_COLLATERAL_MINT); a pair needs it).
+ *   SYNTHETIC_STREAMER, SYNTHETIC_STREAMER_RPC, SYNTHETIC_STREAMER_PORT   the operator's Devnet stand-in for a Stream, off by default (synthetic.ts)
  */
 import { randomBytes } from "node:crypto";
 import { createBroadcastCatalog, splitMarkers } from "./broadcast.ts";
+import { clusterCheck } from "./devnet.ts";
 import { appendJob, readJobs } from "./jobs-file.ts";
 import { fetchPumpCreator, fetchStreamPage } from "./stream-page.ts";
 import { forkLookupTableAddresses } from "@flashstep/predict-client";
 import { koraRpc } from "./kora.ts";
 import { planForkJob, planJob } from "./streamer-jobs.ts";
 import { startStreamerServer } from "./streamer-http.ts";
+import { startSyntheticServer, syntheticConfig, syntheticOpener } from "./synthetic.ts";
 import { StreamDesk } from "./streams.ts";
 
 const need = (k: string) => process.env[k] ?? (() => { throw new Error(`${k} is not set`); })();
 const now = () => Math.floor(Date.now() / 1000);
+const synthetic = syntheticConfig(process.env); // first: a bad setting stops the service before it listens
 const jobsPath = need("STREAMER_JOBS");
 const fork = process.env.STREAMER_MODE === "fork";
 let seq = 0;
@@ -61,5 +65,10 @@ const broadcast = createBroadcastCatalog({
   pairStore: filePairStore(process.env.PAIR_DIR ?? "./pairs"),
   topUps: fileTopUpStore(process.env.TOPUP_DIR ?? "./topups"),
 });
-await startStreamerServer({ broadcast, port: Number(process.env.PORT ?? 3500), desk, allowedOrigin: need("STREAMER_ALLOWED_ORIGIN"), fork: forkConfig });
+if (synthetic) {
+  const open = syntheticOpener({ cluster: clusterCheck([synthetic.rpc]), now, ids, jobs: () => readJobs(jobsPath), append: job => appendJob(jobsPath, job) });
+  await startSyntheticServer({ port: synthetic.port, open });
+  console.log(JSON.stringify({ syntheticStreamer: "devnet", listening: `127.0.0.1:${synthetic.port}` }));
+}
+await startStreamerServer({ ...(synthetic ? { synthetic: { now } } : {}), broadcast, port: Number(process.env.PORT ?? 3500), desk, allowedOrigin: need("STREAMER_ALLOWED_ORIGIN"), fork: forkConfig });
 console.log(JSON.stringify({ streamerConsole: "listening", port: process.env.PORT ?? 3500 }));

@@ -47,6 +47,8 @@ services:
     env_file: ${ENV_DIR:-./env}/heartbeat.env
 
   # The Streamer writes the jobs file and reads pair, Split and top-up state: the same volume as the Crank hosts.
+  # The synthetic Streamer (Devnet rehearsals, off by default) listens on this container's own 127.0.0.1:3501.
+  # Never publish or proxy that port; reach it with `docker compose exec streamer` (README, "Synthetic Streamer").
   streamer:
     <<: *app
     command: [yarn, workspace, "@flashstep/crank-service", "streamer:start"]

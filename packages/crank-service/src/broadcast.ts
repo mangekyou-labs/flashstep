@@ -62,6 +62,10 @@ export function createBroadcastCatalog(deps: CatalogDeps) {
         return { id, synthetic: true as const, verified: false as const, ended: false as const, mint, coin, openMarkets, markets: await recent(jobs) };
       }));
     },
+    /** Every synthetic market's account, however old, so a browser never shows one as a Stream's just because the coin matches. */
+    async syntheticMarkets(): Promise<string[]> {
+      return Promise.all((await deps.jobs()).filter(p => p.synthetic).flatMap(p => ids(p.job).map(id => marketPda(BigInt(id)))));
+    },
     async stream(streamId: string) {
       const jobs = (await deps.jobs()).filter(p => shownAs(p) && p.job.streamId === streamId);
       const latest = jobs.at(-1);

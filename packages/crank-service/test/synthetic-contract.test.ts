@@ -2,6 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { marketPda } from "@flashstep/predict-client";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBroadcastCatalog } from "../src/broadcast.ts";
 import { readJobs } from "../src/jobs-file.ts";
@@ -52,9 +53,8 @@ describe("what the public listener says about a synthetic Streamer", () => {
   let server: Awaited<ReturnType<typeof startStreamerServer>> | undefined;
   afterEach(() => void server?.close());
 
-  async function start(on: boolean) {
+  async function start(on: boolean, jobs = [synthetic as PlannedJob]) {
     const desk = new StreamDesk({ allowlist: new Set(), now: () => NOW, newCode: () => "FS-X", fetchStreamText: async () => "FS-X", pumpCreator: async () => null, open: async () => ({ offered: false, message: "no" }) });
-    const jobs = [synthetic as PlannedJob];
     server = await startStreamerServer({
       port: 0, desk, allowedOrigin: "http://app",
       broadcast: createBroadcastCatalog({ jobs: async () => jobs, isSplit: async () => false }),
@@ -80,12 +80,31 @@ describe("what the public listener says about a synthetic Streamer", () => {
 
   it("does not list it while the feature is off, but still answers for its markets", async () => {
     const { get } = await start(false);
-    expect((await get("/streams")).body).toEqual({ streams: [] });
+    expect((await get("/streams")).body).toEqual({ streams: [], syntheticMarkets: [await marketPda(7n)] });
     for (const path of [`/broadcast/${ID}`, "/market/7"]) {
       const { status, body } = await get(path);
       expect(status).toBe(200);
       expect(body).toEqual({ id: ID, synthetic: true, markets: [expect.objectContaining({ id: "7" })] });
     }
+  });
+
+  it.each([["on", true], ["off", false]])("names every synthetic market's account while the feature is %s, past the recent listing and never a Stream's", async (_n, on) => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...synthetic, job: { ...synthetic.job, marketId: String(100 + i) } }) as PlannedJob);
+    const { synthetic: _marker, ...rest } = synthetic;
+    const real = { ...rest, broadcast, job: { ...synthetic.job, streamId: "stream-1", marketId: "7" } } as PlannedJob;
+    const { get } = await start(on, [...many, real]);
+    const { body } = await get("/streams");
+    expect(body.syntheticMarkets).toEqual(await Promise.all(many.map((_, i) => marketPda(BigInt(100 + i)))));
+    expect(body.streams).toHaveLength(on ? 1 : 0);
+    if (on) {
+      expect(body.streams[0].markets).toHaveLength(8);
+      for (const m of body.streams[0].markets) expect(body.syntheticMarkets).toContain(m.account);
+    }
+  });
+
+  it("names none when there are none", async () => {
+    const { get } = await start(false, []);
+    expect((await get("/streams")).body).toEqual({ streams: [], syntheticMarkets: [] });
   });
 
   it("gives nobody attribution", async () => {

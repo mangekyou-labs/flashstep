@@ -109,7 +109,7 @@ docker compose exec streamer yarn workspace @flashstep/crank-service synthetic:o
 - Each Crank host checks again. Every RPC it would use (`CRANK_READ_RPC`, all of `CRANK_SEND_RPCS`, `KEEPER_PREDICT_RPC`, `KEEPER_READINGS_RPC`) must be on Devnet, or the host neither samples nor opens. It logs `"synthetic":"refused"` for a wrong cluster, and `"synthetic":"waiting"` while an RPC doesn't answer. After fixing a wrong RPC, recreate the host.
 - Run the Streamer, both Crank hosts and the app from the same build. An older Crank host doesn't know the label and would skip its check.
 - The trigger listens on `127.0.0.1:3501` inside the Streamer container. Compose and Caddy don't publish it. Keep it that way: it has no password.
-- To turn it off, clear `SYNTHETIC_STREAMER` and recreate the Streamer. The coin leaves the Stream list, and its markets still show their result so Traders can claim.
+- To turn it off, clear `SYNTHETIC_STREAMER` and recreate the Streamer. The coin leaves the Stream list, `GET /streams` still names its markets in `syntheticMarkets` so the app never shows them as a Stream's, and its markets still show their result so Traders can claim.
 
 ## What is not here
 

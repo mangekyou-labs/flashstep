@@ -4,7 +4,8 @@
  *   POST /streams              { wallet, message, signature }  register (message from buildRegisterMessage)
  *   POST /streams/:id/verify   {}                              re-check the code or the Pump.fun creator
  *   POST /open                 { wallet, message, signature }  ask for a market (message from buildOpenMessage)
- *   GET  /streams                                              { streams: [...] } with open markets; synthetic Streamers too, labelled, while that feature is on
+ *   GET  /streams                                              { streams: [...], syntheticMarkets: [account] }  open markets; synthetic Streamers, labelled, only while that feature is on, but
+ *                                                              every synthetic market's account always
  *   GET  /plan/:streamId                                       fork only: the live plans, their terms, Kora's fee payer
  *   POST /kora/submit          { wallet, transaction }          fork only: vet the Streamer-signed opening, Kora signs and sends
  */
@@ -42,7 +43,7 @@ export async function startStreamerServer(c: { port: number; desk: StreamDesk; a
         const streams = c.desk.list();
         const listings = await c.broadcast?.listings(streams.map(s => s.id));
         const synthetics = (c.synthetic && (await c.broadcast?.synthetics(c.synthetic.now()))) ?? [];
-        return send(200, { streams: [...streams.map(s => ({ ...publicView(c.desk, s), markets: listings?.get(s.id) })), ...synthetics] });
+        return send(200, { streams: [...streams.map(s => ({ ...publicView(c.desk, s), markets: listings?.get(s.id) })), ...synthetics], syntheticMarkets: (await c.broadcast?.syntheticMarkets()) ?? [] });
       }
       const overlay = /^\/broadcast\/([\w-]{1,80})$/.exec(path);
       if (req.method === "GET" && overlay && c.broadcast) {

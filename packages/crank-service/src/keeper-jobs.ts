@@ -2,8 +2,12 @@
 import { marketPda } from "@flashstep/predict-client";
 import type { Role } from "./heartbeat.ts";
 import type { MarketKeeper } from "./keeper.ts";
+import type { UpDownJob } from "./streamer-jobs.ts";
 
 export type MarketJob = { marketId: bigint; coin: string; startPinnedAt: number; windowMin: number };
+
+/** The keeper's work for an Up or down job from the shared jobs file. */
+export const upDownMarketJob = (j: UpDownJob): MarketJob => ({ marketId: BigInt(j.marketId), coin: j.coin, startPinnedAt: j.startPinnedAt, windowMin: j.windowMin });
 
 /** Seconds after the Cutoff plus the end lookback: the end Reading's pin. */
 export const endPinnedAt = (j: MarketJob) => j.startPinnedAt + j.windowMin * 60 + 30;

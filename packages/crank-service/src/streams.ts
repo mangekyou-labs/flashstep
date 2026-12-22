@@ -107,13 +107,16 @@ export function parseOpenMessage(text: string): { streamId: string; choice: Open
 export const buildRegisterMessage = (f: { platformUrl: string; mint: string; coin: string; nonce: string; issuedAt: number }): string =>
   [HEADER, "Register a Stream", `URL: ${f.platformUrl}`, `Coin: ${f.mint}`, `Ticker: ${f.coin}`, `Nonce: ${f.nonce}`, `Issued At: ${f.issuedAt}`].join("\n");
 
+/** What may stand as a coin's mint and ticker, in a registration and for a synthetic Streamer. */
+export const validCoin = (mint: string, coin: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint) && /^\$?[\w]{1,16}$/.test(coin);
+
 export function parseRegisterMessage(text: string): { platformUrl: string; mint: string; coin: string; nonce: string; issuedAt: number } | null {
   const lines = text.split("\n");
   if (lines.length !== 7 || lines[0] !== HEADER || lines[1] !== "Register a Stream") return null;
   const get = (i: number, key: string) => (lines[i].startsWith(`${key}: `) ? lines[i].slice(key.length + 2) : null);
   const [platformUrl, mint, coin, nonce, issued] = [get(2, "URL"), get(3, "Coin"), get(4, "Ticker"), get(5, "Nonce"), get(6, "Issued At")];
   if (platformUrl === null || mint === null || coin === null || nonce === null || issued === null) return null;
-  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint) || !/^\$?[\w]{1,16}$/.test(coin)) return null;
+  if (!validCoin(mint, coin)) return null;
   if (!/^[\w-]{1,64}$/.test(nonce) || !/^\d{1,12}$/.test(issued)) return null;
   return { platformUrl, mint, coin, nonce, issuedAt: Number(issued) };
 }

@@ -5,6 +5,8 @@ import { type Address, generateKeyPairSigner, getAddressEncoder } from "@solana/
 import { marketPda, PREDICT_PROGRAM } from "@flashstep/predict-client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEMO_MINT } from "./helpers.ts";
+import { appendJob, readJobs } from "../../crank-service/src/jobs-file.ts";
+import { syntheticOpener } from "../../crank-service/src/synthetic.ts";
 import { type ChainPort, streamMarketCatalog } from "../src/catalog.ts";
 
 const enc = getAddressEncoder();
@@ -42,13 +44,21 @@ describe("current Stream markets", () => {
         return a === market ? { owner: over.owner ?? PREDICT_PROGRAM, data: marketAccount({ authority: over.authority ?? authority, marketId: over.id ?? 7n, collateralMint: over.collateralMint ?? DEMO_MINT, endTs: 1_000 }) } : null;
       },
     };
-    const find = streamMarketCatalog({ jobsFile: file, chain, collateralMint: DEMO_MINT, authorities: [authority], now: () => 1_100, claimGraceSecs: 3_600 });
-    return { find, market, authority };
+    const catalogOf = (jobsFile: string) => streamMarketCatalog({ jobsFile, chain, collateralMint: DEMO_MINT, authorities: [authority], now: () => 1_100, claimGraceSecs: 3_600 });
+    return { find: catalogOf(file), catalogOf, market, authority };
   }
 
   it("knows a market the shared jobs file lists, with the authority read from the chain", async () => {
     const s = await setup([job({}, 1_030)]);
     expect(await s.find(s.market)).toEqual({ market: s.market, authority: s.authority, collateralMint: DEMO_MINT, resolved: false, endTs: 1_000 });
+  });
+
+  it("knows a synthetic Streamer's market, from the job the Streamer service writes", async () => {
+    const s = await setup([]);
+    const jobsFile = join(dir, "synthetic.json");
+    const open = syntheticOpener({ cluster: async () => "devnet", now: () => 1_000, ids: { next: () => 7n }, jobs: () => readJobs(jobsFile), append: j => appendJob(jobsFile, j) });
+    expect(await open({ mint: DEMO_MINT, coin: "$BONK", window: 5 })).toMatchObject({ opened: true, marketId: "7" });
+    expect(await s.catalogOf(jobsFile)(s.market)).toEqual({ market: s.market, authority: s.authority, collateralMint: DEMO_MINT, resolved: false, endTs: 1_000 });
   });
 
   it("knows both sides of a pair", async () => {

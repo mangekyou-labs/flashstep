@@ -6,6 +6,9 @@ import type { PairStore, PlannedJob } from "./streamer-jobs.ts";
 
 type CatalogDeps = { jobs: () => Promise<PlannedJob[]>; isSplit: (account: string) => Promise<boolean>; pairStore?: PairStore; topUps?: TopUpStore };
 
+/** Who a job is shown as: the verified Stream's public details, or only the synthetic label. Null = not shown. */
+const shownAs = (p: PlannedJob) => p.broadcast ?? (p.synthetic ? { synthetic: true as const } : null);
+
 export function createBroadcastCatalog(deps: CatalogDeps) {
   const ids = (job: PlannedJob["job"]) => job.kind === "updown" ? [job.marketId] : [job.lowId, job.highId];
 
@@ -48,23 +51,36 @@ export function createBroadcastCatalog(deps: CatalogDeps) {
       const jobs = await deps.jobs();
       return new Map(await Promise.all(streamIds.map(async id => [id, await recent(jobs.filter(p => p.job.streamId === id))] as const)));
     },
+    /** The synthetic Streamers the jobs file knows, one entry per coin. Never verified: there is no Stream to verify. */
+    async synthetics(now: number) {
+      const all = (await deps.jobs()).filter(p => p.synthetic);
+      return Promise.all([...new Set(all.map(p => p.job.streamId))].map(async id => {
+        const jobs = all.filter(p => p.job.streamId === id);
+        const { mint, coin } = jobs.at(-1)!.job;
+        const openMarkets = jobs.flatMap(({ job, endPinnedAt }) =>
+          job.kind === "updown" && endPinnedAt > now ? [{ choice: `updown-${job.windowMin}` as const, endPinnedAt }] : []);
+        return { id, synthetic: true as const, verified: false as const, ended: false as const, mint, coin, openMarkets, markets: await recent(jobs) };
+      }));
+    },
     async stream(streamId: string) {
-      const jobs = (await deps.jobs()).filter(p => p.broadcast && p.job.streamId === streamId);
+      const jobs = (await deps.jobs()).filter(p => shownAs(p) && p.job.streamId === streamId);
       const latest = jobs.at(-1);
-      if (!latest?.broadcast) return null;
+      const shown = latest && shownAs(latest);
+      if (!shown) return null;
       // Keep the prior opening while the next one is pending, so its result stays visible.
       const recent = [
         ...jobs.filter(p => p.job.kind === "updown").slice(-2),
         ...jobs.filter(p => p.job.kind === "pair").slice(-2),
       ];
       const markets = (await Promise.all(recent.flatMap(p => ids(p.job).map(id => market(p, id))))).filter(m => m !== null);
-      return { id: streamId, ...latest.broadcast, markets };
+      return { id: streamId, ...shown, markets };
     },
     async market(marketId: string) {
-      const p = (await deps.jobs()).find(p => p.broadcast && ids(p.job).includes(marketId));
-      if (!p?.broadcast) return null;
+      const p = (await deps.jobs()).find(p => shownAs(p) && ids(p.job).includes(marketId));
+      const shown = p && shownAs(p);
+      if (!shown) return null;
       const entry = await market(p, marketId);
-      return entry ? { id: p.job.streamId, ...p.broadcast, markets: [entry] } : null;
+      return entry ? { id: p.job.streamId, ...shown, markets: [entry] } : null;
     },
   };
 }

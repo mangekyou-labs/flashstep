@@ -1,6 +1,6 @@
 /** Jobs the Streamer console accepted, shared with both Crank hosts through one JSON file (put it on a volume both read, or sync it). */
 import { readFile, rename, writeFile } from "node:fs/promises";
-import type { PlannedJob } from "./streamer-jobs.ts";
+import { SYNTHETIC_PREFIX, type PlannedJob } from "./streamer-jobs.ts";
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const nonempty = (v: unknown) => typeof v === "string" && v.length > 0;
@@ -18,6 +18,11 @@ function isPlannedJob(v: unknown): v is PlannedJob {
     if (!id(j.lowId) || !id(j.highId) || j.lowId === j.highId || !uint(j.openingPinnedAt) || !uint(j.durationSecs) ||
         (j.menuBps !== 5000 && j.menuBps !== 8000)) return false;
   } else return false;
+  // The marker and the id prefix come together or not at all, so neither can pass for a Stream's job.
+  if (v.synthetic !== undefined || (j.streamId as string).startsWith(SYNTHETIC_PREFIX)) {
+    return v.synthetic === true && (j.streamId as string).startsWith(SYNTHETIC_PREFIX) && j.kind === "updown" &&
+      v.broadcast === undefined && v.fork === undefined && v.plan === undefined;
+  }
   if (v.broadcast !== undefined && (!record(v.broadcast) || !nonempty(v.broadcast.streamer) || !nonempty(v.broadcast.platformUrl) ||
     !["youtube", "twitch", "kick", "pumpfun"].includes(String(v.broadcast.platform)))) return false;
   if (v.fork === undefined) return v.plan === undefined;

@@ -4,7 +4,7 @@
  *   POST /streams              { wallet, message, signature }  register (message from buildRegisterMessage)
  *   POST /streams/:id/verify   {}                              re-check the code or the Pump.fun creator
  *   POST /open                 { wallet, message, signature }  ask for a market (message from buildOpenMessage)
- *   GET  /streams                                              { streams: [...] } with open markets
+ *   GET  /streams                                              { streams: [...] } with open markets; synthetic Streamers too, labelled, while that feature is on
  *   GET  /plan/:streamId                                       fork only: the live plans, their terms, Kora's fee payer
  *   POST /kora/submit          { wallet, transaction }          fork only: vet the Streamer-signed opening, Kora signs and sends
  */
@@ -31,7 +31,7 @@ const publicView = (desk: StreamDesk, s: StreamRecord) => {
   return { ...rest, openMarkets: desk.openMarkets(s.id) };
 };
 
-export async function startStreamerServer(c: { port: number; desk: StreamDesk; allowedOrigin: string; fork?: ForkConfig; broadcast?: BroadcastCatalog }): Promise<Server> {
+export async function startStreamerServer(c: { port: number; desk: StreamDesk; allowedOrigin: string; fork?: ForkConfig; broadcast?: BroadcastCatalog; /** Present only while the synthetic Streamer is on: lists it. Nothing here can open one. */ synthetic?: { now(): number } }): Promise<Server> {
   const server = createServer(async (req, res) => {
     const cors = { "access-control-allow-origin": c.allowedOrigin, "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, POST, OPTIONS", "cache-control": "no-store" };
     const send = (status: number, body?: unknown) => void res.writeHead(status, { ...cors, "content-type": "application/json" }).end(body === undefined ? undefined : JSON.stringify(body));
@@ -41,7 +41,8 @@ export async function startStreamerServer(c: { port: number; desk: StreamDesk; a
       if (req.method === "GET" && path === "/streams") {
         const streams = c.desk.list();
         const listings = await c.broadcast?.listings(streams.map(s => s.id));
-        return send(200, { streams: streams.map(s => ({ ...publicView(c.desk, s), markets: listings?.get(s.id) })) });
+        const synthetics = (c.synthetic && (await c.broadcast?.synthetics(c.synthetic.now()))) ?? [];
+        return send(200, { streams: [...streams.map(s => ({ ...publicView(c.desk, s), markets: listings?.get(s.id) })), ...synthetics] });
       }
       const overlay = /^\/broadcast\/([\w-]{1,80})$/.exec(path);
       if (req.method === "GET" && overlay && c.broadcast) {
@@ -52,7 +53,9 @@ export async function startStreamerServer(c: { port: number; desk: StreamDesk; a
       if (req.method === "GET" && shared && c.broadcast) {
         const market = await c.broadcast.market(shared[2]);
         if (!market) return send(404, { error: "Unknown market" });
-        return send(200, shared[1] === "referral" ? { marketId: shared[2], streamer: market.streamer } : market);
+        if (shared[1] === "market") return send(200, market);
+        // A synthetic market has no Streamer to attribute anyone to.
+        return "streamer" in market ? send(200, { marketId: shared[2], streamer: market.streamer }) : send(404, { error: "Unknown market" });
       }
       const plan = /^\/plan\/([\w-]+)$/.exec(path);
       if (req.method === "GET" && plan) {

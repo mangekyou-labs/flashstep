@@ -45,9 +45,9 @@ Each service has an example in `env/`, split under `# == operator secret ==`, `#
 
 | Owner | Variables |
 | --- | --- |
-| Operator secret | `KORA_PRIVATE_KEY`, `RPC_URL`, `SESSION_SECRET`, `PRIVY_APP_SECRET`, `JUPITER_API_KEY`, `SLATE_JUPITER_WS`, `SLATE_PREDICT_WS`, `SLATE_READINGS_WS`, `KORA_API_KEY` (gateway and streamer fork mode), `CRANK_SIGNER`, `CRANK_HEARTBEAT_SECRET`, `CRANK_READ_RPC`, `CRANK_SEND_RPCS`, `KEEPER_PREDICT_RPC`, `KEEPER_READINGS_RPC`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Never commit them. |
+| Operator secret | `KORA_PRIVATE_KEY`, `RPC_URL`, `SESSION_SECRET`, `PRIVY_APP_SECRET`, `JUPITER_API_KEY`, `SLATE_JUPITER_WS`, `SLATE_PREDICT_WS`, `SLATE_READINGS_WS`, `KORA_API_KEY` (gateway and streamer fork mode), `SYNTHETIC_STREAMER_RPC`, `CRANK_SIGNER`, `CRANK_HEARTBEAT_SECRET`, `CRANK_READ_RPC`, `CRANK_SEND_RPCS`, `KEEPER_PREDICT_RPC`, `KEEPER_READINGS_RPC`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Never commit them. |
 | Deployment output | Origins and addresses this deployment produces: `ACCOUNT_ALLOWED_ORIGIN`, `SLATE_ALLOWED_ORIGIN`, `STREAMER_ALLOWED_ORIGIN`, `CRANK_ALLOWED_ORIGIN`, `ACCOUNT_URL`, `STREAMER_URL`, `CRANK_HEARTBEAT_URL`, `ALLOWED_ORIGINS`, `MARKET_AUTHORITIES`, `SIGN_IN_DOMAIN`, `COOKIE_DOMAIN`, `PRIVY_APP_ID`, `STREAMER_ALLOWLIST`, `CRANK_HOST`, and the operator's Readings program in `SLATE_READINGS_PROGRAM` and `CRANK_PROGRAM_ID`. |
-| Public | `PREDICT_COLLATERAL_MINT`, `DEMO_MINT`, `SLATE_PREDICT_PROGRAM`, `JUPITER_BASE_URL`, `STREAMER_MODE`, `READINGS_RETAIN_SAMPLE_LOGS`, `CRANK_FEE_CAP_LAMPORTS`, ports and file paths. |
+| Public | `PREDICT_COLLATERAL_MINT`, `DEMO_MINT`, `SLATE_PREDICT_PROGRAM`, `JUPITER_BASE_URL`, `STREAMER_MODE`, `SYNTHETIC_STREAMER`, `SYNTHETIC_STREAMER_PORT`, `READINGS_RETAIN_SAMPLE_LOGS`, `CRANK_FEE_CAP_LAMPORTS`, ports and file paths. |
 
 `PREDICT_COLLATERAL_MINT` is required on both Crank hosts. They refuse to start without it. It must equal the app's `NEXT_PUBLIC_DEMO_MINT` and the gateway's `DEMO_MINT`.
 
@@ -85,6 +85,31 @@ All of it sits on the compose volume `state`, mounted at `/state` in the Streame
 | `/state/pair-inputs` | `PAIR_INPUTS_DIR` | you: one `<mint>-<opening Unix second>.json` per pair, before the opening pass ([format](../../packages/slate-service/README.md)) |
 
 Copy a pair input in with `docker compose cp <file> crank-host-a:/state/pair-inputs/`. Both hosts see it. `docker volume ls` lists `<project>_state` and `<project>_account-data`. Account's DB is `/data/account.json` on `account-data`. A restart keeps both. `docker compose down -v` deletes them.
+
+## Synthetic Streamer (Devnet rehearsals only)
+
+For a rehearsal with no Stream to verify, the operator can open an Up or down market on a chosen coin without one. It is labelled synthetic everywhere, is never verified, has no Streamer wallet or URL, and gives nobody attribution. It proves nothing about who controls a Stream.
+
+It is off by default. To turn it on, set these in `env/streamer.env` and recreate the Streamer (`docker compose up -d streamer`):
+
+```sh
+SYNTHETIC_STREAMER=devnet
+SYNTHETIC_STREAMER_RPC=<a Devnet RPC URL>
+```
+
+Any other non-empty value stops the service, and so does `STREAMER_MODE=fork` or a missing RPC.
+
+Then open a market (5 or 15 minutes, one at a time per coin):
+
+```sh
+docker compose exec streamer yarn workspace @flashstep/crank-service synthetic:open --mint <mint> --coin <ticker> --window 15
+```
+
+- The Streamer checks its RPC's genesis hash before each opening and opens nothing unless it is Devnet's.
+- Each Crank host checks again. Every RPC it would use (`CRANK_READ_RPC`, all of `CRANK_SEND_RPCS`, `KEEPER_PREDICT_RPC`, `KEEPER_READINGS_RPC`) must be on Devnet, or the host neither samples nor opens. It logs `"synthetic":"refused"` for a wrong cluster, and `"synthetic":"waiting"` while an RPC doesn't answer. After fixing a wrong RPC, recreate the host.
+- Run the Streamer, both Crank hosts and the app from the same build. An older Crank host doesn't know the label and would skip its check.
+- The trigger listens on `127.0.0.1:3501` inside the Streamer container. Compose and Caddy don't publish it. Keep it that way: it has no password.
+- To turn it off, clear `SYNTHETIC_STREAMER` and recreate the Streamer. The coin leaves the Stream list, and its markets still show their result so Traders can claim.
 
 ## What is not here
 

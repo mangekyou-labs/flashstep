@@ -38,6 +38,16 @@ describe("env examples cover every variable the entry points read", () => {
     });
   }
 
+  it("ships the synthetic Streamer off, and nothing publishes its trigger's port", () => {
+    const vars = example("streamer.env.example");
+    const find = (name: string) => vars.find(v => v.name === name);
+    expect(find("SYNTHETIC_STREAMER")).toMatchObject({ owner: "public", value: "" });
+    expect(find("SYNTHETIC_STREAMER_RPC")).toMatchObject({ owner: "secret", value: "" });
+    expect(find("SYNTHETIC_STREAMER_PORT")).toMatchObject({ value: "3501" });
+    const uncommented = (file: string) => readFileSync(here(file), "utf8").replace(/#.*$/gm, "");
+    for (const file of ["compose.yaml", "Caddyfile", "Dockerfile", "render.yaml"]) expect(uncommented(file), file).not.toMatch(/3501|SYNTHETIC/);
+  });
+
   it("never ships a value for an operator secret", () => {
     for (const file of Object.values(SERVICES)) {
       for (const v of example(file)) if (v.owner === "secret") expect(v.value, `${file} ${v.name}`).toBe("");

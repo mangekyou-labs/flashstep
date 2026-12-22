@@ -99,10 +99,10 @@ For each row, record pass, fail, or pending. Include the public transaction sign
 | Streamer verification and both Templates | Coin mint, market addresses, pair opening pin, and both legs visible | Pending. Trader wallet allowlisted. Console wallet, verified Stream and eligible mirrored-pair history outstanding. |
 | Share link and OBS overlay | Device, in-app browser, short-link destination, live price and result in OBS | Pending. Attributed short-link check also needs the Render Account Streamer route updated. |
 | Email sign-in and Demo USDC faucet | Fresh email session, confirmed Trader SOL before and after the faucet, Demo USDC received, faucet signature and actual service fee payer | Preview email sign-in, session after reload, and the authenticated browser faucet endpoint passed. Trader 0 → 0 lamports and +1,000 of mint `8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A` per request. Predict payer `6hAvuJ9qJjPLyeT7RdE4SVFdwBaBAo2YS4B4iZnjg5By` paid 5,000 lamports per request. [Direct Devnet receipt](https://explorer.solana.com/tx/5WS6VGmy2unWSeKPmP3TZcPNXwEJkDyyqBRrJ2bJaQSv4stFR5NgQQBUXdMeRBGuRDDPsiAG2MWSq2XmLvo2GEdi?cluster=devnet) in slot 531506416. [Hosted browser Devnet receipt](https://explorer.solana.com/tx/28MXefaRPx6GVXj8EU6J88fjpX7euvYEJcJ4mZDrjcN9oCd17iV1fNc3Fsx14g8ffr1kYw6PGuhyyGo3Ry2XmtBw?cluster=devnet) in slot 531513882. Faucet button and phone sign-in pending. |
-| Stream buy | Confirmed Trader SOL before and after, shares received, devnet signature and actual Kora fee payer | Pending |
-| Stream sell | Confirmed Trader SOL before and after, shares sold and Demo USDC received, devnet signature and actual Kora fee payer | Pending |
+| Stream buy | Confirmed Trader SOL before and after, shares received, devnet signature and actual Kora fee payer | Passed on desktop Chrome, 2026-12-22. Trader 0 → 0 lamports. Three $5 buys: [`5HMAKK7d…`](https://explorer.solana.com/tx/5HMAKK7dR4er2mrHMo3iMXGC5FTvc7nh6SM9rzvZrHpxFdH6dANeMijeH1TeMxVEjCmoomYdSUrt4piQMyEXoYsp?cluster=devnet) (YES), [`P9Zy42kJ…`](https://explorer.solana.com/tx/P9Zy42kJABSk6Bb4yXR974jVbaMQGkeMVHe9nRmjhML9DJrGvJ9pR5Q5qv4ug5Ma6jZchwZNM4hVRL7AqchDDMA?cluster=devnet) (NO), [`5U4HnwSz…`](https://explorer.solana.com/tx/5U4HnwSzMbR9yiTimBfd82fhYdD4LMsKqzkjzpM6oZkbmrA3jAbQW8EUhUJfWpdGD6EnKW6skeFTLN1QXNwPLQR9?cluster=devnet) (YES). Kora payer `4AMSDPU8xAuy2dtxymgjNRyi8AXxawZh5Y1R6JWP2Juq`. Phone pending. |
+| Stream sell | Confirmed Trader SOL before and after, shares sold and Demo USDC received, devnet signature and actual Kora fee payer | Whole-position sell passed, 2026-12-22, after the Kora v3.1.0 upgrade: +$4.323011 Demo USDC, Trader 0 → 0 lamports, [`57B1Q8Yz…`](https://explorer.solana.com/tx/57B1Q8YzfmyqtMJEtnGCAReAi41YdiPYDHRCkkGAaUGCm6xqzcc4csDaQkiZDrvN3K1C6kkmCSXqwK69CQZmae44?cluster=devnet), same Kora payer. The app cannot sell part of a position. |
 | Full-tier Game trade | Follow persists after sign-in, first-trade declaration, confirmed mainnet order | Blocked on Preview. Direct Slate orders need the Account session cookie on a shared domain. |
-| Stream settlement and claim | Finalized Readings, browser Check result, confirmed Trader SOL before and after, Demo USDC and outcome account rent credited, devnet signature and actual Kora fee payer | Pending |
+| Stream settlement and claim | Finalized Readings, browser Check result, confirmed Trader SOL before and after, Demo USDC and outcome account rent credited, devnet signature and actual Kora fee payer | Settlement passed on the first market, which had no Trader: [`3pmG1a4g…`](https://explorer.solana.com/tx/3pmG1a4g1yrFBu9WUHbVVp8jQBZqYGVjwzGKUhze7vuAYNcguoB6C1grmX2BEsJ6k24LA3dYcmatT4N5fEHikJEg?cluster=devnet). It failed on the traded market (host asleep, see below). Check and claim pending. |
 | Game settlement and claim | Settled Game and confirmed Game claim | Pending settlement. Preview claim requires the same shared-domain session as the order. |
 | Games read-only | Region shown by the deployed edge, Game order refusal, and Stream browsing available | Banner verified on Games and Streams in the browser's current region. Slate rejected the no-header, unauthenticated order probe with HTTP 403 before building an order. Trusted geo headers and the VPN repeat still need verification. |
 | Privy and Kora build checks | Wallet discovery result or Privy signer fallback, plus verified v0 co-sign result | Passed via Privy signer fallback. Registry empty, v0 Kora co-sign verified against the configured Devnet payer. |
@@ -110,3 +110,23 @@ For each row, record pass, fail, or pending. Include the public transaction sign
 - Jupiter written-OK status and wording used in the demo: pending operator record.
 - Mainnet SOL, devnet SOL, RPC plan and cost, Jupiter tier and cost: pending live measurement.
 - Predict delivered 1,000 Demo USDC and paid the fee in the confirmed Devnet receipt. The local Game Day button now says **Get demo USDC**, and the spec records that Predict sets the grant and pays for the transaction. Kora sponsorship for the faucet remains a planned change that requires an upstream API change. The hosted faucet button still needs a live check.
+
+### Hosted run, 2026-12-22 (UTC+7)
+
+Synthetic PIPI markets on Devnet, desktop Chrome, a fresh email Trader `F1NqKzJtMYQoyVSsSvUQMef6okwSNkdw8bDXAqpnhP3S` with zero SOL. The Trader got 25 Demo USDC from the Crank wallet because Predict's faucet was down.
+
+| Market | Account | Result |
+| --- | --- | --- |
+| `17979392780000` | `By8tB66N7e1qE5sFrPo4YrsCdkP7govptUzG2iVq8ND5` | Opened 18:34:42, seeded 18:36:51, resolved NO 18:52:19. Both buy attempts failed. |
+| `17979414330001` | `5PZNKPMYWX8gEhcRCua5qScT67Abqs9mykeKnpDDid1u` | Opened 19:10:39, seeded 19:12:49. Three buys and one sell. **Unresolved.** The Trader still holds 10.451584 YES and 10.057135 NO. |
+
+Failures:
+
+- Predict's faucet returned 500 around an upstream `429 max usage reached`. Third party, open.
+- The page downloaded every Predict market, 44 MB. Fixed in `a6911ee`.
+- Buys took about 35 s to reach Kora and failed with `Blockhash not found`: a Devnet blockhash now lasts about 37 s. Each sponsor call also asked Privy for a new identity token, which began to fail after a few calls. The link between those requests and the 35 s is likely, not proven. Fixed in `46003a5` and `320ca47`; later buys took about 6 s.
+- Kora v2.0.5 refused every sell with `Instruction doesn't have the required number of accounts`, because it rebuilt Predict's inner burn without the mint. Claims burn too. Fixed by Kora v3.1.0 in `e5c8c51`.
+- The ticket gave no sign that a trade was running. Fixed in `6d605df`.
+- The Trader mistook the app's embedded wallet for their browser wallet, and Demo USDC went to the wrong address once. Open: label it in Account.
+- The Crank and Streamer ran on a laptop that slept at 19:26:47, 46 s before the Cutoff. The closing Reading `ERGeWzVeSRNsQQA1ifVVz4qB9dwykQrRho4MJHpYwX6g` has no Samples. `finalize_reading` needs a Pyth price published within 30 s of the pin, and the Crank only reads the sponsored feed's current price, so it cannot finalize late and the market cannot settle. The public tunnels expired too. Open: run the Crank on an always-on host, and give a missed closing Reading a way to end in a Split.
+- The disclosure names pair redemption as the way out of an unresolved market, but the app has no button for it. Open.

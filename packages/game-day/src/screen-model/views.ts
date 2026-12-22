@@ -218,6 +218,8 @@ export type DetailView =
       sides: { side: Side; label: string; selected: boolean }[] | null;
       ticket: TicketView | null;
       position: { text: string; claim: string | null } | null;
+      /** The Trader's latest trade or claim on this market. While it runs, its text replaces the button's label. */
+      trade: { state: "running" | "done" | "failed"; text: string } | null;
       liquidity: string | null;
       /** Above a market cap: "Liquidity cap $360, advisory ...". Null for Up or down. */
       liquidityCap: string | null;

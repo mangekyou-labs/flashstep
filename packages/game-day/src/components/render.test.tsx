@@ -58,6 +58,17 @@ describe("GameDayScreen", () => {
     expect(first).toContain("Anyone can add liquidity before our crank seeds the market");
   });
 
+  it("shows a running trade on its button, which can't be tapped twice, then the result", () => {
+    const ticket = (state: "running" | "done" | "failed", text: string) =>
+      html("live", initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" }, trade: { marketId: "bonker-cap", state, text } }));
+    const running = ticket("running", "Signing…");
+    expect(running).toMatch(/<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*>.*?Signing…<\/button>/);
+    expect(running).not.toContain("Buy YES · $5.00");
+    const failed = ticket("failed", "Nothing was sent.");
+    expect(failed).toContain("Nothing was sent.");
+    expect(failed).toContain("Buy YES · $5.00");
+  });
+
   it("renders the first screen for a new Trader: top Games, Team search, league row, live Streams", () => {
     const out = html("new");
     expect(out).toContain("Search Teams");

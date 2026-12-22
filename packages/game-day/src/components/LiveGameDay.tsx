@@ -25,7 +25,7 @@ import {
   type ReportSource,
   type TabId,
   type TeamEntry,
-  toggleFollow,
+  toggleFollow, type TradeState,
 } from "~/screen-model";
 import { fetchGamePositions, GameOrderError, runGameClaim, runGameOrder } from "~/games/orders";
 import { checkLiveReport, readLiveReport } from "~/check/chain";
@@ -123,10 +123,13 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
     return link ? openFromLink(first, link) : first;
   });
 
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const say = useCallback((text: string) => {
     setToast(text);
-    setTimeout(() => setToast(null), 2600);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
   }, []);
+  const tradeRunning = useRef(false);
 
   // Follows live on this device until there is an account. Read after mount so the server and first client render agree.
   useEffect(() => setLocalFollows(loadFollows(window.localStorage)), []);
@@ -309,6 +312,10 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
     };
   }, [now, slate, follows, teams, suggested, me, account.balances, account.via, account.noDevnet, region, mapped.positions, marketResults, streams, readings]);
   const view = useMemo(() => buildScreen(snapshot, resolvedUi), [snapshot, resolvedUi]);
+  // The open ticket shows its own trade. Anywhere else, such as a claim from Positions, the toast does.
+  const { trade } = ui;
+  const inTicket = trade !== null && resolvedUi.detail?.kind === "market" && resolvedUi.detail.id === trade.marketId;
+  const shownToast = inTicket ? (toast === trade.text ? null : toast) : toast ?? (trade?.state === "running" ? trade.text : null);
 
   const openTarget = useCallback((t: OpenTarget) => setUi(u => reduceUi(u, t.kind === "game" ? { type: "open-game", id: t.id } : { type: "open-market", id: t.id })), []);
   const alerts = useAlerts({ client, wallet: me?.wallet, snapshot, say, onOpen: openTarget });
@@ -405,7 +412,12 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
         if (!source) return say("This demo market is unavailable.");
         const detail = resolvedUi.detail;
         const side = detail?.kind === "market" && detail.id === id ? detail.side : undefined;
+        if (tradeRunning.current) return say("Your last trade is still going through.");
+        tradeRunning.current = true;
+        const show = (state: TradeState["state"], text: string) => setUi(u => reduceUi(u, { type: "trade", trade: { marketId: id, state, text } }));
+        show("running", "Starting…");
         void predict({
+          onStep: text => show("running", text),
           source, wallet: me.wallet, type: a.type, side: side ?? source.positions?.[0]?.side ?? "YES",
           amount: a.type === "claim-market" ? 0 : a.amount, tolerancePct: resolvedUi.slippagePct,
           sign: async (tx, chain) => {
@@ -415,9 +427,16 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
             return signed;
           },
         }).then(async message => {
+          tradeRunning.current = false;
+          show("done", message);
           say(message);
           await Promise.all([refreshStreamHoldings(), account.refreshBalances()]);
-        }).catch(e => say(e instanceof Error ? e.message : "The demo transaction did not go through."));
+        }, e => {
+          tradeRunning.current = false;
+          const message = e instanceof Error ? e.message : "The demo transaction did not go through.";
+          show("failed", message);
+          say(message);
+        });
       }
     },
     [snapshot, me, client, account, say, changeLocalFollow, ui.detail, slate, mapped.positions, marketResults, url, refreshPositions, refreshStreamHoldings, resolvedUi, region],
@@ -444,7 +463,7 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
   if (url && !slate && !marketLinkId && tab === "games") return <p className="p-6">{down ? "Games are unavailable right now." : "Loading the Slate…"}</p>;
   return (
     <>
-      <GameDayScreen view={view} dispatch={dispatch} toast={toast} accountSlot={accountSlot} positionsSlot={me && client ? <GameDayRecap key={me.wallet} client={client} wallet={me.wallet} /> : undefined} shared={sharedLink} followToast={followToast} />
+      <GameDayScreen view={view} dispatch={dispatch} toast={shownToast} accountSlot={accountSlot} positionsSlot={me && client ? <GameDayRecap key={me.wallet} client={client} wallet={me.wallet} /> : undefined} shared={sharedLink} followToast={followToast} />
       {sheet === "sign-in" && !me && (
         <SignInSheet
           onClose={() => setSheet(null)}

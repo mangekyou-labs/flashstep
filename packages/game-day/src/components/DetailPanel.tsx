@@ -8,7 +8,33 @@ type Dispatch = (a: Action) => void;
 type Detail = DetailView;
 type TicketTarget = { kind: "game" | "market"; id: string };
 
-function Ticket({ t, target, dispatch }: { t: TicketView; target: TicketTarget; dispatch: Dispatch }) {
+type Trade = Extract<Detail, { kind: "market" }>["trade"];
+
+/** The button that places an order or claims. While a trade runs it shows the step and can't be tapped again. */
+function TradeButton({ label, disabled, trade, onClick }: { label: string; disabled?: boolean; trade?: Trade; onClick: () => void }) {
+  const running = trade?.state === "running";
+  return (
+    <button type="button" disabled={disabled || running} aria-busy={running} onClick={onClick} className={`${inkButton} mt-2 w-full gap-2 ${running ? "!cursor-wait !opacity-80" : ""}`}>
+      {running && <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" />}
+      {running ? trade.text : label}
+    </button>
+  );
+}
+
+function TradeResult({ trade }: { trade: Trade }) {
+  return (
+    <div role="status">
+      {trade?.state === "running" && <span className="sr-only">{trade.text}</span>}
+      {trade && trade.state !== "running" && (
+        <p className="mt-2 rounded-[6px] border p-2 text-sm font-medium" style={{ color: trade.state === "done" ? YES_COLOR : NO_COLOR }}>
+          {trade.state === "done" ? "✓ " : ""}{trade.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Ticket({ t, target, trade, dispatch }: { t: TicketView; target: TicketTarget; trade?: Trade; dispatch: Dispatch }) {
   const b = t.button;
   const click = () => {
     const amount = Number(t.amountText) || 0;
@@ -71,7 +97,7 @@ function Ticket({ t, target, dispatch }: { t: TicketView; target: TicketTarget; 
         </div>
       )}
       {t.warning && <p className="mt-3 text-sm font-medium" style={{ color: NO_COLOR }}>{t.warning}</p>}
-      <button type="button" disabled={b.disabled} onClick={click} className={`${inkButton} mt-2 w-full`}>{b.label}</button>
+      <TradeButton label={b.label} disabled={b.disabled} trade={trade} onClick={click} />
       {b.note && <p className="mt-1 text-[11px] opacity-70">{b.note}</p>}
     </div>
   );
@@ -213,11 +239,12 @@ export function DetailPanel({ d, dispatch, preview }: { d: Detail; dispatch: Dis
           ))}
         </div>
       )}
-      {d.ticket && <Ticket t={d.ticket} target={{ kind: "market", id: d.id }} dispatch={dispatch} />}
+      {d.ticket && <Ticket t={d.ticket} target={{ kind: "market", id: d.id }} trade={d.trade} dispatch={dispatch} />}
+      <TradeResult trade={d.trade} />
       {d.position && (
         <div className="mt-2 text-xs">
           <p>{d.position.text}</p>
-          {d.position.claim && <button type="button" onClick={() => dispatch({ type: "claim-market", marketId: d.id })} className={`${inkButton} mt-2 w-full`}>{d.position.claim}</button>}
+          {d.position.claim && <TradeButton label={d.position.claim} trade={d.trade} onClick={() => dispatch({ type: "claim-market", marketId: d.id })} />}
         </div>
       )}
       {d.liquidity && <p className="mt-2 rounded-[6px] border p-2 text-xs">{d.liquidity}</p>}

@@ -9,6 +9,9 @@ export type DetailState =
 /** The Check on a market's report: absent = not run. */
 export type CheckState = "running" | { ok: true } | { ok: false; why: string } | { error: string };
 
+/** The Trader's latest demo trade or claim: which step it is on, then how it ended. */
+export type TradeState = { marketId: string; state: "running" | "done" | "failed"; text: string };
+
 export type Panel = null | "whatif" | "details" | "liquidity";
 
 export type UiState = {
@@ -22,6 +25,7 @@ export type UiState = {
   slippagePct: number;
   nudgeDismissed: boolean;
   checks: Record<string, CheckState>;
+  trade: TradeState | null;
   /** Typed in the Team search. */
   teamQuery: string;
   /** Followed Games shown as one-line rows that the Trader has expanded. */
@@ -39,6 +43,7 @@ export const initialUi = (over: Partial<UiState> = {}): UiState => ({
   slippagePct: 2,
   nudgeDismissed: false,
   checks: {},
+  trade: null,
   teamQuery: "",
   expanded: [],
   ...over,
@@ -62,6 +67,7 @@ export type UiAction =
   | { type: "dismiss-nudge" }
   | { type: "check-running"; marketId: string }
   | { type: "check-result"; marketId: string; result: Exclude<CheckState, "running"> }
+  | { type: "trade"; trade: TradeState }
   | { type: "team-query"; text: string }
   | { type: "toggle-row"; id: string };
 
@@ -99,11 +105,16 @@ export const isUiAction = (a: Action): a is UiAction =>
     "dismiss-nudge",
     "check-running",
     "check-result",
+    "trade",
     "team-query",
     "toggle-row",
   ].includes(a.type);
 
-export function reduceUi(ui: UiState, a: UiAction): UiState {
+/** A finished trade's message is about the last order, so it goes once the Trader starts on the next one. */
+const NEXT_ORDER: UiAction["type"][] = ["open-game", "open-market", "close-detail", "pick-side", "amount", "slippage"];
+
+export function reduceUi(before: UiState, a: UiAction): UiState {
+  const ui = before.trade && before.trade.state !== "running" && NEXT_ORDER.includes(a.type) ? { ...before, trade: null } : before;
   switch (a.type) {
     case "tab":
       return { ...ui, tab: a.tab };
@@ -141,6 +152,8 @@ export function reduceUi(ui: UiState, a: UiAction): UiState {
       return { ...ui, checks: { ...ui.checks, [a.marketId]: "running" } };
     case "check-result":
       return { ...ui, checks: { ...ui.checks, [a.marketId]: a.result } }
+    case "trade":
+      return { ...ui, trade: a.trade };
     case "team-query":
       return { ...ui, teamQuery: a.text.slice(0, 40) };
     case "toggle-row":

@@ -88,17 +88,26 @@ export function livePredict(devnet: string, trusted: string, kora: StreamSponsor
   return async (a: {
     source: StreamMarketSource; wallet: string; sign: Sign;
     type: "buy" | "sell" | "claim-market"; side: Side; amount: number; tolerancePct: number;
+    /** Told each step in the Trader's words, to show while the trade runs. */
+    onStep?: (text: string) => void;
   }) => {
     if (active.has(a.wallet)) throw new Error("Your previous demo action is still running.");
     active.add(a.wallet);
-    const sign: Sign = (tx, network) =>
-      timed("wallet signature", within(SIGN_TIMEOUT_MS, "Your wallet took too long to sign. Nothing was sent. Try again.", a.sign(tx, network)));
+    const step = (text: string) => a.onStep?.(text);
+    const sign: Sign = async (tx, network) => {
+      step("Signing…");
+      const signed = await timed("wallet signature", within(SIGN_TIMEOUT_MS, "Your wallet took too long to sign. Nothing was sent. Try again.", a.sign(tx, network)));
+      step("Confirming on Devnet…");
+      return signed;
+    };
     try {
       const previous = pending.get(a.wallet);
       if (previous) {
+        step("Checking your last trade…");
         await deliver(a.wallet, previous);
         return "Previous demo transaction confirmed.";
       }
+      step(a.type === "claim-market" ? "Checking your claim…" : "Checking the price…");
       const market = address(a.source.id);
       const wallet = address(a.wallet);
       const { value } = await rpc.getAccountInfo(market, { encoding: "base64", commitment: "confirmed" }).send(timeout());

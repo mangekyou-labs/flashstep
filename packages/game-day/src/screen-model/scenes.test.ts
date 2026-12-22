@@ -375,6 +375,21 @@ describe("detail panel and trade preview", () => {
     expect(v.detail.ticket.rows).toContainEqual({ label: "Network fee", value: "Sponsored in the demo" });
   });
 
+  it("keeps a trade's step on its own market, then its result until the Trader starts the next order", () => {
+    const at = (id: string, ui: UiState) => {
+      const v = buildScreen(sceneSnapshot("live"), { ...ui, detail: { kind: "market", id, mode: "buy" } });
+      return v.kind === "screen" && v.detail?.kind === "market" ? v.detail.trade : undefined;
+    };
+    const set = (ui: UiState, state: "running" | "done", text: string) => reduceUi(ui, { type: "trade", trade: { marketId: "bonker-cap", state, text } });
+    const running = set(initialUi(), "running", "Signing…");
+    expect(at("bonker-cap", running)).toEqual({ state: "running", text: "Signing…" });
+    expect(at("bonker-up", running)).toBeNull();
+    expect(at("bonker-cap", reduceUi(running, { type: "amount", text: "7" }))).not.toBeNull();
+    const done = set(running, "done", "Demo buy confirmed.");
+    expect(at("bonker-cap", done)).toEqual({ state: "done", text: "Demo buy confirmed." });
+    expect(at("bonker-cap", reduceUi(done, { type: "amount", text: "7" }))).toBeNull();
+  });
+
   it("shows that fee sponsorship is unavailable when the demo sponsor is missing", () => {
     const snap = sceneSnapshot("live");
     snap.liveDemoTrades = "sponsor-unavailable";

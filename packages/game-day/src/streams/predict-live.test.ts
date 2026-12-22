@@ -125,6 +125,13 @@ describe("live Phase 1 Stream transactions", () => {
     expect(tx.signatures[f.trader.address]).not.toBeNull();
   });
 
+  it("reports each step in order", async () => {
+    const f = await fixture();
+    const steps: string[] = [];
+    await livePredict(devnet, trusted, f.sponsor, DEVNET_MUSDC)({ ...f.action, onStep: text => steps.push(text) });
+    expect(steps).toEqual(["Checking the price…", "Signing…", "Confirming on Devnet…"]);
+  });
+
   it("resends the already sponsored bytes after a lost confirmation response", async () => {
     const f = await fixture({ loseStatus: true });
     const trade = livePredict(devnet, trusted, f.sponsor, DEVNET_MUSDC);

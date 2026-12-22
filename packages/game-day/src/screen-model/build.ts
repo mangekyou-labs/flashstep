@@ -952,6 +952,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
           claim: settled && !forkPreview(snap) && !demoTradesUnavailable(snap) && held.some(p => streamClaimable(m, p)) ? "Claim" : null,
         }
       : null,
+    trade: ui.trade?.marketId === m.id ? { state: ui.trade.state, text: ui.trade.text } : null,
     liquidity: !isFork && m.src.liquidity
       ? `Your liquidity: ${usd(m.src.liquidity.deposit)} seeded, ${m.src.liquidity.sharePct}% of this market's pool. Returned when the market settles. Not part of Exposure.`
       : null,

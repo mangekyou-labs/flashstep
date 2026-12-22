@@ -1,5 +1,5 @@
 import type { Action, MarketCardView, PlayerView, StreamsView } from "~/screen-model";
-import { Badge, ChipBadge, Spark, card, ghostButton, hair, moneyColor, num, selectedFill, sideColor } from "./kit";
+import { Badge, ChipBadge, RehearsalNotice, Spark, card, ghostButton, hair, moneyColor, num, selectedFill, sideColor } from "./kit";
 
 type Dispatch = (a: Action) => void;
 
@@ -61,7 +61,7 @@ function MarketCard({ m, dispatch, forkPreview }: { m: MarketCardView; dispatch:
   );
 }
 
-function Player({ v, viewers }: { v: PlayerView; viewers: string }) {
+function Player({ v, viewers }: { v: PlayerView; viewers: string | null }) {
   const frame = "relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-[6px] bg-[#1c1c1a] text-white";
   const live = <span className="absolute left-2 top-2 rounded-[4px] bg-[#e74c3c] px-1.5 py-0.5 text-xs font-semibold">LIVE</span>;
   if (v.kind === "embed") {
@@ -96,7 +96,7 @@ export function StreamsTab({ v, dispatch }: { v: StreamsView; dispatch: Dispatch
   if (!s) return null;
   return (
     <div className="mx-auto w-full max-w-xl space-y-3 p-3 pb-24">
-      <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Live Streams">
+      <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label={v.tabs.some(t => t.rehearsal) ? "Streams" : "Live Streams"}>
         {v.tabs.map(t => (
           <button
             key={t.id}
@@ -106,12 +106,13 @@ export function StreamsTab({ v, dispatch }: { v: StreamsView; dispatch: Dispatch
             onClick={() => dispatch({ type: "stream", id: t.id })}
             className={`gl-press min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium ${hair} ${t.selected ? selectedFill : ""}`}
           >
-            {t.coin}
+            {t.coin}{t.rehearsal && " · Rehearsal"}
             {t.held && <span aria-label="you hold a position" className="ml-1.5 inline-block size-2 rounded-full bg-[#e0a100] align-middle" />}
           </button>
         ))}
       </div>
-      <Player v={s.player} viewers={s.viewers} />
+      {s.rehearsal && <RehearsalNotice v={s.rehearsal} />}
+      {s.player && <Player v={s.player} viewers={s.viewers} />}
       <div className="text-sm">
         <p><b>{s.byline}</b>{s.nextClose && <span> · {s.nextClose}</span>}</p>
         {s.holdNote && (

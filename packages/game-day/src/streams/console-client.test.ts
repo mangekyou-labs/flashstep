@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOpenMessage, buildRegisterMessage, createConsoleClient } from "./console-client";
+import { type ConsoleStream, buildOpenMessage, buildRegisterMessage, createConsoleClient, streamsOwnedBy } from "./console-client";
 
 // Golden strings: packages/crank-service/src/streams.ts parses exactly these. Change both sides together.
 describe("the signed messages", () => {
@@ -59,4 +59,11 @@ describe("the console client", () => {
     const c = createConsoleClient("http://crank", { fetchFn: (async () => { throw new Error("net"); }) as unknown as typeof fetch });
     await expect(c.open(signer, "s", "updown-5")).rejects.toThrow(/Crank/);
   });
+});
+
+it("lists a wallet's own Streams, and a synthetic entry as nobody's", () => {
+  const own = { id: "a", platform: "kick", platformUrl: "https://kick.com/a", mint: "M", streamer: "WALLET", verified: false, ended: false };
+  const catalog: ConsoleStream[] = [own, { ...own, id: "b", streamer: "OTHER" }, { id: "synthetic-M", synthetic: true, verified: false, ended: false, mint: "M", coin: "$M" }];
+  expect(streamsOwnedBy(catalog, "WALLET")).toEqual([own]);
+  expect(streamsOwnedBy(catalog, undefined)).toEqual([]);
 });

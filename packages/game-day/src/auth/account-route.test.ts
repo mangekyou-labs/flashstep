@@ -57,6 +57,18 @@ it("sets the first-touch cookie and redirects a short link on the app origin", a
   expect(reply.headers.get("set-cookie")).toBe(cookie);
 });
 
+it("opens a market nobody gets attribution for, such as a rehearsal market, without a cookie", async () => {
+  vi.stubEnv("NEXT_PUBLIC_ACCOUNT_URL", account);
+  const upstream = vi.fn().mockImplementation(() => Response.json({ error: "Unknown market" }, { status: 404 }));
+  vi.stubGlobal("fetch", upstream);
+
+  const reply = await GET(new Request(`${app}/api/account/referral/42`), path("referral", "42"));
+  expect(reply.status).toBe(303);
+  expect(reply.headers.get("location")).toBe("/m/42");
+  expect(reply.headers.get("set-cookie")).toBeNull();
+  expect((await GET(new Request(`${app}/api/account/me`), path("me"))).status).toBe(404);
+});
+
 it("forwards only Vercel's platform-owned country header", async () => {
   vi.stubEnv("NEXT_PUBLIC_ACCOUNT_URL", account);
   vi.stubEnv("VERCEL", "1");

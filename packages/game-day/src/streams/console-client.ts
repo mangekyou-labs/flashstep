@@ -13,8 +13,16 @@ export const buildRegisterMessage = (f: { platformUrl: string; mint: string; coi
 
 export type MessageSigner = { address: string; signMessage(message: Uint8Array): Promise<Uint8Array> };
 
-export type ConsoleStream = { id: string; platform: string; platformUrl: string; mint: string; coin?: string; streamer: string; verified: boolean; ended: boolean; code?: string; markets?: BroadcastMarket[]; openMarkets?: { choice: OpenChoice; endPinnedAt: number }[] };
-export type RegisterResult = { registered: true; stream: ConsoleStream & { code: string } } | { registered: false; reason: string; message: string };
+type CatalogEntry = { id: string; mint: string; coin?: string; ended: boolean; markets?: BroadcastMarket[]; openMarkets?: { choice: OpenChoice; endPinnedAt: number }[] };
+/** A Stream someone registered with their wallet. Only a verified one is shown to Traders. */
+export type RegisteredStream = CatalogEntry & { synthetic?: undefined; platform: string; platformUrl: string; streamer: string; verified: boolean; code?: string };
+/** The operator's rehearsal entry. It is never verified, and nobody owns it. */
+export type SyntheticStream = CatalogEntry & { synthetic: true; verified: false };
+export type ConsoleStream = RegisteredStream | SyntheticStream;
+/** The Streams this wallet registered. A synthetic entry is nobody's. */
+export const streamsOwnedBy = (streams: ConsoleStream[], wallet: string | undefined): RegisteredStream[] =>
+  streams.filter(s => !s.synthetic).filter(s => s.streamer === wallet);
+export type RegisterResult = { registered: true; stream: RegisteredStream & { code: string } } | { registered: false; reason: string; message: string };
 export type VerifyResult = { verified: true; via: "code" | "pumpfun-creator" } | { verified: false; reason: string };
 export type ForkLegView = { marketId: string; menu: "UpDown5" | "UpDown15" | "Pair20Low" | "Pair20High" | "Pair50Low" | "Pair50High"; readingId: string };
 export type ForkPlanView = { streamId: string; mint: string; startPinnedAt: number; endPinnedAt: number; legs: ForkLegView[] };

@@ -3,6 +3,7 @@
  * Pure. A card never carries an address ("a Trader"), never says "bet" or "odds", shows the
  * return as a percentage (dollars only if the sharer switched them on), and never shows Demo USDC as dollars.
  */
+import { REHEARSAL } from "~/streams/rehearsal";
 import type { Recap } from "./recap";
 import type { Result, Side } from "~/screen-model";
 
@@ -12,7 +13,8 @@ type Position = { side?: Side; entry?: number; now?: number; outcome?: Outcome; 
 
 export type CardSpec =
   | ({ kind: "game"; home: string; away: string; result: Result; prices?: Record<Result, number> } & Position)
-  | ({ kind: "market"; title: string } & Position)
+  /** `rehearsal`: a synthetic Streamer's market, labelled on the card and in the post text. */
+  | ({ kind: "market"; title: string; rehearsal?: true } & Position)
   | { kind: "recap"; recap: Recap };
 
 export type ShareCard = { title: string; line: string; footer: string; rows?: string[] };
@@ -61,6 +63,7 @@ export function buildCard(spec: CardSpec): ShareCard {
     const line =
       positionLine("", spec, true) ??
       (spec.outcome ? `Settled: ${spec.outcome === "split" ? "Split" : spec.outcome === "won" ? "YES" : "NO"}.` : spec.now !== undefined ? `${spec.now}¢ chance YES. Demo USDC.` : "Demo USDC.");
+    if (spec.rehearsal) return { title: `${REHEARSAL.label}: ${spec.title}`, line, footer: `Demo · ${REHEARSAL.note}` };
     return { title: spec.title, line, footer: "Demo" };
   }
   const name = { home: spec.home, draw: "Draw", away: spec.away } as const;
@@ -83,7 +86,10 @@ export function cardToQuery(spec: CardSpec): string {
     q.set("a", spec.away);
     q.set("r", spec.result);
     if (spec.prices) q.set("p", RESULTS.map(r => spec.prices![r]).join(","));
-  } else q.set("t", spec.title);
+  } else {
+    q.set("t", spec.title);
+    if (spec.rehearsal) q.set("rehearsal", "1");
+  }
   if (spec.side) q.set("side", spec.side);
   if (spec.entry !== undefined) q.set("e", String(spec.entry));
   if (spec.now !== undefined) q.set("n", String(spec.now));
@@ -122,7 +128,7 @@ export function cardFromQuery(q: URLSearchParams): Exclude<CardSpec, { kind: "re
   const kind = q.get("k");
   if (kind === "market") {
     const title = text(q.get("t"));
-    return title && outcome !== "refund" ? { kind, title, ...pos } : null;
+    return title && outcome !== "refund" ? { kind, title, ...(q.get("rehearsal") === "1" ? { rehearsal: true } : {}), ...pos } : null;
   }
   if (kind !== "game") return null;
   const home = text(q.get("h"));

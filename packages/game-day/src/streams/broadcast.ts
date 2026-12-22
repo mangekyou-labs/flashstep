@@ -1,4 +1,4 @@
-import { decodeMarket, FORK_PROGRAM, isMarketAccount, marketChance } from "@flashstep/predict-client";
+import { decodeMarket, FORK_PROGRAM, isMarketAccount, marketChance, PREDICT_PROGRAM } from "@flashstep/predict-client";
 
 export type BroadcastMarket = {
   id: string;
@@ -15,13 +15,13 @@ export type BroadcastMarket = {
   thresholdLamports?: string;
   topUp?: { slot: number; holders: { owner: string; shares: string; paid: string; done: boolean }[] };
 };
-export type BroadcastStream = {
-  id: string;
-  streamer: string;
-  platform: string;
-  platformUrl: string;
-  markets: BroadcastMarket[];
-};
+export type BroadcastStream = { id: string; markets: BroadcastMarket[] } & (
+  | { synthetic?: undefined; streamer: string; platform: string; platformUrl: string }
+  | { synthetic: true }
+);
+/** The markets a page may show: a synthetic Streamer has Predict markets only. */
+export const shownMarkets = (stream: BroadcastStream): BroadcastMarket[] =>
+  stream.synthetic ? stream.markets.filter(market => market.program === PREDICT_PROGRAM) : stream.markets;
 export type BroadcastState = BroadcastMarket & {
   title: string;
   resolver: string;

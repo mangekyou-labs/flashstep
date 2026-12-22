@@ -3,7 +3,7 @@
  * chain or Jupiter. Times are relative to NOW so a fixture reads the same whenever it is built.
  */
 import type { TeamEntry } from "./follows";
-import type { GamePosition, SlateGame, Snapshot, StreamSource, WalletState } from "./types";
+import type { GamePosition, SlateGame, Snapshot, LiveStreamSource, WalletState } from "./types";
 
 /** The day's resolver key (phase 1: `market.authority` on Predict). */
 const RESOLVER = "8Fq3pTgZu4mWk1cXrLhJ9aYb7sDe5nQ2oVxCzPrvN2k";
@@ -126,7 +126,7 @@ const positions = (): GamePosition[] => [
 const history = (c: number): number[] =>
   Array.from({ length: 24 }, (_, i) => Math.max(8, Math.min(92, Math.round(c + Math.sin(i / 2) * 4 + (i - 24) * 0.15))));
 
-const streams = (): StreamSource[] => [
+const streams = (): LiveStreamSource[] => [
   {
     id: "bonker",
     coin: "$BONKER",

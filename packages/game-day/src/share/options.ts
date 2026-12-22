@@ -41,8 +41,8 @@ export function gameShareOptions(game: GameState, result: Result): ShareOption[]
   return [market, ...positions];
 }
 
-export function streamShareOptions(title: string, market: StreamMarketSource): ShareOption[] {
-  const base = { kind: "market", title: title.replace(/^\$/, ""), now: price(market.chance) } as const;
+export function streamShareOptions(title: string, market: StreamMarketSource, rehearsal = false): ShareOption[] {
+  const base = { kind: "market", title: title.replace(/^\$/, ""), now: price(market.chance), ...(rehearsal ? { rehearsal: true as const } : {}) } as const;
   const options: ShareOption[] = [{ label: "Market", spec: { ...base, outcome: positionOutcome(market.outcome, "YES") } }];
   const pos = market.position;
   if (pos && pos.shares > 0 && pos.cost !== null && pos.cost > 0) {

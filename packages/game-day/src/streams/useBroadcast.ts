@@ -2,7 +2,7 @@
 
 import { PREDICT_PROGRAM } from "@flashstep/predict-client";
 import { useEffect, useMemo, useState } from "react";
-import { type BroadcastMarket, type BroadcastState, type BroadcastStream, watchBroadcastMarket } from "./broadcast";
+import { type BroadcastMarket, type BroadcastState, type BroadcastStream, shownMarkets, watchBroadcastMarket } from "./broadcast";
 import { subscribeBroadcastAccounts } from "./broadcast-rpc";
 
 const crank = process.env.NEXT_PUBLIC_STREAMER_URL;
@@ -42,7 +42,7 @@ export function useBroadcast(path: string | null) {
     };
   }, [path]);
 
-  const accountKey = JSON.stringify(stream?.markets ?? emptyMarkets);
+  const accountKey = JSON.stringify(stream ? shownMarkets(stream) : emptyMarkets);
   useEffect(() => {
     if (!rpc) return;
     const markets = JSON.parse(accountKey) as BroadcastMarket[];

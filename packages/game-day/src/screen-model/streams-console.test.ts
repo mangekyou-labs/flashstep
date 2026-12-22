@@ -2,10 +2,11 @@
 import { describe, expect, it } from "vitest";
 import { buildScreen, initialUi } from "./index";
 import { sceneSnapshot } from "./fixtures";
+import type { LiveStreamSource } from "./types";
 
-function streamsView(mut: (s: ReturnType<typeof sceneSnapshot>) => void) {
+function streamsView(mut: (s: { streams: LiveStreamSource[] }) => void) {
   const snap = sceneSnapshot("live");
-  mut(snap);
+  mut(snap as { streams: LiveStreamSource[] });
   const v = buildScreen(snap, initialUi({ tab: "streams" }));
   if (v.kind !== "screen" || !v.streams.stream) throw new Error("no stream");
   return v.streams.stream;

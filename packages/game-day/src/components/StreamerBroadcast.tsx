@@ -8,7 +8,7 @@ import { BroadcastCards } from "./BroadcastCards";
 import { ghostButton } from "./kit";
 
 export function StreamerBroadcast({ streamId, overlay = false }: { streamId: string; overlay?: boolean }) {
-  const { markets } = useBroadcast(`/broadcast/${encodeURIComponent(streamId)}`);
+  const { stream, markets } = useBroadcast(`/broadcast/${encodeURIComponent(streamId)}`);
   const [origin, setOrigin] = useState("");
   const [qr, setQr] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
@@ -42,9 +42,10 @@ export function StreamerBroadcast({ streamId, overlay = false }: { streamId: str
     }
   };
 
+  const synthetic = stream?.synthetic === true;
   if (overlay) return (
-    <main className="mx-auto w-full max-w-lg p-2" aria-label="Live Stream markets">
-      {origin && <BroadcastCards origin={origin} markets={visible} qr={qr} />}
+    <main className="mx-auto w-full max-w-lg p-2" aria-label={synthetic ? "Rehearsal markets" : "Live Stream markets"}>
+      {origin && <BroadcastCards origin={origin} markets={visible} qr={qr} synthetic={synthetic} />}
     </main>
   );
 

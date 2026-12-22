@@ -67,3 +67,16 @@ it("lists a wallet's own Streams, and a synthetic entry as nobody's", () => {
   expect(streamsOwnedBy(catalog, "WALLET")).toEqual([own]);
   expect(streamsOwnedBy(catalog, undefined)).toEqual([]);
 });
+
+it("reads the synthetic market accounts with the catalog, and none from an older service", async () => {
+  const at = (body: unknown) => createConsoleClient("http://crank", { fetchFn: fake({ "/streams": { status: 200, body } }).fetchFn });
+  expect(await at({ streams: [], syntheticMarkets: ["a"] }).catalog()).toEqual({ streams: [], syntheticMarkets: ["a"] });
+  expect(await at({ streams: [] }).catalog()).toEqual({ streams: [], syntheticMarkets: [] });
+});
+
+it("looks a market up by id, and reports an unknown one as null", async () => {
+  const found = { id: "synthetic-M", synthetic: true, markets: [] };
+  const c = createConsoleClient("http://crank", { fetchFn: fake({ "/market/42": { status: 200, body: found }, "/market/43": { status: 404, body: { error: "Unknown market" } } }).fetchFn });
+  expect(await c.market("42")).toEqual(found);
+  expect(await c.market("43")).toBeNull();
+});

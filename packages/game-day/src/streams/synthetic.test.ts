@@ -1,17 +1,20 @@
 /** A synthetic Streamer: the operator's rehearsal markets, projected from `/streams` and `/market/:id` (ticket 29). */
-import { address, getAddressEncoder } from "@solana/kit";
+import { address, getAddressDecoder, getAddressEncoder } from "@solana/kit";
 import { FORK_PROGRAM, PREDICT_PROGRAM } from "@flashstep/predict-client";
 import { describe, expect, it } from "vitest";
 import type { ChainUpdate } from "~/slate/client";
 import { type BroadcastMarket, type BroadcastState, shownMarkets } from "./broadcast";
 import type { ConsoleStream } from "./console-client";
 import { attachSharedMarket, projectLiveStreams } from "./live";
+import { buildScreen, initialUi, sceneSnapshot } from "~/screen-model";
+import { withPredictHoldings } from "./predict-live";
+import { unlistedHeldMarkets, withRestored } from "./restored";
 
 const mint = address("So11111111111111111111111111111111111111112");
 const key = getAddressEncoder();
 const SYNTHETIC_ID = `synthetic-${mint}`;
 
-function marketAccount(pubkey: string, id: bigint, size = 379): ChainUpdate {
+function marketAccount(pubkey: string, id: bigint, size = 379, winner = 0): ChainUpdate {
   const data = new Uint8Array(size);
   const view = new DataView(data.buffer);
   data.set([219, 190, 213, 55, 0, 227, 198, 154]);
@@ -21,6 +24,10 @@ function marketAccount(pubkey: string, id: bigint, size = 379): ChainUpdate {
   view.setBigUint64(192, 10n, true);
   view.setBigUint64(208, 100n, true);
   view.setBigUint64(224, 100n, true);
+  data.fill(Number(id), 80, 112); // YES mint
+  data.fill(Number(id) + 100, 112, 144); // NO mint
+  data[312] = winner ? 1 : 0;
+  data[313] = winner;
   return { kind: "market", pubkey, slot: 10, data: Buffer.from(data).toString("base64") };
 }
 const entry = (account: string, id: string, program: string = PREDICT_PROGRAM): BroadcastMarket =>
@@ -103,4 +110,68 @@ it("the overlay watches a synthetic entry's Predict markets only", () => {
   const markets = [entry("rehearsal", "1"), entry("fork", "4", FORK_PROGRAM)];
   expect(shownMarkets({ id: SYNTHETIC_ID, synthetic: true, markets })).toEqual([markets[0]]);
   expect(shownMarkets({ id: "real", platform: "twitch", platformUrl: "https://twitch.tv/real", streamer: "wallet", markets })).toEqual(markets);
+});
+
+describe("the service's list of synthetic market accounts", () => {
+  const only = (catalog: ConsoleStream[], syntheticMarkets: string[] | undefined, ...accounts: ChainUpdate[]) =>
+    projectLiveStreams(catalog, Object.fromEntries(accounts.map(a => [a.pubkey, a])), {}, 1400, "example.com", syntheticMarkets).streams;
+  const rehearsal = marketAccount("rehearsal", 1n);
+
+  it("keeps a verified Stream from matching one by coin, or by listing, when the synthetic entry is gone", () => {
+    expect(marketsOf(only([verified()], ["rehearsal"], rehearsal, marketAccount("live", 2n)), "real")).toEqual(["live"]);
+    expect(marketsOf(only([verified([entry("rehearsal", "1")])], ["rehearsal"], rehearsal), "real")).toEqual([]);
+    expect(marketsOf(only([verified([entry("rehearsal", "1")])], ["rehearsal"]), "real")).toEqual([]);
+  });
+
+  it("still shows it under its synthetic entry", () => {
+    const streams = only([verified(), synthetic([entry("rehearsal", "1")])], ["rehearsal"], rehearsal);
+    expect(marketsOf(streams, "real")).toEqual([]);
+    expect(marketsOf(streams, SYNTHETIC_ID)).toEqual(["rehearsal"]);
+  });
+
+  it("changes nothing when an older service leaves it out", () => {
+    expect(marketsOf(only([verified()], undefined, rehearsal), "real")).toEqual(["rehearsal"]);
+  });
+});
+
+describe("a rehearsal market the Trader holds after the service stops listing it", () => {
+  const yesMint = getAddressDecoder().decode(new Uint8Array(32).fill(1));
+  const accounts = { rehearsal: marketAccount("rehearsal", 1n, 379, 1), other: marketAccount("other", 5n) };
+  const held = new Map([[yesMint as string, 12]]);
+  const restored = { id: SYNTHETIC_ID, synthetic: true as const, markets: [entry("rehearsal", "1")] };
+
+  it("is looked up by id, unless it is listed or not held", () => {
+    const synthetics = ["rehearsal", "other"];
+    expect(unlistedHeldMarkets([verified()], synthetics, accounts, held)).toEqual(["1"]);
+    expect(unlistedHeldMarkets([synthetic([entry("rehearsal", "1")])], synthetics, accounts, held)).toEqual([]);
+    expect(unlistedHeldMarkets([verified()], synthetics, accounts, new Map())).toEqual([]);
+    expect(unlistedHeldMarkets([verified()], [], accounts, held)).toEqual([]);
+  });
+
+  it("can be claimed from the Positions tab, labelled, and stays off the verified Stream", () => {
+    const catalog = withRestored([verified()], [restored]);
+    const { streams } = projectLiveStreams(catalog, accounts, {}, 1600, "example.com", ["rehearsal", "other"]);
+    expect(marketsOf(streams, "real")).toEqual([]);
+    const view = buildScreen({ ...sceneSnapshot("live"), slate: [], positions: [], liveDemoTrades: "configured", now: 1600, streams: withPredictHoldings(streams, held) }, initialUi({ tab: "positions" }));
+    expect(view).toMatchObject({ positions: { claim: [{ sub: expect.stringContaining("Rehearsal market"), action: { label: "Claim", intent: { type: "claim-market", marketId: "rehearsal" } } }] } });
+  });
+
+  it("can be claimed through its shared link, labelled", () => {
+    const { streams } = projectLiveStreams([verified()], accounts, {}, 1600, "example.com", ["rehearsal", "other"]);
+    const market: BroadcastState = { ...entry("rehearsal", "1"), title: "Will $COIN be up in 5 min?", resolver: "resolver", yes: null, outcome: "yes", outcomeMints: { YES: yesMint, NO: "no" } };
+    const shared = withPredictHoldings(attachSharedMarket(streams, restored, market, "example.com"), held);
+    const view = buildScreen({ ...sceneSnapshot("live"), liveDemoTrades: "configured", now: 1600, streams: shared }, initialUi({ detail: { kind: "market", id: "rehearsal", mode: "buy" } }));
+    expect(view).toMatchObject({ detail: { rehearsal: { label: "Rehearsal market" }, stream: null, position: { claim: "Claim" } } });
+  });
+
+  it("joins the coin's synthetic entry when that is still listed", () => {
+    const catalog = withRestored([synthetic([entry("newer", "9")])], [restored]);
+    expect(catalog).toHaveLength(1);
+    expect(catalog[0].markets?.map(m => m.id)).toEqual(["9", "1"]);
+  });
+
+  it("ignores an answer that is not synthetic", () => {
+    const real = { id: "real", platform: "twitch", platformUrl: "https://twitch.tv/real", streamer: "wallet", markets: [entry("rehearsal", "1")] };
+    expect(withRestored([], [real])).toEqual([]);
+  });
 });

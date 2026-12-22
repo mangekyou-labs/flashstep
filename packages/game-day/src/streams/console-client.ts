@@ -1,4 +1,4 @@
-import type { BroadcastMarket } from "./broadcast";
+import type { BroadcastMarket, BroadcastStream } from "./broadcast";
 
 /** Browser side of the Streamer console. Every write is a message the Streamer's wallet signs; the Crank checks it (packages/crank-service/src/streams.ts). */
 
@@ -22,6 +22,8 @@ export type ConsoleStream = RegisteredStream | SyntheticStream;
 /** The Streams this wallet registered. A synthetic entry is nobody's. */
 export const streamsOwnedBy = (streams: ConsoleStream[], wallet: string | undefined): RegisteredStream[] =>
   streams.filter(s => !s.synthetic).filter(s => s.streamer === wallet);
+/** `syntheticMarkets`: the account of every synthetic market, listed or not. No verified Stream may show one. */
+export type StreamCatalog = { streams: ConsoleStream[]; syntheticMarkets: string[] };
 export type RegisterResult = { registered: true; stream: RegisteredStream & { code: string } } | { registered: false; reason: string; message: string };
 export type VerifyResult = { verified: true; via: "code" | "pumpfun-creator" } | { verified: false; reason: string };
 export type ForkLegView = { marketId: string; menu: "UpDown5" | "UpDown15" | "Pair20Low" | "Pair20High" | "Pair50Low" | "Pair50High"; readingId: string };
@@ -48,6 +50,8 @@ export function createConsoleClient(base: string, o: { fetchFn?: typeof fetch; n
     return (await r.json().catch(() => ({}))) as T;
   }
   const signed = async (s: MessageSigner, message: string) => ({ wallet: s.address, message, signature: b64(await s.signMessage(new TextEncoder().encode(message))) });
+  const catalog = () => call<Partial<StreamCatalog>>("GET", "/streams")
+    .then((r): StreamCatalog => ({ streams: r.streams ?? [], syntheticMarkets: r.syntheticMarkets ?? [] }));
   return {
     register: async (s: MessageSigner, a: { platformUrl: string; mint: string; coin: string }) =>
       call<RegisterResult>("POST", "/streams", await signed(s, buildRegisterMessage({ ...a, nonce: nonce(), issuedAt: now() }))),
@@ -57,7 +61,10 @@ export function createConsoleClient(base: string, o: { fetchFn?: typeof fetch; n
     plans: (streamId: string) => call<PlansResult>("GET", `/plan/${encodeURIComponent(streamId)}`),
     /** Fork path: hand the Streamer-signed transaction to the Crank, which vets it and has Kora pay and send it. */
     submitOpening: (wallet: string, transaction: string) => call<SubmitResult>("POST", "/kora/submit", { wallet, transaction }),
-    streams: () => call<{ streams: ConsoleStream[] }>("GET", "/streams").then(r => r.streams ?? []),
+    catalog,
+    streams: () => catalog().then(r => r.streams),
+    /** One market by id, which the service answers even when `/streams` does not list it. */
+    market: (marketId: string) => call<Partial<BroadcastStream>>("GET", `/market/${marketId}`).then(r => r.markets ? r as BroadcastStream : null),
   };
 }
 export type ConsoleClient = ReturnType<typeof createConsoleClient>;

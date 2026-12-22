@@ -97,8 +97,10 @@ export function projectLiveStreams(
   readingAccounts: Record<string, ChainUpdate>,
   now: number,
   parentHost: string,
+  syntheticMarkets: string[] = [],
 ): { streams: StreamSource[]; readings: Record<string, ReadingProgress> } {
   const registrations = catalog.filter(stream => !stream.synthetic).filter(stream => stream.verified);
+  const reserved = new Set(syntheticMarkets);
   const synthetics = catalog.filter(stream => stream.synthetic);
   const byMarketAndPin = new Map<string, NonNullable<ReturnType<typeof readingData>>>();
   const streams = new Map<string, StreamSource>();
@@ -123,7 +125,7 @@ export function projectLiveStreams(
   for (const { id, coin, mint } of synthetics) streams.set(id, { id, synthetic: true, coin: coin ?? mint, markets: [] });
   // A synthetic entry holds only the Predict markets it lists, and never takes one a verified Stream lists.
   const listings = new Map([...synthetics, ...registrations].flatMap(record => (record.markets ?? [])
-    .filter(entry => !record.synthetic || entry.program === PREDICT_PROGRAM)
+    .filter(entry => record.synthetic ? entry.program === PREDICT_PROGRAM : !reserved.has(entry.account))
     .map(entry => [entry.account, { record, entry }] as const)));
   const shown = new Set<string>();
   for (const update of Object.values(marketAccounts)) {
@@ -132,6 +134,7 @@ export function projectLiveStreams(
     const { fork, market, streamer } = decoded;
     const listing = listings.get(update.pubkey);
     if (listing && (listing.entry.id !== String(market.marketId) || listing.entry.closesAt !== market.endTs)) continue;
+    if (!listing && reserved.has(update.pubkey)) continue;
     if (listing?.record.synthetic && fork) {
       shown.add(update.pubkey);
       continue;

@@ -14,11 +14,11 @@ const mint = address("So11111111111111111111111111111111111111112");
 const key = getAddressEncoder();
 const SYNTHETIC_ID = `synthetic-${mint}`;
 
-function marketAccount(pubkey: string, id: bigint, size = 379, winner = 0): ChainUpdate {
+function marketAccount(pubkey: string, id: bigint, size = 379, winner = 0, name = "$COIN higher in 5 minutes?"): ChainUpdate {
   const data = new Uint8Array(size);
   const view = new DataView(data.buffer);
   data.set([219, 190, 213, 55, 0, 227, 198, 154]);
-  data.set(new TextEncoder().encode("$COIN higher in 5 minutes?"), 315);
+  data.set(new TextEncoder().encode(name), 315);
   view.setBigUint64(40, id, true);
   view.setBigInt64(184, 1500n, true);
   view.setBigUint64(192, 10n, true);
@@ -134,6 +134,54 @@ describe("the service's list of synthetic market accounts", () => {
   });
 });
 
+describe("a market whose on-chain name says it is a rehearsal", () => {
+  const NAME = "Rehearsal: $COIN Up in 15 min";
+  const marked = marketAccount("rehearsal", 1n, 379, 0, NAME);
+  const only = (catalog: ConsoleStream[], accounts: ChainUpdate[], readings: ChainUpdate[] = []) =>
+    projectLiveStreams(catalog, Object.fromEntries(accounts.map(a => [a.pubkey, a])), Object.fromEntries(readings.map(r => [r.pubkey, r])), 1400, "example.com").streams;
+
+  /** A Reading of the coin filed under `market`, so the market matches by mint as well as by ticker. */
+  function startReading(market: ChainUpdate): ChainUpdate {
+    const data = new Uint8Array(170);
+    data.set([211, 174, 42, 75, 49, 201, 134, 113]);
+    data.set(key.encode(address(market.pubkey)), 8);
+    data.set(key.encode(mint), 40);
+    data[112] = 1;
+    return { kind: "reading", pubkey: "reading", slot: 10, data: Buffer.from(data).toString("base64") };
+  }
+
+  it("never shows under a verified Stream on the same coin when `/streams` is stale or lacks `syntheticMarkets`", () => {
+    const account = getAddressDecoder().decode(new Uint8Array(32).fill(7));
+    const byMint = marketAccount(account, 1n, 379, 0, NAME);
+    expect(only([verified()], [marked])).toMatchObject([{ id: "real", markets: [] }]);
+    expect(only([verified()], [byMint], [startReading(byMint)])).toMatchObject([{ id: "real", markets: [] }]);
+    // The same coin's ordinary market, listed nowhere, still matches both ways.
+    const ordinary = marketAccount(account, 1n, 379, 0, "$COIN Up in 15 min");
+    expect(marketsOf(only([verified()], [ordinary]), "real")).toEqual([account]);
+    expect(marketsOf(only([verified()], [{ ...ordinary, data: marketAccount(account, 1n, 379, 0, "Other Up in 15 min").data }], [startReading(ordinary)]), "real")).toEqual([account]);
+  });
+
+  it("never shows under a verified Stream that lists it, seeded or not", () => {
+    const listed = [verified([entry("rehearsal", "1")])];
+    expect(marketsOf(only(listed, [marked]), "real")).toEqual([]);
+    const bytes = Buffer.from(marked.data, "base64");
+    bytes.fill(0, 192, 208); // no liquidity yet
+    expect(marketsOf(only(listed, [{ ...marked, data: bytes.toString("base64") }]), "real")).toEqual([]);
+  });
+
+  it("shows under its synthetic entry as a 15 min Up or down, with the marker left to the label", () => {
+    const listing = { ...entry("rehearsal", "1"), windowMin: undefined };
+    const streams = only([verified(), synthetic([listing])], [marked]);
+    expect(marketsOf(streams, "real")).toEqual([]);
+    expect(streams.find(s => s.id === SYNTHETIC_ID)?.markets).toMatchObject([{ id: "rehearsal", title: "$COIN Up in 15 min", template: "updown", windowMin: 15 }]);
+  });
+
+  it("is still found for the Trader who holds it", () => {
+    const yesMint = getAddressDecoder().decode(new Uint8Array(32).fill(1));
+    expect(unlistedHeldMarkets([verified()], ["rehearsal"], { rehearsal: marked }, new Map([[yesMint as string, 12]]))).toEqual(["1"]);
+  });
+});
+
 describe("a rehearsal market the Trader holds after the service stops listing it", () => {
   const yesMint = getAddressDecoder().decode(new Uint8Array(32).fill(1));
   const accounts = { rehearsal: marketAccount("rehearsal", 1n, 379, 1), other: marketAccount("other", 5n) };
@@ -168,6 +216,12 @@ describe("a rehearsal market the Trader holds after the service stops listing it
     const catalog = withRestored([synthetic([entry("newer", "9")])], [restored]);
     expect(catalog).toHaveLength(1);
     expect(catalog[0].markets?.map(m => m.id)).toEqual(["9", "1"]);
+  });
+
+  it("takes the coin from the market, or from the id when the market does not say", () => {
+    const mintOf = (market: BroadcastMarket) => withRestored([], [{ ...restored, markets: [market] }])[0].mint;
+    expect(mintOf({ ...entry("rehearsal", "1"), mint: "from-market" })).toBe("from-market");
+    expect(mintOf({ ...entry("rehearsal", "1"), mint: undefined })).toBe(mint);
   });
 
   it("ignores an answer that is not synthetic", () => {

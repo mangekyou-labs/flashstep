@@ -266,6 +266,18 @@ _Avoid_: livestream, show, session
 The person running a Stream, proven to control it before any market opens on it. Opens Stream markets from Templates and picks when, never which side; never funds them, never reports their result. May be the coin's creator or hold it, and may trade like any Trader; the screen shows what their known wallets hold.
 _Avoid_: host, creator, dev
 
+**Operator** (Solana game day):
+The person who runs Flashstep's own services, such as the Crank and the Streamer service, and prepares each game day. Not the business that runs Rounds in paid fast rounds.
+_Avoid_: admin, Streamer, house
+
+**Synthetic Streamer**:
+The operator's labelled stand-in for a Stream, one for each coin, used only in a Devnet rehearsal. It is not a Streamer: it has no broadcast, wallet or URL, is never verified, and proves nothing about control of a Stream.
+_Avoid_: test Streamer, fake Stream, demo Streamer
+
+**Rehearsal market**:
+An Up or down market the operator opens through a synthetic Streamer. It trades and settles like a Stream market, but its name on chain and every screen that shows it say it is a rehearsal.
+_Avoid_: test market, synthetic market (in prose for Traders), Demo market
+
 **Template**:
 One of the fixed question shapes a Streamer may open, each about the Stream's coin and settled from Readings.
 _Avoid_: market type, preset

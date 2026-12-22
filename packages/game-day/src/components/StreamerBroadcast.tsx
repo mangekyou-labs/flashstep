@@ -1,5 +1,6 @@
 "use client";
 
+import { isSyntheticId } from "@flashstep/predict-client";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
 import { broadcastUrl, marketChatLine, shortMarketUrl } from "~/streams/broadcast";
@@ -42,7 +43,8 @@ export function StreamerBroadcast({ streamId, overlay = false }: { streamId: str
     }
   };
 
-  const synthetic = stream?.synthetic === true;
+  // The id says so before the service answers, or when it is down.
+  const synthetic = isSyntheticId(streamId) || stream?.synthetic === true;
   if (overlay) return (
     <main className="mx-auto w-full max-w-lg p-2" aria-label={synthetic ? "Rehearsal markets" : "Live Stream markets"}>
       {origin && <BroadcastCards origin={origin} markets={visible} qr={qr} synthetic={synthetic} />}

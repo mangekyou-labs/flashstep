@@ -8,9 +8,11 @@
  * Trigger: POST /open { mint, coin, window } on that port, normally through `synthetic:open` (synthetic-open.ts).
  */
 import { createServer, type Server } from "node:http";
+import { syntheticId } from "@flashstep/predict-client";
 import { isAddress } from "@solana/kit";
 import type { ClusterVerdict } from "./devnet.ts";
-import { planJob, SYNTHETIC_PREFIX, type PlannedJob } from "./streamer-jobs.ts";
+import { readJson } from "./read-json.ts";
+import { planJob, type PlannedJob } from "./streamer-jobs.ts";
 import { validCoin } from "./streams.ts";
 
 type Env = Record<string, string | undefined>;
@@ -59,7 +61,7 @@ export function syntheticOpener(c: {
   return async body => {
     const req = parse(body);
     if (!req) return no("bad-request", "Send exactly mint, coin (the ticker) and window (5 or 15)");
-    const id = `${SYNTHETIC_PREFIX}${req.mint}`;
+    const id = syntheticId(req.mint);
     // No await between the check and the reservation, so two requests can't both take the slot.
     if (opening.has(id)) return limit();
     opening.add(id);
@@ -90,18 +92,9 @@ export async function startSyntheticServer(c: { port: number; open(body: unknown
     try {
       if (req.headers.origin !== undefined || !LOOPBACK_HOST.test(req.headers.host ?? "")) return send(403, { error: "Only the operator's command line may call this" });
       if (req.method !== "POST" || req.url !== "/open") return send(404, { error: "not found" });
-      let raw = "";
-      for await (const chunk of req) {
-        raw += chunk;
-        if (raw.length > 8192) return send(413, { error: "too large" });
-      }
-      let body: unknown;
-      try {
-        body = JSON.parse(raw);
-      } catch {
-        return send(400, { error: "bad json" });
-      }
-      const r = await c.open(body);
+      const read = await readJson(req);
+      if (!read.ok) return send(read.status, { error: read.error });
+      const r = await c.open(read.body);
       send(r.opened ? 200 : STATUS[r.reason], r);
     } catch (e) {
       send(500, { error: String((e as Error).message) });

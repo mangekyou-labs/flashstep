@@ -4,7 +4,8 @@
  * Settings are set in the account menu and are off until the Trader turns them on.
  */
 import { gameStates, streamStates } from "~/screen-model/derive";
-import type { Result, Side, Snapshot } from "~/screen-model/types";
+import type { Result, Side, Snapshot, StreamSource } from "~/screen-model/types";
+import { REHEARSAL } from "~/streams/rehearsal";
 
 export type PriceAlert = { id: string; kind: "game" | "market"; targetId: string; result?: Result; side?: Side; cents: number; dir: "above" | "below" };
 export type AlertPrefs = { settle: boolean; prices: PriceAlert[] };
@@ -23,6 +24,10 @@ export function openFromSearch(search: string): OpenTarget | null {
   return m ? { kind: m[1] as OpenTarget["kind"], id: m[2] } : null;
 }
 
+/** Stream markets with how a notice or a choice about each one starts. */
+const labelledMarkets = (snap: Snapshot) => streamStates(snap).flatMap(s => s.markets.map(m => ({ ...m, demo: demoLabel(s.src) })));
+const demoLabel = (s: StreamSource) => (s.synthetic ? `Demo · ${REHEARSAL.label}` : "Demo");
+
 const sideName = (s: Side) => (s === "YES" ? "Yes" : "No");
 const outcomeName = (o: "yes" | "no" | "split") => (o === "split" ? "as a Split" : sideName(o === "yes" ? "YES" : "NO"));
 
@@ -31,7 +36,7 @@ export function evaluateAlerts(prefs: AlertPrefs, snap: Snapshot, memory: AlertM
   const last = { ...(memory.last ?? {}) };
   const notices: Notice[] = [];
   const games = gameStates(snap);
-  const streams = streamStates(snap).flatMap(s => s.markets);
+  const streams = labelledMarkets(snap);
 
   if (prefs.settle) {
     for (const g of games) {
@@ -51,7 +56,7 @@ export function evaluateAlerts(prefs: AlertPrefs, snap: Snapshot, memory: AlertM
       told.add(`mkt:${m.id}`);
       notices.push({
         key: `market:${m.id}`,
-        title: `Demo: ${m.src.title} settled ${outcomeName(o)}`,
+        title: `${m.demo}: ${m.src.title} settled ${outcomeName(o)}`,
         body: "Open the market to see your Demo USDC.",
         href: deepLink({ kind: "market", id: m.id }),
       });
@@ -71,7 +76,7 @@ export function evaluateAlerts(prefs: AlertPrefs, snap: Snapshot, memory: AlertM
       const m = streams.find(x => x.id === r.targetId);
       if (!m || !r.side) continue;
       now = r.side === "YES" ? m.src.chance : 100 - m.src.chance;
-      title = `Demo: ${sideName(r.side)} is now ${now}¢ on ${m.src.title}`;
+      title = `${m.demo}: ${sideName(r.side)} is now ${now}¢ on ${m.src.title}`;
     }
     const prev = last[r.id];
     last[r.id] = now;
@@ -95,10 +100,10 @@ export function alertTargets(snap: Snapshot): AlertTarget[] {
     out.push({ kind: "game", targetId: g.id, result: "draw", label: `${name}: Draw` });
     out.push({ kind: "game", targetId: g.id, result: "away", label: `${name}: ${g.src.away}` });
   }
-  for (const m of streamStates(snap).flatMap(s => s.markets)) {
+  for (const m of labelledMarkets(snap)) {
     if (m.status === "closed" || m.src.outcome) continue;
-    out.push({ kind: "market", targetId: m.id, side: "YES", label: `Demo: ${m.src.title}: Yes` });
-    out.push({ kind: "market", targetId: m.id, side: "NO", label: `Demo: ${m.src.title}: No` });
+    out.push({ kind: "market", targetId: m.id, side: "YES", label: `${m.demo}: ${m.src.title}: Yes` });
+    out.push({ kind: "market", targetId: m.id, side: "NO", label: `${m.demo}: ${m.src.title}: No` });
   }
   return out;
 }

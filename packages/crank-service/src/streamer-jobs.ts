@@ -24,9 +24,6 @@ export type Lookback = { market: string; mint: string; pinnedAt: number };
  */
 export type PlannedJob = { job: StreamerJob; endPinnedAt: number; lookbacks: Lookback[]; fork?: true; plan?: ForkPlan; broadcast?: Pick<StreamRecord, "streamer" | "platform" | "platformUrl">; synthetic?: true };
 
-/** Every synthetic Streamer's id starts with this, and no Stream's does. */
-export const SYNTHETIC_PREFIX = "synthetic-";
-
 /** What the keeper may open for a planned job: nothing for a fork job, whose Streamer signs the opening. */
 export const keeperJob = (p: PlannedJob): StreamerJob | null => (p.fork ? null : p.job);
 

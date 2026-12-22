@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, METAPLEX_METADATA, PREDICT_PROGRAM, PROTOCOL_DAO, prepareClaim, prepareTrade, rpcSimulationPort, type StreamSponsor, TradeRefused,
+  coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, initializeMarketIx, marketPda, METAPLEX_METADATA, PREDICT_PROGRAM, PROTOCOL_DAO, prepareClaim, prepareTrade, rpcSimulationPort, type StreamSponsor, TradeRefused,
   tokenAta, noMintPda, yesMintPda,
 } from "@flashstep/predict-client";
 import {
@@ -259,5 +259,19 @@ describe("Up or down on Predict, driven by the Market keeper (Surfpool, no netwo
   it("the zero-SOL Trader can sell shares before claiming the remainder", async () => {
     const r = await lifecycle(103n, { start: Array(30).fill(1_000_000n), end: Array(30).fill(1_250_000n) }, true);
     expect(r.paid).toBe(r.yes);
+  });
+
+  it("creates a rehearsal market with the longest ticker, named as one on chain", async () => {
+    const m = await keeper.createUpOrDown({ marketId: 104n, coin: "$ABCDEFGHIJKLMNOP", startPinnedAt: (await chain.getClockUnix()) + 330, windowMin: 15, rehearsal: true });
+    expect(decodeMarket((await chain.getAccountData(m.market))!).name).toBe("Rehearsal: $ABCDEFGHIJKLMNOP Up in 15 min");
+  });
+
+  it("Predict takes a name of 64 bytes and refuses 65", async () => {
+    const create = async (marketId: bigint, name: string) =>
+      keeperSend([await initializeMarketIx({ authority: resolver.address, marketId, endTs: (await chain.getClockUnix()) + 900, name, initialPriceBps: 5000, collateralMint: DEVNET_MUSDC })]);
+    await create(105n, "x".repeat(64));
+    expect(decodeMarket((await chain.getAccountData(await marketPda(105n)))!).name).toBe("x".repeat(64));
+    await expect(create(106n, "x".repeat(65))).rejects.toThrow();
+    expect(await chain.getAccountData(await marketPda(106n))).toBeNull();
   });
 });

@@ -2,6 +2,7 @@
  * A Trader can still hold a rehearsal market that `/streams` no longer lists: the feature was turned off, or newer
  * markets replaced it. The service still answers for it by id, so the holder can see the result and claim.
  */
+import { syntheticIdMint } from "@flashstep/predict-client";
 import type { ChainUpdate } from "~/slate/client";
 import type { BroadcastStream } from "./broadcast";
 import type { ConsoleStream, SyntheticStream } from "./console-client";
@@ -29,7 +30,7 @@ export function withRestored(catalog: ConsoleStream[], found: BroadcastStream[])
     const entry = streams.find(stream => stream.synthetic && stream.id === id);
     if (!entry) {
       const restored: SyntheticStream = {
-        id, synthetic, verified: false, ended: false, mint: id.replace(/^synthetic-/, ""), coin: markets[0]?.coin, markets,
+        id, synthetic, verified: false, ended: false, mint: markets[0]?.mint ?? syntheticIdMint(id), coin: markets[0]?.coin, markets,
       };
       return [...streams, restored];
     }

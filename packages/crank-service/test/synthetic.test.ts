@@ -3,10 +3,12 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { aboveCapName, isRehearsalName, upOrDownName } from "@flashstep/predict-client";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ClusterVerdict } from "../src/devnet.ts";
 import { appendJob, readJobs } from "../src/jobs-file.ts";
 import { startSyntheticServer, syntheticConfig, syntheticOpener } from "../src/synthetic.ts";
+import { validCoin } from "../src/streams.ts";
 import { MINT } from "./helpers.ts";
 
 const NOW = 1_800_000_000;
@@ -19,6 +21,18 @@ async function world(cluster: () => Promise<ClusterVerdict> = async () => "devne
   const make = () => syntheticOpener({ cluster, now: () => now, ids: { next: () => ++id }, jobs: () => readJobs(path), append: j => appendJob(path, j) });
   return { path, make, open: make(), setNow: (n: number) => (now = n), jobs: () => readJobs(path) };
 }
+
+describe("an ordinary market's name", () => {
+  it("cannot carry the rehearsal marker, whatever ticker a Streamer registers", () => {
+    for (const coin of ["Rehearsal: ", "Rehearsal:", "Rehearsal: $X", "$X: "]) expect(validCoin(MINT, coin)).toBe(false);
+    for (const coin of ["Rehearsal", "$Rehearsal", "Rehearsal_", "$ABCDEFGHIJKLMNOP"]) {
+      expect(validCoin(MINT, coin)).toBe(true);
+      for (const windowMin of [5, 15]) expect(isRehearsalName(upOrDownName({ coin, windowMin }))).toBe(false);
+      expect(isRehearsalName(aboveCapName(coin, 1_000_000, NOW))).toBe(false);
+    }
+    expect(validCoin(MINT, "$ABCDEFGHIJKLMNOPQ")).toBe(false); // 17 characters with the $ is the longest
+  });
+});
 
 describe("turning the synthetic Streamer on", () => {
   const on = { SYNTHETIC_STREAMER: "devnet", SYNTHETIC_STREAMER_RPC: "http://rpc" };

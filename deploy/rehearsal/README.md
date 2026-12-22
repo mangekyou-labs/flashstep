@@ -1,6 +1,6 @@
 # Rehearsal stack
 
-Runs the Game Day backend from the existing entry points: Account, Slate, the Streamer console, the Crank heartbeat board, two Crank hosts and the Kora gateway (`packages/kora-gateway`, port 8090, `GET /health`, gateway and Kora v2.0.5 in one image). `deploy/rehearsal/Dockerfile` builds one image for every service but the gateway. The command picks the service.
+Runs the Game Day backend from the existing entry points: Account, Slate, the Streamer console, the Crank heartbeat board, two Crank hosts and the Kora gateway (`packages/kora-gateway`, port 8090, `GET /health`, gateway and Kora v3.1.0 in one image). `deploy/rehearsal/Dockerfile` builds one image for every service but the gateway. The command picks the service.
 
 ## Where it runs
 

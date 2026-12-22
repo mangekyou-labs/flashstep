@@ -1,6 +1,6 @@
 # Kora authorization gateway
 
-The browser-facing HTTPS endpoint that `NEXT_PUBLIC_KORA_RPC` points at for Phase 1 Stream sponsorship. It sits in front of a private Kora v2.0.5 and signs nothing it has not vetted. The browser client is `koraStreamSponsor` in `packages/predict-client/src/sponsor.ts`, which calls only `getPayerSigner` and sign-only `signTransaction` with `sig_verify: false`. The rules come from the [Game Day sponsorship section](../game-day/README.md#sponsorship-gateway).
+The browser-facing HTTPS endpoint that `NEXT_PUBLIC_KORA_RPC` points at for Phase 1 Stream sponsorship. It sits in front of a private Kora v3.1.0 and signs nothing it has not vetted. The browser client is `koraStreamSponsor` in `packages/predict-client/src/sponsor.ts`, which calls only `getPayerSigner` and sign-only `signTransaction` with `sig_verify: false`. The rules come from the [Game Day sponsorship section](../game-day/README.md#sponsorship-gateway).
 
 Port **8090** (override with `PORT`; hosts such as Render set it). `GET /health` answers `{"ok":true}` without touching Kora.
 
@@ -69,7 +69,7 @@ On Render, create a Docker web service from this Dockerfile, set the variables a
 
 ## Local smoke against a real Kora
 
-`test/gateway.kora.test.ts` runs the gateway against Kora v2.0.5 and a Surfpool fork of Devnet, and is skipped unless `KORA_SMOKE_URL` is set. No Devnet funds are spent: Surfpool airdrops to a throwaway payer key made in a temp directory.
+`test/gateway.kora.test.ts` runs the gateway against Kora v3.1.0 and a Surfpool fork of Devnet, and is skipped unless `KORA_SMOKE_URL` is set. No Devnet funds are spent: Surfpool airdrops to a throwaway payer key made in a temp directory.
 
 ```sh
 # 1. a local network that forks Devnet (the Demo USDC mint must exist there)
@@ -83,7 +83,7 @@ DEMO_MINT=<mint> packages/kora-gateway/render-kora-config.sh packages/kora-gatew
 ALLOW_PRIVY_MEMO=1 DEMO_MINT=<mint> packages/kora-gateway/render-kora-config.sh packages/kora-gateway/config/kora.toml.template "$TMP/memo/kora.toml"
 docker run -d -p 127.0.0.1:18080:8080 -v "$TMP/plain:/c:ro" \
   -e KORA_PRIVATE_KEY="$(cat "$TMP/payer.json")" -e KORA_API_KEY=smoke-key -e RPC_URL=http://host.docker.internal:8899 \
-  ghcr.io/solana-foundation/kora:v2.0.5 kora --config /c/kora.toml rpc start --signers-config /c/signers.toml --port 8080
+  ghcr.io/solana-foundation/kora:v3.1.0 kora --config /c/kora.toml rpc start --signers-config /c/signers.toml --port 8080
 # 4. the smoke
 KORA_SMOKE_URL=http://127.0.0.1:18080 KORA_SMOKE_MEMO_URL=http://127.0.0.1:18081 KORA_SMOKE_API_KEY=smoke-key \
   KORA_SMOKE_RPC=http://127.0.0.1:8899 yarn workspace @flashstep/kora-gateway test:kora
@@ -91,7 +91,7 @@ KORA_SMOKE_URL=http://127.0.0.1:18080 KORA_SMOKE_MEMO_URL=http://127.0.0.1:18081
 
 It proves that `getPayerSigner` through the gateway returns Kora's payer; that a disallowed transaction is refused by the gateway before Kora signs; that the rendered `kora.toml` accepts a compute limit plus a Trader token account funded by the payer (the System `allow_create_account` path) and refuses a System transfer out of the payer; and that the Memo is signed only with `ALLOW_PRIVY_MEMO` on. A full buy, sell or claim needs a live Stream market and the Predict program, so it belongs to the rehearsal in Ticket 17.
 
-Installing the binary instead of using the image: `cargo install kora-cli --version 2.0.5 --locked` (a large build).
+Installing the binary instead of using the image: `cargo install kora-cli --version 3.1.0 --locked` (a large build).
 
 ## Not covered
 

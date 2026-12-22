@@ -1,5 +1,5 @@
 # Devnet Kora for Phase 1 Stream sponsorship. Private: only the gateway in this package may reach it.
-# Pinned to Kora v2.0.5. The gateway enforces the exact transaction shapes; this file is the second gate.
+# Pinned to Kora v3.1.0. The gateway enforces the exact transaction shapes; this file is the second gate.
 
 [kora]
 rate_limit = 100

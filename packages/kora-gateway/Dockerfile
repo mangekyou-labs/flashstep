@@ -1,6 +1,6 @@
-# Gateway and a private Kora v2.0.5 in one image, for a single-port host such as Render's free Docker web service.
+# Gateway and a private Kora v3.1.0 in one image, for a single-port host such as Render's free Docker web service.
 # Build from the repository root:  docker build -f packages/kora-gateway/Dockerfile -t flashstep-kora-gateway .
-FROM ghcr.io/solana-foundation/kora:v2.0.5 AS kora
+FROM ghcr.io/solana-foundation/kora:v3.1.0 AS kora
 
 FROM node:24-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*

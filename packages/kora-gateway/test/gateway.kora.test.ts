@@ -1,5 +1,5 @@
 /**
- * Smoke against a real Kora v2.0.5 (see README, "Local smoke"). Skipped unless KORA_SMOKE_URL is set.
+ * Smoke against a real Kora v3.1.0 (see README, "Local smoke"). Skipped unless KORA_SMOKE_URL is set.
  *   KORA_SMOKE_URL        Kora started with config/kora.toml
  *   KORA_SMOKE_MEMO_URL   Kora started with the same file plus the Memo program in allowed_programs
  *   KORA_SMOKE_API_KEY    the API key both were started with

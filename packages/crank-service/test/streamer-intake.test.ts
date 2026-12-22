@@ -108,6 +108,6 @@ describe("a synthetic job from the operator's request to Predict", () => {
     const init = sent[0].at(-1)!;
     expect(init.programAddress).toBe(PREDICT_PROGRAM);
     expect(init.accounts![1].address).toBe(await marketPda(77n));
-    expect(new TextDecoder().decode(new Uint8Array(init.data!))).toContain("$BONK Up in 5 min");
+    expect(new TextDecoder().decode(new Uint8Array(init.data!))).toContain("Rehearsal: $BONK Up in 5 min");
   });
 });

@@ -1,5 +1,7 @@
 import { getAddressDecoder } from "@solana/kit";
-import { decodeMarket, isMarketAccount, LOOKBACK_SECS, marketChance, PREDICT_PROGRAM } from "@flashstep/predict-client";
+import {
+  decodeMarket, isMarketAccount, isRehearsalName, LOOKBACK_SECS, marketChance, PREDICT_PROGRAM, withoutRehearsalMarker,
+} from "@flashstep/predict-client";
 import type { ReadingProgress, ReportSource, StreamMarketSource, StreamSource } from "~/screen-model";
 import type { ChainUpdate } from "~/slate/client";
 import type { BroadcastMarket, BroadcastState, BroadcastStream } from "./broadcast";
@@ -38,12 +40,21 @@ export function readingData(update: ChainUpdate) {
   };
 }
 
+/** The fork's market accounts are longer than Predict's. */
+const isForkMarket = (bytes: Uint8Array) => bytes.length >= 600;
+
+/** A Predict market the keeper named as a rehearsal. The chain says so itself, seeded or not and whatever the catalog says. */
+function namedRehearsal(update: ChainUpdate): boolean {
+  const bytes = decode(update, [], 379);
+  return !!bytes && isMarketAccount(bytes) && !isForkMarket(bytes) && isRehearsalName(decodeMarket(bytes).name);
+}
+
 export function decodeStreamMarket(update: ChainUpdate, now: number) {
   const bytes = decode(update, [], 379);
   if (!bytes || !isMarketAccount(bytes)) return undefined;
   const market = decodeMarket(bytes);
   if (market.lZero <= 0n && !market.resolved) return undefined;
-  const fork = bytes.length >= 600;
+  const fork = isForkMarket(bytes);
   const view = new DataView(bytes.buffer);
   const opensAt = fork ? Number(view.getBigInt64(397, true)) : market.startTs;
   const startPinnedAt = fork ? Number(view.getBigInt64(448, true)) : market.startTs;
@@ -51,7 +62,7 @@ export function decodeStreamMarket(update: ChainUpdate, now: number) {
   const chance = marketChance(bytes, market, Math.max(now, opensAt)) ?? 50;
   const source: StreamMarketSource = {
     id: update.pubkey,
-    title: market.name,
+    title: fork ? market.name : withoutRehearsalMarker(market.name),
     template: (fork ? bytes[407] === 1 : / above /i.test(market.name)) ? "mcap" : "updown",
     windowMin: (fork ? endPinnedAt - startPinnedAt > 600 : /\b15\b/.test(market.name)) ? 15 : 5,
     opensAt,
@@ -100,7 +111,10 @@ export function projectLiveStreams(
   syntheticMarkets: string[] = [],
 ): { streams: StreamSource[]; readings: Record<string, ReadingProgress> } {
   const registrations = catalog.filter(stream => !stream.synthetic).filter(stream => stream.verified);
-  const reserved = new Set(syntheticMarkets);
+  // Markets no verified Stream may show: those the service names, and those that say so on chain.
+  const syntheticAccounts = new Set([
+    ...syntheticMarkets, ...Object.values(marketAccounts).filter(namedRehearsal).map(update => update.pubkey),
+  ]);
   const synthetics = catalog.filter(stream => stream.synthetic);
   const byMarketAndPin = new Map<string, NonNullable<ReturnType<typeof readingData>>>();
   const streams = new Map<string, StreamSource>();
@@ -125,7 +139,7 @@ export function projectLiveStreams(
   for (const { id, coin, mint } of synthetics) streams.set(id, { id, synthetic: true, coin: coin ?? mint, markets: [] });
   // A synthetic entry holds only the Predict markets it lists, and never takes one a verified Stream lists.
   const listings = new Map([...synthetics, ...registrations].flatMap(record => (record.markets ?? [])
-    .filter(entry => record.synthetic ? entry.program === PREDICT_PROGRAM : !reserved.has(entry.account))
+    .filter(entry => record.synthetic ? entry.program === PREDICT_PROGRAM : !syntheticAccounts.has(entry.account))
     .map(entry => [entry.account, { record, entry }] as const)));
   const shown = new Set<string>();
   for (const update of Object.values(marketAccounts)) {
@@ -134,7 +148,7 @@ export function projectLiveStreams(
     const { fork, market, streamer } = decoded;
     const listing = listings.get(update.pubkey);
     if (listing && (listing.entry.id !== String(market.marketId) || listing.entry.closesAt !== market.endTs)) continue;
-    if (!listing && reserved.has(update.pubkey)) continue;
+    if (!listing && syntheticAccounts.has(update.pubkey)) continue;
     if (listing?.record.synthetic && fork) {
       shown.add(update.pubkey);
       continue;

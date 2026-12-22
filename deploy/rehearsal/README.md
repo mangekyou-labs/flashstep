@@ -88,7 +88,7 @@ Copy a pair input in with `docker compose cp <file> crank-host-a:/state/pair-inp
 
 ## Synthetic Streamer (Devnet rehearsals only)
 
-For a rehearsal with no Stream to verify, the operator can open an Up or down market on a chosen coin without one. It is labelled synthetic everywhere, is never verified, has no Streamer wallet or URL, and gives nobody attribution. It proves nothing about who controls a Stream.
+For a rehearsal with no Stream to verify, the operator can open an Up or down market on a chosen coin without one. It is labelled a rehearsal everywhere, is never verified, has no Streamer wallet or URL, and gives nobody attribution. It proves nothing about who controls a Stream.
 
 It is off by default. To turn it on, set these in `env/streamer.env` and recreate the Streamer (`docker compose up -d streamer`):
 
@@ -107,7 +107,8 @@ docker compose exec streamer yarn workspace @flashstep/crank-service synthetic:o
 
 - The Streamer checks its RPC's genesis hash before each opening and opens nothing unless it is Devnet's.
 - Each Crank host checks again. Every RPC it would use (`CRANK_READ_RPC`, all of `CRANK_SEND_RPCS`, `KEEPER_PREDICT_RPC`, `KEEPER_READINGS_RPC`) must be on Devnet, or the host neither samples nor opens. It logs `"synthetic":"refused"` for a wrong cluster, and `"synthetic":"waiting"` while an RPC doesn't answer. After fixing a wrong RPC, recreate the host.
-- Run the Streamer, both Crank hosts and the app from the same build. An older Crank host doesn't know the label and would skip its check.
+- The market's name on chain starts with `Rehearsal: `, for example `Rehearsal: $COIN Up in 15 min`. The app never shows a market with that name under a verified Stream, even when the Streamer service is down or its answer is old.
+- Run the Streamer, both Crank hosts and the app from the same build. An older Crank host doesn't know the label: it would skip its check and leave `Rehearsal: ` out of the name.
 - The trigger listens on `127.0.0.1:3501` inside the Streamer container. Compose and Caddy don't publish it. Keep it that way: it has no password.
 - To turn it off, clear `SYNTHETIC_STREAMER` and recreate the Streamer. The coin leaves the Stream list, `GET /streams` still names its markets in `syntheticMarkets` so the app never shows them as a Stream's, and its markets still show their result so Traders can claim.
 

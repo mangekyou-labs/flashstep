@@ -7,6 +7,7 @@ import { buildCard } from "~/share/card";
 import { withPredictHoldings } from "~/streams/predict-live";
 import { BroadcastCards } from "./BroadcastCards";
 import { GameDayScreen } from "./GameDayScreen";
+import { StreamerBroadcast } from "./StreamerBroadcast";
 
 const LABEL = "Rehearsal market";
 const NOTE = "Opened by the operator for testing. No Streamer or broadcast is behind it.";
@@ -87,6 +88,15 @@ describe("the rehearsal label", () => {
       expect(html).not.toMatch(BROADCAST_CLAIMS);
     }
     expect(renderToStaticMarkup(<BroadcastCards origin="https://game.example" markets={[state]} qr={{}} />)).not.toContain(LABEL);
+  });
+});
+
+describe("the overlay before the service answers", () => {
+  const overlay = (streamId: string) => renderToStaticMarkup(<StreamerBroadcast streamId={streamId} overlay />);
+  it("says rehearsal for a synthetic id, and is unchanged for a Stream", () => {
+    expect(overlay("synthetic-mint")).toContain('aria-label="Rehearsal markets"');
+    expect(overlay("synthetic-mint")).not.toMatch(BROADCAST_CLAIMS);
+    expect(overlay("stream-1")).toContain('aria-label="Live Stream markets"');
   });
 });
 

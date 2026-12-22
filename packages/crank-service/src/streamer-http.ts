@@ -13,6 +13,7 @@ import { createServer, type Server } from "node:http";
 import type { BroadcastCatalog } from "./broadcast.ts";
 import type { KoraPort } from "./kora.ts";
 import { vetOpening } from "./kora.ts";
+import { readJson } from "./read-json.ts";
 import type { ForkPlan, StreamDesk, StreamRecord } from "./streams.ts";
 
 /** What each leg of a plan is opened with. Up or down has no inputs; a pair's thresholds and seed prices come from a planner reading the opening Reading. */
@@ -72,17 +73,9 @@ export async function startStreamerServer(c: { port: number; desk: StreamDesk; a
         return send(200, { plans: out, feePayer: c.fork.feePayer, lookupTable: c.fork.lookupTable ?? null });
       }
       if (req.method === "POST") {
-        let raw = "";
-        for await (const chunk of req) {
-          raw += chunk;
-          if (raw.length > 8192) return send(413, { error: "too large" });
-        }
-        let body: Record<string, unknown>;
-        try {
-          body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-        } catch {
-          return send(400, { error: "bad json" });
-        }
+        const read = await readJson(req);
+        if (!read.ok) return send(read.status, { error: read.error });
+        const body = read.body as Record<string, unknown>;
         const signed = typeof body.wallet === "string" && typeof body.message === "string" && typeof body.signature === "string";
         if (path === "/streams") {
           if (!signed) return send(400, { error: "wallet, message and signature are required" });

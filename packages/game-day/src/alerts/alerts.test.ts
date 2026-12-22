@@ -114,3 +114,24 @@ describe("what a Trader can set an alert on", () => {
     expect(alertTargets(snap({ slate: [game({ phase: "resolved", result: "home" })] }))).toEqual([]);
   });
 });
+
+describe("a synthetic Streamer's market", () => {
+  const rehearsal = (outcome?: "yes", chance = 50): StreamSource => ({ id: "synthetic-m", synthetic: true, coin: "$DOG", markets: stream(outcome, chance).markets });
+
+  it("is called a rehearsal when it settles", () => {
+    const { notices } = evaluateAlerts(on, snap({ streams: [rehearsal("yes")] }), {});
+    expect(notices.map(n => n.title)).toEqual(["Demo · Rehearsal market: $DOG up in 5 min settled Yes"]);
+  });
+  it("is called a rehearsal when its price crosses the line", () => {
+    const rule: AlertPrefs = { settle: false, prices: [{ id: "b", kind: "market", targetId: "m1", side: "YES", cents: 60, dir: "above" }] };
+    const first = evaluateAlerts(rule, snap({ streams: [rehearsal()] }), {});
+    const { notices } = evaluateAlerts(rule, snap({ streams: [rehearsal(undefined, 61)] }), first.memory);
+    expect(notices.map(n => n.title)).toEqual(["Demo · Rehearsal market: Yes is now 61¢ on $DOG up in 5 min"]);
+  });
+  it("is called a rehearsal among the alert choices", () => {
+    expect(alertTargets(snap({ streams: [rehearsal()] })).map(t => t.label)).toEqual([
+      "Demo · Rehearsal market: $DOG up in 5 min: Yes",
+      "Demo · Rehearsal market: $DOG up in 5 min: No",
+    ]);
+  });
+});

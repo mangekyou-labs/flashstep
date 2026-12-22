@@ -30,6 +30,7 @@ import {
   setComputeUnitLimitIx,
   tokenAta,
   tokenTransferIx,
+  upOrDownName,
   winningSideFor,
 } from "@flashstep/predict-client";
 import type { Address, Instruction } from "@solana/kit";
@@ -113,12 +114,13 @@ export class MarketKeeper {
   /**
    * Creates the market at least 300 s before its Cutoff, empty. The authority's and DAO's token
    * accounts are made in the same transaction because every swap pays its fee into them.
+   * `rehearsal`: a synthetic Streamer's market, which says so in its name on chain.
    */
-  async createUpOrDown(a: { marketId: bigint; coin: string; startPinnedAt: number; windowMin: number }) {
+  async createUpOrDown(a: { marketId: bigint; coin: string; startPinnedAt: number; windowMin: number; rehearsal?: boolean }) {
     if (this.#c.canOpenMarkets && !(await this.#c.canOpenMarkets())) throw new Error("Crank delayed: no new markets open while the heartbeat is stale");
     const now = await this.#c.chain.getClockUnix();
     const plan = planUpOrDown({ now, startPinnedAt: a.startPinnedAt, windowMin: a.windowMin });
-    const market = await this.#create({ marketId: a.marketId, endTs: plan.endTs, name: `${a.coin} Up in ${a.windowMin} min`, initialPriceBps: SEED_PRICE_BPS });
+    const market = await this.#create({ marketId: a.marketId, endTs: plan.endTs, name: upOrDownName(a), initialPriceBps: SEED_PRICE_BPS });
     this.#c.log({ event: "market-created", market, endTs: plan.endTs, authority: this.#c.resolver.address });
     return { market, ...plan };
   }

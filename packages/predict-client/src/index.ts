@@ -2,6 +2,7 @@ export * from "./instructions.ts";
 export * from "./collateral.ts";
 export * from "./market.ts";
 export * from "./rules.ts";
+export * from "./rehearsal.ts";
 export * from "./above-cap.ts";
 export * from "./trade.ts";
 export * from "./wallet.ts";

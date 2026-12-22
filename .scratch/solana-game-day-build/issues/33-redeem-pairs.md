@@ -28,9 +28,9 @@ Redemption leaves an unmatched remainder in the Trader's account. For a stuck ma
 
 ## Acceptance
 
-- [ ] Surfpool test against the real Predict program: a Trader at zero SOL redeems pairs on an unresolved market and receives $1 a pair
-- [ ] Gateway tests cover the allowed redemption, a zero amount, too large an amount, an unknown market and a changed account
-- [ ] Unequal balances redeem the smaller side and show the remainder
-- [ ] A claim and a redemption more than 24 hours after the end pin are sponsored, or the limit is shown before buying
-- [ ] The old result message is gone after settlement
+- [x] Surfpool test against the real Predict program: a Trader at zero SOL redeems pairs on an unresolved market and receives $1 a pair
+- [x] Gateway tests cover the allowed redemption, a zero amount, too large an amount, an unknown market and a changed account
+- [x] Unequal balances redeem the smaller side and show the remainder
+- [x] A claim and a redemption more than 24 hours after the end pin are sponsored, or the limit is shown before buying
+- [x] The old result message is gone after settlement
 - [ ] On Devnet, the Trader `F1NqKzJtMYQoyVSsSvUQMef6okwSNkdw8bDXAqpnhP3S` redeems 10.057135 pairs on market `17979414330001` and keeps 0.394449 YES, unless ticket 31 settled it first

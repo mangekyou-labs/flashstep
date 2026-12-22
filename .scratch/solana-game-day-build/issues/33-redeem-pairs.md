@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-**Assignee:** none
+**Assignee:** MrSufferer
 
 **Skills:** `solana-dev`, `mattpocock-skills:tdd`.
 

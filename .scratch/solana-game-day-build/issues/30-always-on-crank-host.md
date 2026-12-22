@@ -6,7 +6,7 @@
 
 **Status:** ready-for-human
 
-**Assignee:** none
+**Assignee:** MrSufferer
 
 **Why:** the stateful services run on the operator's laptop. It slept 46 s before a Cutoff, the closing Reading was missed, and that market is stuck with a Trader's shares in it. The Cloudflare quick tunnels also expired. A new tunnel URL needs a Vercel variable change, a rebuild and a manual alias move, because `NEXT_PUBLIC_*` values are fixed at build time.
 

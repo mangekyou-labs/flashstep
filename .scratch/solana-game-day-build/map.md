@@ -18,6 +18,7 @@ Implement the [Game-day screen on Solana spec](../memecoin-game-day/spec.md) on 
 
 ## Current frontier
 
+- 2026-12-22: [28](issues/28-synthetic-streamer-service.md) and [29](issues/29-synthetic-streamer-screen.md) add an operator-only, Devnet-only synthetic Streamer so [17](issues/17-demo-rehearsal.md) can rehearse a hosted trade without a broadcast.
 - 2026-12-10: tickets 25, 26 and 27 and the review fixes are merged and pushed at Flashstep `7e46de5`. The next step is operator provisioning for [17](issues/17-demo-rehearsal.md): Render for Account and Slate, the compose stack on the operator machine behind HTTPS, a funded Kora payer, Privy identity tokens, Readings and Mainnet RPC, then the Vercel Preview env.
 
 - [17](issues/17-demo-rehearsal.md) is ready for the operator-led rehearsal and the hosted environment is awaiting provisioning. The mirrored-pair opener retries venue reserve capture for 30 seconds after the opening pin. The Privy/Kora rehearsal page checks the signed-in wallet in the Wallet Standard registry and verifies both signatures on the original v0 message. The live zero-SOL Stream trade, mobile and OBS checks, region checks, signed trades and claims, provider costs, and Jupiter written-OK status remain outstanding.

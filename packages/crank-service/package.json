@@ -13,7 +13,8 @@
     "keeper:start": "node src/keeper-main.ts",
     "host:start": "node src/host-main.ts",
     "heartbeat:start": "node src/heartbeat-main.ts",
-    "streamer:start": "node src/streamer-main.ts"
+    "streamer:start": "node src/streamer-main.ts",
+    "synthetic:open": "node src/synthetic-open.ts"
   },
   "dependencies": {
     "@flashstep/predict-client": "workspace:*",

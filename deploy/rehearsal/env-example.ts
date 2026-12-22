@@ -42,7 +42,7 @@ const packages = new URL("../../packages/", import.meta.url);
 const SOURCES: Record<string, string[]> = {
   account: ["account-service/src/server.ts"],
   slate: ["slate-service/src/server.ts"],
-  streamer: ["crank-service/src/streamer-main.ts", "crank-service/src/kora.ts"],
+  streamer: ["crank-service/src/streamer-main.ts", "crank-service/src/kora.ts", "crank-service/src/synthetic.ts"],
   heartbeat: ["crank-service/src/heartbeat-main.ts"],
   "crank-host": ["crank-service/src/host-main.ts", "crank-service/src/signer.ts", "crank-service/src/pair-inputs.ts"],
   kora: ["kora-gateway/src/config.ts", "kora-gateway/docker-entrypoint.sh"],

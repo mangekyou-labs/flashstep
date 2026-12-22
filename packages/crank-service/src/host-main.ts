@@ -7,20 +7,23 @@
  *   KEEPER_PREDICT_RPC, KEEPER_READINGS_RPC, KEEPER_SCHEDULE   as keeper-main.ts (only the leader acts)
  *   PREDICT_COLLATERAL_MINT  the Demo USDC mint markets open and seed in (required, no default): 8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A for the pm-amm.xyz faucet
  *   STREAMER_JOBS   (optional) the jobs file the Streamer console writes (streamer-main.ts); polled every pass. PAIR_DIR (default ./pairs) holds pair state, share it like TOPUP_DIR.
+ *                   A synthetic Streamer's job is acted on only when every RPC above answers with the Devnet genesis hash.
  *   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   alerts (omit both to log alerts instead)
  */
 import { readFileSync } from "node:fs";
 import { address } from "@solana/kit";
-import { collateralMintFromEnv } from "@flashstep/predict-client";
+import { collateralMintFromEnv, marketPda } from "@flashstep/predict-client";
 import { AlertMonitor, telegramNotifier } from "./alerts.ts";
 import { rpcChain, rpcEndpoint, slotTicks } from "./chain.ts";
+import { clusterCheck } from "./devnet.ts";
 import { Coordinator } from "./heartbeat.ts";
 import { httpHeartbeatStore } from "./heartbeat-http.ts";
 import { splitMarkers } from "./broadcast.ts";
 import { hostedPairInputs } from "./pair-inputs.ts";
 import { readJobs } from "./jobs-file.ts";
-import { advanceMarket, endPinnedAt, type MarketJob } from "./keeper-jobs.ts";
-import { advancePair, filePairStore, keeperJob, type PairJob } from "./streamer-jobs.ts";
+import { advanceMarket, endPinnedAt, type MarketJob, upDownMarketJob } from "./keeper-jobs.ts";
+import { streamerIntake } from "./streamer-intake.ts";
+import { advancePair, filePairStore, keeperJob, type PairJob, type PlannedJob } from "./streamer-jobs.ts";
 import { rpcSender } from "./keeper-send.ts";
 import { MarketKeeper } from "./keeper.ts";
 import { fileTopUpStore, rpcSplitPayout, rpcYesHolders } from "./topup.ts";
@@ -44,10 +47,11 @@ const alerts = new AlertMonitor({
 
 // Sampler: both hosts, every lookback.
 const chain = rpcChain(need("CRANK_READ_RPC"));
-const endpoints = need("CRANK_SEND_RPCS").split(",").map(p => {
+const sendRpcs = need("CRANK_SEND_RPCS").split(",").map(p => {
   const [name, ...url] = p.split("=");
-  return rpcEndpoint(name, url.join("="));
+  return { name, url: url.join("=") };
 });
+const endpoints = sendRpcs.map(r => rpcEndpoint(r.name, r.url));
 if (endpoints.length < 2) throw new Error("CRANK_SEND_RPCS needs two staked RPCs");
 const programId = address(need("CRANK_PROGRAM_ID"));
 const samplerSchedule = JSON.parse(readFileSync(need("CRANK_SCHEDULE"), "utf8")) as { market: string; mint: string; pinnedAt: number }[];
@@ -87,27 +91,29 @@ for (const j of jobs) alerts.expectResolve(String(j.marketId), endPinnedAt(j));
 const pairStore = filePairStore(process.env.PAIR_DIR ?? "./pairs");
 const pairs: PairJob[] = [];
 const pairInputs = hostedPairInputs(process.env.PAIR_INPUTS_DIR, need("KEEPER_READINGS_RPC"));
-const seen = new Set<string>();
-const pollStreamerJobs = async () => {
-  if (!process.env.STREAMER_JOBS) return;
-  for (const p of await readJobs(process.env.STREAMER_JOBS)) {
-    const key = p.lookbacks.map(l => `${l.market}:${l.pinnedAt}`).join("|");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    for (const l of p.lookbacks) startLookback(l);
-    // A fork job is opened by its Streamer (ticket 23): the Crank only samples its Readings.
-    const kj = keeperJob(p);
-    if (!kj) continue;
-    if (kj.kind === "updown") {
-      const j: MarketJob = { marketId: BigInt(kj.marketId), coin: kj.coin, startPinnedAt: kj.startPinnedAt, windowMin: kj.windowMin };
-      jobs.push(j);
-      alerts.expectResolve(String(j.marketId), endPinnedAt(j));
-    } else {
-      pairs.push(kj);
-      alerts.expectResolve(kj.lowId, p.endPinnedAt);
-    }
+const acceptStreamerJob = (p: PlannedJob) => {
+  for (const l of p.lookbacks) startLookback(l);
+  // A fork job is opened by its Streamer (ticket 23): the Crank only samples its Readings.
+  const kj = keeperJob(p);
+  if (!kj) return;
+  if (kj.kind === "updown") {
+    const j = upDownMarketJob(kj);
+    jobs.push(j);
+    alerts.expectResolve(String(j.marketId), endPinnedAt(j));
+  } else {
+    pairs.push(kj);
+    alerts.expectResolve(kj.lowId, p.endPinnedAt);
   }
 };
+const streamerJobs = process.env.STREAMER_JOBS;
+const pollStreamerJobs = streamerIntake({
+  jobs: async () => (streamerJobs ? readJobs(streamerJobs) : []),
+  cluster: clusterCheck([need("CRANK_READ_RPC"), ...sendRpcs.map(r => r.url), need("KEEPER_PREDICT_RPC"), need("KEEPER_READINGS_RPC")]),
+  marketExists: async id => (await keeper.marketState(await marketPda(BigInt(id)))) !== "missing",
+  now: () => Math.floor(Date.now() / 1000),
+  accept: acceptStreamerJob,
+  log,
+});
 
 for (;;) {
   try {

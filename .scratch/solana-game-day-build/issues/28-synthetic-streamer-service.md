@@ -28,6 +28,7 @@
 
 - Job: `{ job, endPinnedAt, lookbacks, synthetic: true }`, with no `broadcast` and no `fork`. `readJobs` refuses a job that has `synthetic` with any other value, together with `broadcast`, `fork` or `plan`, with a pair, or with an id not starting `synthetic-`. It also refuses a `synthetic-` id without the marker.
 - `GET /streams` entry, only while the feature is on: `{ id, synthetic: true, verified: false, ended: false, mint, coin, openMarkets, markets }`. It has no `streamer`, `platform`, `platformUrl` or `code`.
+- `GET /streams` also has a top-level `syntheticMarkets: string[]`: the Predict market account of every synthetic job, sent even when the feature is off. The browser uses it to keep a rehearsal market from ever showing under a verified Stream on the same coin.
 - `GET /broadcast/:id` and `GET /market/:marketId`: `{ id, synthetic: true, markets }`, also without those fields. These keep answering after the feature is turned off so a Trader can still see the result and claim.
 - `GET /referral/:marketId` is 404 for a synthetic market. Nobody gets attribution.
 

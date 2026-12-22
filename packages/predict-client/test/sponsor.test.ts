@@ -47,3 +47,11 @@ describe("the browser's Kora sponsor", () => {
     expect(r.calls[0].authorization).toBeNull();
   });
 });
+
+describe("the sign-in token", () => {
+  it("says the check failed, not that the Trader is signed out, when Privy errors", async () => {
+    const sponsor = koraStreamSponsor("https://sponsor.example", fetch, async () => { throw new Error("Too many requests"); });
+    await expect(sponsor.getFeePayer()).rejects.toThrow("Your sign-in could not be checked");
+    await expect(koraStreamSponsor("https://sponsor.example", fetch, async () => null).getFeePayer()).rejects.toThrow("Sign in to use the demo fee sponsor.");
+  });
+});

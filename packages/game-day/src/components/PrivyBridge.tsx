@@ -5,9 +5,10 @@
  * (a Wallet Standard object), not through `@solana/kit-plugin-wallet`, so sign-in does not depend on
  * the kit plugin discovering it. Loaded only when NEXT_PUBLIC_PRIVY_APP_ID is set.
  */
-import { getIdentityToken, PrivyProvider, useLoginWithEmail, useLoginWithOAuth, usePrivy } from "@privy-io/react-auth";
+import { getIdentityToken, PrivyProvider, useIdentityToken, useLoginWithEmail, useLoginWithOAuth, usePrivy } from "@privy-io/react-auth";
 import { useCreateWallet, useExportWallet, useWallets } from "@privy-io/react-auth/solana";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createIdentityTokens } from "~/auth/identity-token";
 import { findLinkedEmbeddedSolanaWallet, isInAppBrowser, needsEmbeddedSolanaWallet, privyConfig } from "~/auth/privy-config";
 import { createWalletSetup } from "~/auth/privy-wallet-setup";
 import { type PrivyApi, PrivyCtx } from "./privy-context";
@@ -36,6 +37,12 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
   const retryWalletSetup = useCallback(() => setupWallet({ userId, createWallet: create, retry: true }), [setupWallet, userId, create]);
   const walletSetup = userId && !embedded ? (needsWallet && failedUserId === userId ? "failed" : "preparing") : null;
 
+  // Read through a ref: a refreshed token must not rebuild the API, which would drop a trade in progress.
+  const { identityToken } = useIdentityToken();
+  const heldToken = useRef(identityToken);
+  useEffect(() => { heldToken.current = identityToken; }, [identityToken]);
+  const [identityTokens] = useState(() => createIdentityTokens(getIdentityToken));
+
   const api = useMemo<PrivyApi>(() => {
     // The Wallet Standard object Privy exposes for each wallet.
     const std = (embedded as unknown as { standardWallet?: { features: Record<string, any>; accounts: readonly { address: string; chains: readonly string[] }[] } } | undefined)?.standardWallet;
@@ -49,7 +56,7 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
       loginWithCode: async code => void (await loginWithCode({ code })),
       loginWithGoogle: async () => void (await initOAuth({ provider: "google" })),
       getAccessToken,
-      getIdentityToken,
+      getIdentityToken: async () => (userId && linkedAddress ? identityTokens({ userId, address: linkedAddress }, heldToken.current) : null),
       logout,
       exportKey: async () => void (await exportWallet()),
       address: embedded?.address ?? null,
@@ -63,7 +70,7 @@ function Inner({ children, googleAllowed }: { children: ReactNode; googleAllowed
           }
         : null,
     };
-  }, [ready, googleAllowed, walletSetup, retryWalletSetup, embedded, sendCode, loginWithCode, initOAuth, getAccessToken, logout, exportWallet]);
+  }, [ready, googleAllowed, walletSetup, retryWalletSetup, embedded, userId, linkedAddress, identityTokens, sendCode, loginWithCode, initOAuth, getAccessToken, logout, exportWallet]);
 
   return <PrivyCtx.Provider value={api}>{children}</PrivyCtx.Provider>;
 }

@@ -12,6 +12,9 @@ export type StreamSponsor = {
 
 export const SPONSOR_UNAVAILABLE = "Demo fee sponsorship is unavailable.";
 
+/** Privy did not answer, which is not the same as being signed out. */
+const SIGN_IN_UNCHECKED = "Your sign-in could not be checked. Nothing was sent. Wait a moment and try again.";
+
 export type SignDevnetTransaction = (wire: Uint8Array, chain: typeof DEVNET_CHAIN) => Promise<Uint8Array>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -29,7 +32,7 @@ function sameBytes(a: ArrayLike<number>, b: ArrayLike<number>) {
  */
 export function koraStreamSponsor(url: string, fetchFn: typeof fetch = fetch, getAuthToken?: () => Promise<string | null>): StreamSponsor {
   async function call(id: number, method: string, params: [] | Record<string, string | boolean>) {
-    const token = getAuthToken ? await within(10_000, "Checking your sign-in took too long. Nothing was sent. Try again.", getAuthToken().catch(() => null)) : undefined;
+    const token = getAuthToken ? await within(10_000, SIGN_IN_UNCHECKED, getAuthToken().catch(() => { throw new Error(SIGN_IN_UNCHECKED); })) : undefined;
     if (token === null) throw new Error("Sign in to use the demo fee sponsor.");
     const response = await fetchFn(url, {
       method: "POST",

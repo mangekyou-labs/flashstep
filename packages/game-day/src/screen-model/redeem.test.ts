@@ -1,6 +1,6 @@
 /** Pair redemption on a market nobody resolved, and the result message that must not outlive it. */
 import { describe, expect, it } from "vitest";
-import { buildScreen, initialUi, reduceUi, type Snapshot, type StreamMarketSource, type UiState } from "./index";
+import { buildScreen, initialUi, reduceUi, tradeOutdated, type Snapshot, type StreamMarketSource, type UiState } from "./index";
 import { sceneSnapshot } from "./fixtures";
 
 const ID = "bonker-cap";
@@ -69,6 +69,24 @@ describe("a finished trade's message", () => {
     expect(shown(snapshot(0), bought)).toBeNull();
     expect(shown(snapshot(60, { outcome: "yes" }), bought)).toBeNull();
     expect(shown(snapshot(60, { outcome: "yes" }), done("closed", "Demo redemption confirmed."))).toBeNull();
+  });
+
+  it("is outdated for the toast too, so it cannot pop up again over the new state", () => {
+    const trade = { marketId: ID, state: "done" as const, text: "Demo buy confirmed.", market: "trading" as const };
+    expect(tradeOutdated(trade, "trading")).toBe(false);
+    expect(tradeOutdated(trade, "closed")).toBe(true);
+    expect(tradeOutdated({ ...trade, state: "running" }, "closed")).toBe(false);
+  });
+
+  it("keeps a failure when the Trader leaves, comes back or edits the order, until the next trade replaces it", () => {
+    const failed = { marketId: ID, state: "failed" as const, text: "Could not confirm transaction 5abc.", market: "trading" as const };
+    let ui = reduceUi(initialUi(), { type: "trade", trade: failed });
+    ui = reduceUi(ui, { type: "close-detail" });
+    ui = reduceUi(ui, { type: "open-market", id: ID });
+    ui = reduceUi(ui, { type: "amount", text: "5" });
+    expect(ui.trade).toEqual(failed);
+    const next = { ...failed, state: "running" as const, text: "Starting…" };
+    expect(reduceUi(ui, { type: "trade", trade: next }).trade).toEqual(next);
   });
 
   it("stays while the state does, and a running trade always shows", () => {

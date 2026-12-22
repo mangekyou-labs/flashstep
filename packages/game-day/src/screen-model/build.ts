@@ -36,7 +36,7 @@ import {
   searchTeams,
 } from "./follows";
 import type { LiveStreamSource, ReportSource, Result, Side, Snapshot, StreamMarketSource, StreamSource } from "./types";
-import type { UiState } from "./ui";
+import { type Action, tradeOutdated, type UiState } from "./ui";
 import type {
   Chip,
   DetailView,
@@ -79,6 +79,13 @@ const demoTradesUnavailable = (snap: Snapshot): boolean =>
  */
 const redeemable = (snap: Snapshot, m: MarketState) =>
   m.status === "closed" && m.lookbackLeft === 0 && !forkMarket(snap) && !demoTradesUnavailable(snap) ? heldPairs(m.src) : null;
+/** What a Trader can do with a position before its market has a result: sell while it trades, redeem pairs once it has ended. */
+const unsettledAction = (snap: Snapshot, m: MarketState, side: Side): { label: "Sell" | "Redeem"; intent: Action } | undefined =>
+  m.status === "trading"
+    ? { label: "Sell", intent: { type: "open-market", id: m.id, side, mode: "sell" } }
+    : redeemable(snap, m)
+      ? { label: "Redeem", intent: { type: "open-market", id: m.id } }
+      : undefined;
 const streamDemoTag = (snap: Snapshot): string => forkMarket(snap) ? "" : " · Demo";
 /** Marks a synthetic Streamer's market wherever it is listed in one line. */
 const rehearsalTag = (s: StreamSource): string => s.synthetic ? ` · ${REHEARSAL.label}` : "";
@@ -193,6 +200,7 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
     for (const m of s.markets) for (const pos of streamPositions(m.src)) {
       const settled = marketSettled(m);
       const v = streamPosValue(m, pos);
+      const unsettled = unsettledAction(snap, m, pos.side);
       const at =
         m.status === "trading" ? m.closesIn : m.status === "opens" ? m.opensIn : m.status === "closed" ? m.lookbackLeft : -1;
       rows.push({
@@ -207,11 +215,7 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
         pl: snap.streamMarketMode === "fork-local" || pos.cost === null ? unknownMoney : signedMoney(v - pos.cost),
         action: forkPreview(snap) || demoTradesUnavailable(snap) || (settled && m.src.positions && !streamClaimable(m, pos)) ? undefined : settled
           ? { label: v > 0 ? "Claim" : "Clear", kind: v > 0 ? "claim" : "sell", disabled: false, intent: { type: "claim-market", marketId: m.id } }
-          : m.status === "trading"
-            ? { label: "Sell", kind: "sell", disabled: false, intent: { type: "open-market", id: m.id, side: pos.side, mode: "sell" } }
-            : redeemable(snap, m)
-              ? { label: "Redeem", kind: "sell", disabled: false, intent: { type: "open-market", id: m.id } }
-              : undefined,
+          : unsettled && { ...unsettled, kind: "sell", disabled: false },
         open: { kind: "market", id: m.id },
       });
     }
@@ -563,11 +567,7 @@ function marketCard(m: MarketState, snap: Snapshot): MarketCardView {
           pl: mode === "fork-local" || pos.cost === null ? unknownMoney : signedMoney(v - pos.cost),
           action: mode === "fork-preview" ? null : settled
             ? held.some(p => streamClaimable(m, p)) ? { label: "Claim", intent: { type: "claim-market", marketId: m.id } } : null
-            : trade
-              ? { label: "Sell", intent: { type: "open-market", id: m.id, side: pos.side, mode: "sell" } }
-              : redeemable(snap, m)
-                ? { label: "Redeem", intent: { type: "open-market", id: m.id } }
-                : null,
+            : unsettledAction(snap, m, pos.side) ?? null,
         }
       : null,
   };
@@ -910,7 +910,7 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
   const v = pos ? streamPosValue(m, pos) : 0;
   const redeem = redeemable(snap, m);
   const trade = ui.trade?.marketId === m.id ? ui.trade : null;
-  const outdated = trade !== null && trade.state !== "running" && trade.market !== m.status;
+  const outdated = trade !== null && tradeOutdated(trade, m.status);
   let note: string | null = null;
   if (m.status === "opens") note = "Trading starts after the start Reading's lookback. Up or down opens at 50¢.";
   else if (m.status === "closed") {

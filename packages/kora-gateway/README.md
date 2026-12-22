@@ -33,7 +33,7 @@ The source is the **shared jobs file** the Streamer service writes and both Cran
 | `KORA_PAYER` | yes | | The public address of the fee payer Kora signs with. The gateway refuses any other payer. |
 | `DEVNET_RPC` | no | `https://api.devnet.solana.com` | Devnet RPC for reading Market accounts. |
 | `PORT` | no | `8090` | Listen port. |
-| `MAX_COMPUTE_UNITS` | no | `1400000` | Highest compute unit limit accepted. The default is `STREAM_TRADE_COMPUTE_UNITS`, the limit the real buy, sell and claim builders set. |
+| `MAX_COMPUTE_UNITS` | no | `1400000` | Highest compute unit limit accepted. The default is `STREAM_TRADE_COMPUTE_UNITS`, the limit the real buy, sell, claim and pair redemption builders set. |
 | `WALLET_TXS` | no | `20` | Sponsored transactions per Trader per window. |
 | `WALLET_ATAS` | no | `10` | Token accounts the sponsor may create per Trader per window. |
 | `DEMO_TXS` | no | `2000` | Sponsored transactions per window, demo-wide. |

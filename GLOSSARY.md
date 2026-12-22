@@ -330,6 +330,10 @@ _Avoid_: keeper, bot, oracle, reporter
 How a Stream market ends when no side can be called: a Tie, too few Samples, or nobody settling it within 24 hours (Expired). Every share, whichever side, pays half a dollar. A Game can end the same way.
 _Avoid_: refund, void, push
 
+**Pair redemption**:
+Turning 1 YES and 1 NO of the same Stream market back into $1. Offered once a market has ended without a result; shares without a match stay with the Trader. Not the mirrored pair of markets that Above a market cap opens as.
+_Avoid_: merge, refund, claim
+
 **Up or down**:
 A Template asking whether the Stream's coin is higher at the end Reading than at the start Reading.
 _Avoid_: updown, higher/lower

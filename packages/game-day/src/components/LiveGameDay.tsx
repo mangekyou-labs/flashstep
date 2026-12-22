@@ -26,7 +26,9 @@ import {
   type ReportSource,
   type TabId,
   type TeamEntry,
-  toggleFollow, type TradeState,
+  toggleFollow,
+  tradeOutdated,
+  type TradeState,
 } from "~/screen-model";
 import { fetchGamePositions, GameOrderError, runGameClaim, runGameOrder } from "~/games/orders";
 import { checkLiveReport, readLiveReport } from "~/check/chain";
@@ -318,7 +320,8 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
   // The open ticket shows its own trade. Anywhere else, such as a claim from Positions, the toast does.
   const { trade } = ui;
   const inTicket = view.kind === "screen" && view.detail?.kind === "market" && view.detail.trade !== null;
-  const shownToast = inTicket ? (toast === trade?.text ? null : toast) : toast ?? (trade?.state === "running" ? trade.text : null);
+  const spent = trade !== null && toast === trade.text && (inTicket || tradeOutdated(trade, marketStatus(snapshot, trade.marketId)));
+  const shownToast = spent ? null : inTicket ? toast : toast ?? (trade?.state === "running" ? trade.text : null);
 
   const openTarget = useCallback((t: OpenTarget) => setUi(u => reduceUi(u, t.kind === "game" ? { type: "open-game", id: t.id } : { type: "open-market", id: t.id })), []);
   const alerts = useAlerts({ client, wallet: me?.wallet, snapshot, say, onOpen: openTarget });

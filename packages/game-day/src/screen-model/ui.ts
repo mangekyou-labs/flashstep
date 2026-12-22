@@ -15,6 +15,9 @@ export type CheckState = "running" | { ok: true } | { ok: false; why: string } |
  */
 export type TradeState = { marketId: string; state: "running" | "done" | "failed"; text: string; market: MarketStatus | undefined };
 
+/** Whether a finished trade's message is about a state its market has left. A running trade is never outdated. */
+export const tradeOutdated = (trade: TradeState, now: MarketStatus | undefined): boolean => trade.state !== "running" && trade.market !== now;
+
 export type Panel = null | "whatif" | "details" | "liquidity";
 
 export type UiState = {
@@ -114,11 +117,11 @@ export const isUiAction = (a: Action): a is UiAction =>
     "toggle-row",
   ].includes(a.type);
 
-/** A finished trade's message is about the last order, so it goes once the Trader starts on the next one. */
+/** A confirmed trade's message goes once the Trader starts on the next order. A failure stays until another trade replaces it: it may name a transaction to check. */
 const NEXT_ORDER: UiAction["type"][] = ["open-game", "open-market", "close-detail", "pick-side", "amount", "slippage"];
 
 export function reduceUi(before: UiState, a: UiAction): UiState {
-  const ui = before.trade && before.trade.state !== "running" && NEXT_ORDER.includes(a.type) ? { ...before, trade: null } : before;
+  const ui = before.trade?.state === "done" && NEXT_ORDER.includes(a.type) ? { ...before, trade: null } : before;
   switch (a.type) {
     case "tab":
       return { ...ui, tab: a.tab };

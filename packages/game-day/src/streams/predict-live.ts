@@ -127,7 +127,7 @@ export function livePredict(devnet: string, trusted: string, kora: StreamSponsor
         return deliver(wallet, tx);
       };
       /** What `prepare` simulated, signed by the Trader, co-signed by the sponsor and confirmed. */
-      const settle = async <T extends { unsignedWire: string }>(prepare: (request: Parameters<typeof prepareClaim>[1]) => Promise<T>) => {
+      const sponsorAndSend = async <T extends { unsignedWire: string }>(prepare: (request: Parameters<typeof prepareClaim>[1]) => Promise<T>) => {
         const payer = await getStreamFeePayer(sponsor, wallet);
         const blockhash = await getBlockhash();
         const prepared = await prepare({ signer: wallet, feePayer: payer, market, collateralMint, blockhash });
@@ -140,13 +140,13 @@ export function livePredict(devnet: string, trusted: string, kora: StreamSponsor
         if (a.source.outcome === "split" && !a.source.report?.topUp) throw new Error("The Crank is still taking the Split snapshot.");
         const winner = account.winningSide === 1 ? account.yesMint : account.noMint;
         if (tokenAmount(await port.getAccountData(await tokenAta(wallet, winner))) <= 0n) throw new Error("You have no winning shares to claim here.");
-        await settle(async request => ({ unsignedWire: await prepareClaim(port, request) }));
+        await sponsorAndSend(async request => ({ unsignedWire: await prepareClaim(port, request) }));
         return "Demo USDC claim confirmed.";
       }
       if (a.type === "redeem-pairs") {
         if (account.resolved) throw new Error("This demo market has settled. Claim instead.");
         if (Date.now() / 1000 < account.endTs) throw new Error("This demo market is still trading. Pairs can be redeemed after it ends.");
-        const { amount } = await settle(request => prepareRedeemPairs(port, request));
+        const { amount } = await sponsorAndSend(request => prepareRedeemPairs(port, request));
         return `Demo redemption confirmed: ${pairsText(Number(amount) / 1_000_000)}.`;
       }
       const now = Math.floor(Date.now() / 1000);

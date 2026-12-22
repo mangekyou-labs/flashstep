@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Assignee:** MrSufferer
 
@@ -34,3 +34,16 @@ Redemption leaves an unmatched remainder in the Trader's account. For a stuck ma
 - [x] A claim and a redemption more than 24 hours after the end pin are sponsored, or the limit is shown before buying
 - [x] The old result message is gone after settlement
 - [ ] On Devnet, the Trader `F1NqKzJtMYQoyVSsSvUQMef6okwSNkdw8bDXAqpnhP3S` redeems 10.057135 pairs on market `17979414330001` and keeps 0.394449 YES, unless ticket 31 settled it first
+
+## Progress, 2026-12-22
+
+Built, reviewed and merged to local `integration/solana-game-day`. Not pushed or deployed. The Devnet redemption is the one open step, and the Trader has to click it in the app.
+
+- **Sponsorship window:** none for claims and redemptions. `CLAIM_GRACE_SECS` is gone. The per-wallet and demo-wide budgets bound the cost. Buys and sells still stop at the market's end.
+- **Kora 3.1.0 signs `redeem_pair`:** shown by the Kora smoke test on a local Devnet fork, not yet on Devnet. The first run of the new test failed on a buy: Surfpool's `sendTransaction` returned an error about 30 s after Kora signed. Three later runs passed. The cause was not found.
+- **Only an ended, unresolved market can be redeemed.** After a result, a claim pays everything.
+- **Messages:** a confirmed trade's message goes when the market's state changes. A failed trade's message now also survives closing and reopening the ticket, because it may name a transaction to check.
+- **The `state` volume now matters for good:** the gateway knows old markets only from the jobs file, so `docker compose down -v` would strand their Traders.
+- **Browser check:** the button, running step, result and remainder were checked at phone width on sample data, not on the hosted app.
+
+**To go live:** rebuild the gateway image and recreate its container with `--force-recreate`, then push and redeploy the Preview. Gateway first, because the old one refuses redemptions.

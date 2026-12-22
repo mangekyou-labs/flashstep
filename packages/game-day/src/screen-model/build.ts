@@ -12,6 +12,7 @@ import {
   gamePosValue,
   gameSettled,
   gameStates,
+  heldPairs,
   marketSettled,
   previewGame,
   previewStream,
@@ -25,7 +26,7 @@ import {
 } from "./derive";
 import { gameShareOptions, streamShareOptions } from "~/share/options";
 import { REHEARSAL } from "~/streams/rehearsal";
-import { clockLabel, cents, shortKey, signedMoney, untilLabel, usd } from "./format";
+import { clockLabel, cents, shortKey, pairsText, quantity, signedMoney, untilLabel, usd } from "./format";
 import {
   followedKey,
   followedTeams,
@@ -72,6 +73,12 @@ const unknownMoney = { text: "--", tone: "flat" } as const;
 const forkPreview = (snap: Snapshot): boolean => snap.streamMarketMode === "fork-preview";
 const demoTradesUnavailable = (snap: Snapshot): boolean =>
   snap.liveDemoTrades === "unavailable" || snap.liveDemoTrades === "sponsor-unavailable";
+/**
+ * The pairs a Trader can redeem now: both sides held on a Predict market that is past its end pin with no result.
+ * Once there is a result, a claim pays everything.
+ */
+const redeemable = (snap: Snapshot, m: MarketState) =>
+  m.status === "closed" && m.lookbackLeft === 0 && !forkMarket(snap) && !demoTradesUnavailable(snap) ? heldPairs(m.src) : null;
 const streamDemoTag = (snap: Snapshot): string => forkMarket(snap) ? "" : " · Demo";
 /** Marks a synthetic Streamer's market wherever it is listed in one line. */
 const rehearsalTag = (s: StreamSource): string => s.synthetic ? ` · ${REHEARSAL.label}` : "";
@@ -202,7 +209,9 @@ function buildRows(snap: Snapshot, games: GameState[], streams: StreamState[]): 
           ? { label: v > 0 ? "Claim" : "Clear", kind: v > 0 ? "claim" : "sell", disabled: false, intent: { type: "claim-market", marketId: m.id } }
           : m.status === "trading"
             ? { label: "Sell", kind: "sell", disabled: false, intent: { type: "open-market", id: m.id, side: pos.side, mode: "sell" } }
-            : undefined,
+            : redeemable(snap, m)
+              ? { label: "Redeem", kind: "sell", disabled: false, intent: { type: "open-market", id: m.id } }
+              : undefined,
         open: { kind: "market", id: m.id },
       });
     }
@@ -520,7 +529,8 @@ function streamerPositionText(m: MarketState): string | null {
   return p === null ? "Streamer holds nothing here" : `Streamer holds ${p.side} · ${p.shares} shares`;
 }
 
-function marketCard(m: MarketState, mode: Snapshot["streamMarketMode"]): MarketCardView {
+function marketCard(m: MarketState, snap: Snapshot): MarketCardView {
+  const mode = snap.streamMarketMode;
   const settled = marketSettled(m);
   const trade = m.status === "trading";
   const held = streamPositions(m.src);
@@ -555,7 +565,9 @@ function marketCard(m: MarketState, mode: Snapshot["streamMarketMode"]): MarketC
             ? held.some(p => streamClaimable(m, p)) ? { label: "Claim", intent: { type: "claim-market", marketId: m.id } } : null
             : trade
               ? { label: "Sell", intent: { type: "open-market", id: m.id, side: pos.side, mode: "sell" } }
-              : null,
+              : redeemable(snap, m)
+                ? { label: "Redeem", intent: { type: "open-market", id: m.id } }
+                : null,
         }
       : null,
   };
@@ -590,7 +602,7 @@ function buildStreams(snap: Snapshot, ui: UiState, streams: StreamState[]): Stre
           ),
           platform: live && live.platform,
           viewers: live && viewersText(live),
-          markets: sel.markets.map(m => marketCard(m, snap.streamMarketMode)),
+          markets: sel.markets.map(m => marketCard(m, snap)),
         }
       : null,
   };
@@ -896,6 +908,9 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
   const title = `${s.src.coin} · ${m.src.title}`;
   const matching = pos?.side === side ? streamPosValue(m, pos) : 0;
   const v = pos ? streamPosValue(m, pos) : 0;
+  const redeem = redeemable(snap, m);
+  const trade = ui.trade?.marketId === m.id ? ui.trade : null;
+  const outdated = trade !== null && trade.state !== "running" && trade.market !== m.status;
   let note: string | null = null;
   if (m.status === "opens") note = "Trading starts after the start Reading's lookback. Up or down opens at 50¢.";
   else if (m.status === "closed") {
@@ -950,9 +965,13 @@ function buildMarketDetail(snap: Snapshot, ui: UiState, streams: StreamState[]):
       ? {
           text: `Your position: ${held.map(p => `${p.side} ${p.shares.toFixed(1)} shares worth ${usd(streamPosValue(m, p))}`).join(" / ")}.`,
           claim: settled && !forkPreview(snap) && !demoTradesUnavailable(snap) && held.some(p => streamClaimable(m, p)) ? "Claim" : null,
+          redeem: redeem && {
+            label: `Redeem ${pairsText(redeem.pairs)}`,
+            note: `1 YES + 1 NO redeems for $1.${redeem.left ? ` The ${quantity(redeem.left.shares)} ${redeem.left.side} left over stays in your account.` : ""}`,
+          },
         }
       : null,
-    trade: ui.trade?.marketId === m.id ? { state: ui.trade.state, text: ui.trade.text } : null,
+    trade: trade && !outdated ? { state: trade.state, text: trade.text } : null,
     liquidity: !isFork && m.src.liquidity
       ? `Your liquidity: ${usd(m.src.liquidity.deposit)} seeded, ${m.src.liquidity.sharePct}% of this market's pool. Returned when the market settles. Not part of Exposure.`
       : null,

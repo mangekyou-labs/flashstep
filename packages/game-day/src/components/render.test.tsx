@@ -1,7 +1,7 @@
 /** Smoke test: every scene and tab renders from its view without throwing. Logic is tested on the screen model, not here. */
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SCENES, buildScreen, initialUi, sceneSnapshot } from "~/screen-model";
+import { SCENES, buildScreen, initialUi, sceneSnapshot, type UiState } from "~/screen-model";
 import { GameDayScreen } from "./GameDayScreen";
 
 const html = (scene: (typeof SCENES)[number], ui = initialUi()) =>
@@ -60,13 +60,30 @@ describe("GameDayScreen", () => {
 
   it("shows a running trade on its button, which can't be tapped twice, then the result", () => {
     const ticket = (state: "running" | "done" | "failed", text: string) =>
-      html("live", initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" }, trade: { marketId: "bonker-cap", state, text } }));
+      html("live", initialUi({ detail: { kind: "market", id: "bonker-cap", mode: "buy" }, trade: { marketId: "bonker-cap", state, text, market: "trading" } }));
     const running = ticket("running", "Signing…");
     expect(running).toMatch(/<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*>.*?Signing…<\/button>/);
     expect(running).not.toContain("Buy YES · $5.00");
     const failed = ticket("failed", "Nothing was sent.");
     expect(failed).toContain("Nothing was sent.");
     expect(failed).toContain("Buy YES · $5.00");
+  });
+
+  it("shows a pair redemption as every other trade: its amount, its step with a spinner, then its result", () => {
+    const at = (trade: UiState["trade"], shares: [number, number] = [10.451584, 10.057135]) => {
+      const snap = { ...sceneSnapshot("live"), liveDemoTrades: "configured" as const };
+      const m = snap.streams.flatMap(s => s.markets).find(x => x.id === "bonker-cap")!;
+      Object.assign(m, { position: undefined, positions: [{ side: "YES", shares: shares[0], cost: null }, { side: "NO", shares: shares[1], cost: null }].filter(p => p.shares > 0) });
+      const view = buildScreen({ ...snap, now: m.closesAt + m.lookbackSecs }, initialUi({ detail: { kind: "market", id: m.id, mode: "buy" }, trade }));
+      return renderToString(<GameDayScreen view={view} dispatch={() => {}} toast={null} />);
+    };
+    const trade = (state: "running" | "done", text: string) => ({ marketId: "bonker-cap", state, text, market: "closed" as const });
+    expect(at(null)).toContain("Redeem 10.06 pairs for $10.06</button>");
+    expect(at(null)).toContain("0.39 YES left over");
+    expect(at(trade("running", "Signing…"))).toMatch(/<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*>.*?animate-spin.*?Signing…<\/button>/);
+    // The balances can refresh before the trade is reported as done, which takes the button away. The step must still show.
+    expect(at(trade("running", "Confirming on Devnet…"), [0.394449, 0])).toMatch(/animate-spin.*?Confirming on Devnet…/);
+    expect(at(trade("done", "Demo redemption confirmed: 10.06 pairs for $10.06."), [0.394449, 0])).toContain("Demo redemption confirmed: 10.06 pairs for $10.06.");
   });
 
   it("renders the first screen for a new Trader: top Games, Team search, league row, live Streams", () => {

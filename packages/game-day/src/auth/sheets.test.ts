@@ -6,7 +6,7 @@ const inn = { signedIn: true };
 
 describe("routeIntent: sign-in is asked only at the first trade, faucet or claim", () => {
   it("opens the Sign in sheet for the sign-in intent and for the actions that need an account", () => {
-    for (const type of ["sign-in", "faucet", "claim-game", "claim-market", "first-trade", "buy", "sell", "deposit"] as const)
+    for (const type of ["sign-in", "faucet", "claim-game", "claim-market", "redeem-pairs", "first-trade", "buy", "sell", "deposit"] as const)
       expect(routeIntent({ type } as never, out)).toEqual({ do: "open", sheet: "sign-in" });
   });
   it("never asks to sign in for browsing: Follows, About, tabs", () => {

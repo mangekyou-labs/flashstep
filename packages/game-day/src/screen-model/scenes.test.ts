@@ -380,7 +380,7 @@ describe("detail panel and trade preview", () => {
       const v = buildScreen(sceneSnapshot("live"), { ...ui, detail: { kind: "market", id, mode: "buy" } });
       return v.kind === "screen" && v.detail?.kind === "market" ? v.detail.trade : undefined;
     };
-    const set = (ui: UiState, state: "running" | "done", text: string) => reduceUi(ui, { type: "trade", trade: { marketId: "bonker-cap", state, text } });
+    const set = (ui: UiState, state: "running" | "done", text: string) => reduceUi(ui, { type: "trade", trade: { marketId: "bonker-cap", state, text, market: "trading" } });
     const running = set(initialUi(), "running", "Signing…");
     expect(at("bonker-cap", running)).toEqual({ state: "running", text: "Signing…" });
     expect(at("bonker-up", running)).toBeNull();

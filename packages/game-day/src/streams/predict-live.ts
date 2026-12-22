@@ -3,10 +3,10 @@ import {
 } from "@solana/kit";
 import {
   coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, executeStreamTrade, getStreamFeePayer, isMarketAccount,
-  marketPda, noMintPda, PREDICT_PROGRAM, prepareClaim, rpcSimulationPort,
+  marketPda, noMintPda, PREDICT_PROGRAM, prepareClaim, prepareRedeemPairs, rpcSimulationPort,
   sendThroughTrustedRpc, type StreamSponsor, TOKEN_PROGRAM, tokenAmount, tokenAta, within, yesMintPda,
 } from "@flashstep/predict-client";
-import type { Side, StreamMarketSource, StreamSource } from "~/screen-model";
+import { pairsText, type Side, type StreamMarketSource, type StreamSource } from "~/screen-model";
 
 type SignedOrder = { wire: string; signature: ReturnType<typeof getSignatureFromTransaction>; lastValidBlockHeight: bigint };
 type Sign = (tx: Uint8Array, chain: string) => Promise<Uint8Array>;
@@ -87,7 +87,7 @@ export function livePredict(devnet: string, trusted: string, kora: StreamSponsor
 
   return async (a: {
     source: StreamMarketSource; wallet: string; sign: Sign;
-    type: "buy" | "sell" | "claim-market"; side: Side; amount: number; tolerancePct: number;
+    type: "buy" | "sell" | "claim-market" | "redeem-pairs"; side: Side; amount: number; tolerancePct: number;
     /** Told each step in the Trader's words, to show while the trade runs. */
     onStep?: (text: string) => void;
   }) => {
@@ -107,7 +107,7 @@ export function livePredict(devnet: string, trusted: string, kora: StreamSponsor
         await deliver(a.wallet, previous);
         return "Previous demo transaction confirmed.";
       }
-      step(a.type === "claim-market" ? "Checking your claim…" : "Checking the price…");
+      step(a.type === "claim-market" ? "Checking your claim…" : a.type === "redeem-pairs" ? "Checking your pairs…" : "Checking the price…");
       const market = address(a.source.id);
       const wallet = address(a.wallet);
       const { value } = await rpc.getAccountInfo(market, { encoding: "base64", commitment: "confirmed" }).send(timeout());
@@ -126,19 +126,28 @@ export function livePredict(devnet: string, trusted: string, kora: StreamSponsor
         pending.set(wallet, tx);
         return deliver(wallet, tx);
       };
+      /** What `prepare` simulated, signed by the Trader, co-signed by the sponsor and confirmed. */
+      const settle = async <T extends { unsignedWire: string }>(prepare: (request: Parameters<typeof prepareClaim>[1]) => Promise<T>) => {
+        const payer = await getStreamFeePayer(sponsor, wallet);
+        const blockhash = await getBlockhash();
+        const prepared = await prepare({ signer: wallet, feePayer: payer, market, collateralMint, blockhash });
+        const wire = await coSignSponsoredTransaction({ unsignedWire: prepared.unsignedWire, trader: wallet, payer, sign, sponsor });
+        await send(trusted, wire, blockhash.lastValidBlockHeight);
+        return prepared;
+      };
       if (a.type === "claim-market") {
         if (!account.resolved || (account.winningSide !== 1 && account.winningSide !== 2)) throw new Error("This demo market has not settled.");
         if (a.source.outcome === "split" && !a.source.report?.topUp) throw new Error("The Crank is still taking the Split snapshot.");
         const winner = account.winningSide === 1 ? account.yesMint : account.noMint;
         if (tokenAmount(await port.getAccountData(await tokenAta(wallet, winner))) <= 0n) throw new Error("You have no winning shares to claim here.");
-        const payer = await getStreamFeePayer(sponsor, wallet);
-        const blockhash = await getBlockhash();
-        const unsignedWire = await prepareClaim(port, {
-          signer: wallet, feePayer: payer, market, collateralMint, blockhash,
-        });
-        const wire = await coSignSponsoredTransaction({ unsignedWire, trader: wallet, payer, sign, sponsor });
-        await send(trusted, wire, blockhash.lastValidBlockHeight);
+        await settle(async request => ({ unsignedWire: await prepareClaim(port, request) }));
         return "Demo USDC claim confirmed.";
+      }
+      if (a.type === "redeem-pairs") {
+        if (account.resolved) throw new Error("This demo market has settled. Claim instead.");
+        if (Date.now() / 1000 < account.endTs) throw new Error("This demo market is still trading. Pairs can be redeemed after it ends.");
+        const { amount } = await settle(request => prepareRedeemPairs(port, request));
+        return `Demo redemption confirmed: ${pairsText(Number(amount) / 1_000_000)}.`;
       }
       const now = Math.floor(Date.now() / 1000);
       if (account.resolved || account.lZero === 0n || now < a.source.opensAt || now >= account.endTs || a.source.waitingForOpen) {

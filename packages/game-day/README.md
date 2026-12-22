@@ -4,7 +4,7 @@
 
 Set `NEXT_PUBLIC_DEVNET_RPC` for browser reads, simulation, and confirmation, `NEXT_PUBLIC_STREAM_TRUSTED_DEVNET_RPC` for submission, and `NEXT_PUBLIC_DEMO_MINT` to the Demo USDC mint the public Predict faucet pays, `8m8VRDdvuxE4MQZBX8RqKMpuwqBYTQiME7n85Mw73j6A`. Set `NEXT_PUBLIC_PREDICT_URL=https://pm-amm.xyz` for the faucet. Live Predict stays off when the mint is missing or not a valid address. The earlier Predict mint `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` still works if you set it instead, and the Crank's `PREDICT_COLLATERAL_MINT` must be the same value. Markets whose collateral differs from the configured mint are refused. Set `NEXT_PUBLIC_KORA_RPC` to the browser-accessible HTTPS URL of the devnet sponsorship gateway described below.
 
-The app simulates each Predict v0 buy, sell, and claim with a distinct fee payer. That payer also funds missing Trader token accounts. A devnet Wallet Standard wallet signs the simulated message, Kora adds the payer signature, and the app verifies both signatures and submits through the trusted RPC. The app uses the same signed wire on resend while its blockhash is valid. Missing or failed sponsorship prevents submission.
+The app simulates each Predict v0 buy, sell, claim, and pair redemption with a distinct fee payer. That payer also funds missing Trader token accounts. A devnet Wallet Standard wallet signs the simulated message, Kora adds the payer signature, and the app verifies both signatures and submits through the trusted RPC. The app uses the same signed wire on resend while its blockhash is valid. Missing or failed sponsorship prevents submission.
 
 ### Sponsorship gateway
 

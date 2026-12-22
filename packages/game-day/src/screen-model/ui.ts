@@ -1,5 +1,5 @@
 /** UI state the screen model needs (selected tab, filters, open detail) and the pure reducer for it. */
-import type { Result, Side } from "./types";
+import type { MarketStatus, Result, Side } from "./types";
 import type { TabId } from "./views";
 
 export type DetailState =
@@ -9,8 +9,11 @@ export type DetailState =
 /** The Check on a market's report: absent = not run. */
 export type CheckState = "running" | { ok: true } | { ok: false; why: string } | { error: string };
 
-/** The Trader's latest demo trade or claim: which step it is on, then how it ended. */
-export type TradeState = { marketId: string; state: "running" | "done" | "failed"; text: string };
+/**
+ * The Trader's latest demo trade, claim or redemption: which step it is on, then how it ended. `market` is the market's
+ * status when that was said: once the status changes, a finished trade's message is old news and the screen drops it.
+ */
+export type TradeState = { marketId: string; state: "running" | "done" | "failed"; text: string; market: MarketStatus | undefined };
 
 export type Panel = null | "whatif" | "details" | "liquidity";
 
@@ -79,6 +82,7 @@ export type Intent =
   | { type: "first-trade" }
   | { type: "claim-game"; gameId: string }
   | { type: "claim-market"; marketId: string }
+  | { type: "redeem-pairs"; marketId: string }
   | { type: "sell-game-position"; gameId: string; positionId: string }
   | { type: "toggle-follow"; name: string }
   | { type: "buy" | "sell"; target: { kind: "game" | "market"; id: string }; amount: number }

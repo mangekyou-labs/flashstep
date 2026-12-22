@@ -16,6 +16,7 @@ import {
   buildScreen,
   initialUi,
   isUiAction,
+  marketStatus,
   loadFollows,
   reduceUi,
   saveFollows,
@@ -311,11 +312,13 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
       },
     };
   }, [now, slate, follows, teams, suggested, me, account.balances, account.via, account.noDevnet, region, mapped.positions, marketResults, streams, readings]);
+  const latestSnapshot = useRef(snapshot);
+  latestSnapshot.current = snapshot;
   const view = useMemo(() => buildScreen(snapshot, resolvedUi), [snapshot, resolvedUi]);
   // The open ticket shows its own trade. Anywhere else, such as a claim from Positions, the toast does.
   const { trade } = ui;
-  const inTicket = trade !== null && resolvedUi.detail?.kind === "market" && resolvedUi.detail.id === trade.marketId;
-  const shownToast = inTicket ? (toast === trade.text ? null : toast) : toast ?? (trade?.state === "running" ? trade.text : null);
+  const inTicket = view.kind === "screen" && view.detail?.kind === "market" && view.detail.trade !== null;
+  const shownToast = inTicket ? (toast === trade?.text ? null : toast) : toast ?? (trade?.state === "running" ? trade.text : null);
 
   const openTarget = useCallback((t: OpenTarget) => setUi(u => reduceUi(u, t.kind === "game" ? { type: "open-game", id: t.id } : { type: "open-market", id: t.id })), []);
   const alerts = useAlerts({ client, wallet: me?.wallet, snapshot, say, onOpen: openTarget });
@@ -402,24 +405,25 @@ function Live({ url, tab, region = "full", link }: { url?: string; tab: TabId; r
           .catch(e => say(e instanceof GameOrderError && e.reason === "moved" ? `${e.message} Now ${e.priceCents}¢.` : e instanceof Error ? e.message : "The order did not go through."));
         return;
       }
-      if (a.type === "buy" || a.type === "sell" || a.type === "claim-market") {
+      if (a.type === "buy" || a.type === "sell" || a.type === "claim-market" || a.type === "redeem-pairs") {
         if (!me || region === "blocked") return say("Demo trading is unavailable.");
         if (!predict) return say(KORA_RPC ? "Demo trading is unavailable." : SPONSOR_UNAVAILABLE);
         if (account.noDevnet) return say("Your wallet doesn't support the demo network.");
-        if (a.type !== "claim-market" && !me.acks.stream) return setSheet("first-trade");
-        const id = a.type === "claim-market" ? a.marketId : a.target.id;
+        const order = a.type === "buy" || a.type === "sell" ? a : null;
+        if (order && !me.acks.stream) return setSheet("first-trade");
+        const id = "marketId" in a ? a.marketId : a.target.id;
         const source = snapshot.streams.flatMap(stream => stream.markets).find(market => market.id === id);
         if (!source) return say("This demo market is unavailable.");
         const detail = resolvedUi.detail;
         const side = detail?.kind === "market" && detail.id === id ? detail.side : undefined;
         if (tradeRunning.current) return say("Your last trade is still going through.");
         tradeRunning.current = true;
-        const show = (state: TradeState["state"], text: string) => setUi(u => reduceUi(u, { type: "trade", trade: { marketId: id, state, text } }));
+        const show = (state: TradeState["state"], text: string) => setUi(u => reduceUi(u, { type: "trade", trade: { marketId: id, state, text, market: marketStatus(latestSnapshot.current, id) } }));
         show("running", "Starting…");
         void predict({
           onStep: text => show("running", text),
           source, wallet: me.wallet, type: a.type, side: side ?? source.positions?.[0]?.side ?? "YES",
-          amount: a.type === "claim-market" ? 0 : a.amount, tolerancePct: resolvedUi.slippagePct,
+          amount: order?.amount ?? 0, tolerancePct: resolvedUi.slippagePct,
           sign: async (tx, chain) => {
             if (activeWallet.current !== me.wallet) throw new Error("The signed-in wallet changed.");
             const signed = await account.signTransaction(tx, chain);

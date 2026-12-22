@@ -20,14 +20,18 @@ const tokenData = (amount: bigint) => {
 };
 
 async function fixture({
-  settled = false, loseStatus = false, refuseSponsorship = false, marketMint = DEVNET_MUSDC,
-}: { settled?: boolean; loseStatus?: boolean; refuseSponsorship?: boolean; marketMint?: Address } = {}) {
+  settled = false, loseStatus = false, refuseSponsorship = false, marketMint = DEVNET_MUSDC, stuck,
+}: {
+  /** The market has ended with no result, and the Trader holds these base units. */
+  stuck?: { yes: bigint; no: bigint };
+  settled?: boolean; loseStatus?: boolean; refuseSponsorship?: boolean; marketMint?: Address } = {}) {
   const [trader, payer, resolver] = await Promise.all(Array.from({ length: 3 }, () => generateKeyPairSigner()));
   const marketId = 23n;
   const market = await marketPda(marketId);
   const [yes, no] = await Promise.all([yesMintPda(market), noMintPda(market)]);
+  const [yesAta, noAta] = await Promise.all([tokenAta(trader.address, yes), tokenAta(trader.address, no)]);
   const now = Math.floor(Date.now() / 1000);
-  const end = now + (settled ? -60 : 300);
+  const end = now + (stuck ? -3 * 86_400 : settled ? -60 : 300);
   const bytes = new Uint8Array(379);
   const view = new DataView(bytes.buffer);
   const addresses = getAddressEncoder();
@@ -71,6 +75,7 @@ async function fixture({
       case "getAccountInfo":
         return success(context(params[0] === market
           ? { owner: PREDICT_PROGRAM, data: [Buffer.from(bytes).toString("base64"), "base64"] }
+          : stuck ? { data: tokenData(params[0] === yesAta ? stuck.yes : params[0] === noAta ? stuck.no : 0n) }
           : settled ? { data: tokenData(9_000_000n) } : null));
       case "getLatestBlockhash":
         return success(context({ blockhash, lastValidBlockHeight: 100 }));
@@ -98,7 +103,7 @@ async function fixture({
     outcome: settled ? "yes" as const : undefined, waitingForOpen: false,
   };
   const action = {
-    source, wallet: trader.address, type: settled ? "claim-market" as const : "buy" as const, side: "YES" as const,
+    source, wallet: trader.address, type: stuck ? "redeem-pairs" as const : settled ? "claim-market" as const : "buy" as const, side: "YES" as const,
     amount: 5, tolerancePct: 2,
     sign: async (wire: Uint8Array, chain: string) => {
       expect(chain).toBe("solana:devnet");
@@ -123,6 +128,28 @@ describe("live Phase 1 Stream transactions", () => {
     expect(tx.messageBytes).toEqual(decode(f.simulated[0]).messageBytes);
     expect(tx.signatures[f.payer.address]).not.toBeNull();
     expect(tx.signatures[f.trader.address]).not.toBeNull();
+  });
+
+  it("redeems the smaller side in pairs, days after the end, showing its steps and what it paid", async () => {
+    const f = await fixture({ stuck: { yes: 10_451_584n, no: 10_057_135n } });
+    const steps: string[] = [];
+    await expect(livePredict(devnet, trusted, f.sponsor, DEVNET_MUSDC)({ ...f.action, onStep: text => steps.push(text) }))
+      .resolves.toBe("Demo redemption confirmed: 10.06 pairs for $10.06.");
+    expect(steps).toEqual(["Checking your pairs…", "Signing…", "Confirming on Devnet…"]);
+    const tx = decode(f.submitted[0]);
+    expect(tx.messageBytes).toEqual(decode(f.simulated[0]).messageBytes);
+    const wire = Buffer.from(f.submitted[0], "base64");
+    expect(wire.readBigUInt64LE(wire.indexOf("9d667dc01f30a572", 0, "hex") + 8)).toBe(10_057_135n);
+  });
+
+  it("does not redeem without both sides, before the end, or once there is a result to claim", async () => {
+    const oneSided = await fixture({ stuck: { yes: 5n, no: 0n } });
+    await expect(livePredict(devnet, trusted, oneSided.sponsor, DEVNET_MUSDC)(oneSided.action)).rejects.toThrow("You need both YES and NO shares");
+    for (const [settled, message] of [[false, "still trading"], [true, "Claim instead"]] as const) {
+      const f = await fixture({ settled });
+      await expect(livePredict(devnet, trusted, f.sponsor, DEVNET_MUSDC)({ ...f.action, type: "redeem-pairs" })).rejects.toThrow(message);
+      expect(f.walletRequests).toHaveLength(0);
+    }
   });
 
   it("reports each step in order", async () => {

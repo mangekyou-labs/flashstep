@@ -107,7 +107,7 @@ export type MarketCardView = {
   /** Live Sample progress of the closing Reading, e.g. "Samples 41 / ≥20 · slices 5/6". */
   sampleLine: string | null;
   buttons: { side: Side; label: string }[] | null;
-  position: { text: string; pl: Money; action: { label: "Claim" | "Sell"; intent: Action } | null } | null;
+  position: { text: string; pl: Money; action: { label: "Claim" | "Sell" | "Redeem"; intent: Action } | null } | null;
   /** "Streamer holds NO · 120 shares", or null until the Streamer's position has been read. */
   streamerPosition: string | null;
 };
@@ -217,8 +217,9 @@ export type DetailView =
       resolver: string | null;
       sides: { side: Side; label: string; selected: boolean }[] | null;
       ticket: TicketView | null;
-      position: { text: string; claim: string | null } | null;
-      /** The Trader's latest trade or claim on this market. While it runs, its text replaces the button's label. */
+      /** `redeem` is set when the market is past its end pin with no result and the Trader holds both sides. */
+      position: { text: string; claim: string | null; redeem: { label: string; note: string } | null } | null;
+      /** The Trader's latest trade, claim or redemption on this market. While it runs, its text replaces the button's label. */
       trade: { state: "running" | "done" | "failed"; text: string } | null;
       liquidity: string | null;
       /** Above a market cap: "Liquidity cap $360, advisory ...". Null for Up or down. */

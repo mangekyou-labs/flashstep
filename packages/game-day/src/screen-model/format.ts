@@ -11,6 +11,15 @@ export function usd(v: number | null | undefined, signed = false): string {
   return `${sign}$${a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** A share or pair count at two decimals. Never shows something as nothing. */
+export const quantity = (n: number): string => (n > 0 && n < 0.005 ? "<0.01" : n.toLocaleString("en-US", { maximumFractionDigits: 2 }));
+
+/** What redeeming `pairs` pays: "10.06 pairs for $10.06". */
+export function pairsText(pairs: number): string {
+  const count = quantity(pairs);
+  return `${count} ${count === "1" ? "pair" : "pairs"} for ${pairs > 0 && pairs < 0.005 ? "<$0.01" : usd(pairs)}`;
+}
+
 export const cents = (c: number): string => `${Math.round(c)}¢`;
 
 export const tone = (v: number): Tone => (Math.abs(v) < 0.005 ? "flat" : v > 0 ? "good" : "bad");

@@ -4,7 +4,7 @@ import { PREDICT_DISCLOSURE } from "~/screen-model/build";
 export type Sheet = "sign-in" | "first-trade" | "deposit";
 
 /** Intents that need an account. Sign in is asked here and nowhere else. */
-const NEEDS_ACCOUNT: Intent["type"][] = ["faucet", "claim-game", "claim-market", "first-trade", "buy", "sell", "deposit", "sell-game-position"];
+const NEEDS_ACCOUNT: Intent["type"][] = ["faucet", "claim-game", "claim-market", "redeem-pairs", "first-trade", "buy", "sell", "deposit", "sell-game-position"];
 
 export function routeIntent(i: Intent, ctx: { signedIn: boolean }): { do: "open"; sheet: Sheet } | { do: "run" } {
   if (i.type === "sign-in") return ctx.signedIn ? { do: "run" } : { do: "open", sheet: "sign-in" };

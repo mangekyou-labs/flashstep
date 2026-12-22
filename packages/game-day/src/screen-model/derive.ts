@@ -185,6 +185,19 @@ export function streamClaimable(m: MarketState, pos: StreamPosition): boolean {
   return m.status === "split" && (!m.src.positions || (pos.side === "NO" && !!m.src.report?.topUp));
 }
 
+/** Shares no bigger than this are float noise: half a base unit. */
+const DUST = 0.0000005;
+
+/** YES and NO that can be redeemed together for $1 a pair, and the unmatched rest of the larger side. Null without both sides. */
+export function heldPairs(m: StreamMarketSource): { pairs: number; left: { side: Side; shares: number } | null } | null {
+  const shares = (side: Side) => streamPositions(m).reduce((sum, p) => sum + (p.side === side ? p.shares : 0), 0);
+  const [yes, no] = [shares("YES"), shares("NO")];
+  const pairs = Math.min(yes, no);
+  if (pairs <= DUST) return null;
+  const rest = Math.abs(yes - no);
+  return { pairs, left: rest > DUST ? { side: yes > no ? "YES" : "NO", shares: rest } : null };
+}
+
 export function streamPosValue(m: MarketState, pos = streamPositions(m.src)[0]): number {
   if (!pos) return 0;
   const { side, shares } = pos;
@@ -198,6 +211,12 @@ export type StreamState = { src: StreamSource; markets: MarketState[] };
 
 export const streamStates = (snap: Snapshot): StreamState[] =>
   snap.streams.map(s => ({ src: s, markets: s.markets.map(m => marketState(m, snap.now, snap.readings, crankStale(snap))) }));
+
+/** A Stream market's status now, or undefined if the snapshot does not have it. */
+export const marketStatus = (snap: Snapshot, id: string): MarketStatus | undefined => {
+  const source = snap.streams.flatMap(s => s.markets).find(m => m.id === id);
+  return source && marketState(source, snap.now, snap.readings, crankStale(snap)).status;
+};
 
 export const gameStates = (snap: Snapshot): GameState[] =>
   snap.slate.map(g => gameState(g, snap.positions, snap.now, snap.marketResults));

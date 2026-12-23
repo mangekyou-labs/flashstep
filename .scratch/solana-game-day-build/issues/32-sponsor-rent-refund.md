@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Assignee:** MrSufferer
 
@@ -34,7 +34,7 @@ Selling a whole position leaves empty accounts open until a claim, and a losing 
 - [x] The gateway refuses a wrong amount, another recipient, an extra transfer, and the transfer on a buy or sell
 - [x] The simulated amount shown to the Trader matches the Demo USDC paid
 - [x] The Kora smoke test passes with the pinned Kora version
-- [ ] One hosted Devnet claim shows it, with the signature recorded in ticket 17
+- [x] One hosted Devnet claim shows it, with the signature recorded in ticket 17
 
 ## Progress
 
@@ -47,4 +47,9 @@ Selling a whole position leaves empty accounts open until a claim, and a losing 
 - The rent reader run against real Devnet history gives 1,508,950 for the Trader's open accounts on the market of ticket 31.
 - **Found in review:** anyone could block a zero-SOL Trader's claim by sending 1 lamport to their outcome account, because a wallet cannot end between zero and its rent minimum. In that case the refund leaves the Trader that minimum.
 - **Still possible:** a Trader can empty and close an outcome account themselves and keep its rent. Only the gateway's budgets limit that.
-- Left: the hosted Devnet claim. It needs a deployed gateway and app, and a Trader with winning shares.
+
+## Resolution
+
+A sponsored claim gives the outcome account rent back to the Kora payer, in the same transaction. Shown on the hosted demo on 2026-12-23, on market `17980226720003`, in [`4LwHdD7M…`](https://explorer.solana.com/tx/4LwHdD7MbVzsW7hgEan2PnUHYzQ3oFgjq39ZwFZyU2aYHQWGUxBu3L4xg4AW1JP5ZerF8wsv1HvQXrhtmgC6fhRV?cluster=devnet): the payer went from 2,995,373,150 to 2,996,872,100 lamports (1,508,950 rent back, less the 10,000 lamport fee). The Trader stayed at 1,508,950 lamports, rent kept from a claim before this change, and was paid $9.48257 Demo USDC for 9.48257 YES. Ending at zero SOL is shown by the Surfpool and Kora smoke tests.
+
+The app, gateway, Crank hosts and heartbeat board were deployed together from `9766906`.

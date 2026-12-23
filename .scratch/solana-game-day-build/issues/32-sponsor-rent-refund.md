@@ -29,9 +29,20 @@ Selling a whole position leaves empty accounts open until a claim, and a losing 
 
 ## Acceptance
 
-- [ ] Surfpool test against the real Predict program: a Trader at zero SOL buys and claims, ends at zero, and the payer is down only network fees
-- [ ] Rent for an account the Trader funded stays with the Trader
-- [ ] The gateway refuses a wrong amount, another recipient, an extra transfer, and the transfer on a buy or sell
-- [ ] The simulated amount shown to the Trader matches the Demo USDC paid
-- [ ] The Kora smoke test passes with the pinned Kora version
+- [x] Surfpool test against the real Predict program: a Trader at zero SOL buys and claims, ends at zero, and the payer is down only network fees
+- [x] Rent for an account the Trader funded stays with the Trader
+- [x] The gateway refuses a wrong amount, another recipient, an extra transfer, and the transfer on a buy or sell
+- [x] The simulated amount shown to the Trader matches the Demo USDC paid
+- [x] The Kora smoke test passes with the pinned Kora version
 - [ ] One hosted Devnet claim shows it, with the signature recorded in ticket 17
+
+## Progress
+
+2026-12-23, branch `ticket/32`:
+
+- **How the gateway knows who paid:** it reads the transaction that created each account from the chain, and compares its fee payer with `KORA_PAYER`. No record of its own: a co-signed transaction may never land, and the chain also covers restarts and accounts opened earlier. If the history does not say, the rent stays with the Trader and the gateway logs it. Details in `packages/kora-gateway/README.md`, "Rent a claim gives back".
+- The browser asks the gateway for the amount with a new method, `getClaimTerms`, so the two cannot disagree. Deploy the gateway and the app together.
+- **A leak found on the way:** the old claim always created both outcome accounts at the sponsor's expense, so sending a claim again could open new ones and hand their rent to the Trader. A claim now creates only the missing ones, and is refused when neither exists.
+- **What stays lost, measured on Devnet:** 1,508,950 lamports per Trader per market whose position is lost, abandoned, or sold without a claim. So far the payer funded 4 outcome accounts on 2 markets (3,017,900 lamports): 2 were claimed under the old rules and 2 are still open.
+- The rent reader run against real Devnet history gives 1,508,950 for the Trader's open accounts on the market of ticket 31.
+- Left: the hosted Devnet claim. It needs a deployed gateway and app, and a Trader with winning shares.

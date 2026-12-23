@@ -32,7 +32,7 @@ The agent brings two or three options with current prices, checked that day. The
 - Start on boot, restart on failure, and alert the operator when a heartbeat goes stale.
 - Update the Preview's Streamer and Kora URLs once, and `STREAMER_URL` on Render's Account so `/s/<id>` links work again.
 - Look at the two HTTP 429 sampler errors on host b (22:38:06 and 22:53:24 on 2026-12-22). Give each host enough RPC allowance for a full lookback.
-- A leader whose RPC refuses it keeps the lead, because its heartbeat is still fresh, so nothing settles. Seen on 2026-12-23 with host b on the public Devnet RPC. Give host b its own RPC, or have a leader that cannot read the chain step down.
+- A leader whose RPC refuses it keeps the lead, because its heartbeat is still fresh, so nothing settles. Seen on 2026-12-23 with host b on the public Devnet RPC. Fixed in code (`crank-service/src/rpc-health.ts`): after three refused passes in a row the leader stops leading if the other host is alive and well. The heartbeat board must run the new image too, because it carries which hosts are refused. Giving host b its own RPC is still worth doing.
 
 ## Acceptance
 

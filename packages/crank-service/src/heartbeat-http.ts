@@ -19,9 +19,9 @@ export async function startHeartbeatServer(c: { port: number; secret: string; al
       let body = "";
       for await (const chunk of req) body += chunk;
       try {
-        const { host, at, leading } = JSON.parse(body) as { host: string; at: number; leading: boolean };
+        const { host, at, leading, well } = JSON.parse(body) as { host: string; at: number; leading: boolean; well?: boolean };
         if (typeof host !== "string" || !Number.isFinite(at)) throw new Error("bad body");
-        await store.write(host, at, leading === true);
+        await store.write(host, at, leading === true, well !== false);
         return void res.writeHead(204, cors).end();
       } catch {
         return void res.writeHead(400, cors).end();
@@ -40,11 +40,11 @@ export function httpHeartbeatStore(baseUrl: string, secret: string): HeartbeatSt
       if (!r.ok) throw new Error(`heartbeat board answered ${r.status}`);
       return (await r.json()) as HeartbeatStatus;
     },
-    async write(host, at, leading) {
+    async write(host, at, leading, well = true) {
       const r = await fetch(`${baseUrl}/heartbeat`, {
         method: "POST",
         headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
-        body: JSON.stringify({ host, at, leading }),
+        body: JSON.stringify({ host, at, leading, well }),
       });
       if (!r.ok) throw new Error(`heartbeat board answered ${r.status}`);
     },

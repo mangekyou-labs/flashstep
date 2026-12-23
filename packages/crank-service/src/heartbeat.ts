@@ -3,6 +3,7 @@
  * leader also writes the leader heartbeat. A standby takes over the Market keeper jobs when the leader
  * heartbeat is older than HEARTBEAT_STALE_S. The leader heartbeat is what Traders' "Crank delayed" banner
  * and the Telegram alert read, and no new markets open while it is stale.
+ * A leader whose RPC refuses it can settle nothing, so it stops leading if the other host is alive and well.
  */
 export const HEARTBEAT_STALE_S = 15;
 
@@ -12,20 +13,23 @@ export type HeartbeatStatus = {
   leaderHost: string | null;
   /** unix s of the last leader tick, null if there never was one */
   leaderBeatAt: number | null;
+  /** Hosts whose RPCs were refusing them at their last tick. Missing on a board older than this field. */
+  unwell?: Record<string, boolean>;
 };
 
 export interface HeartbeatStore {
   read(): Promise<HeartbeatStatus>;
-  /** Records a tick; `leading` also moves the leader heartbeat. */
-  write(host: string, at: number, leading: boolean): Promise<void>;
+  /** Records a tick; `leading` also moves the leader heartbeat. `well` is false when the host's RPCs refuse it. */
+  write(host: string, at: number, leading: boolean, well?: boolean): Promise<void>;
 }
 
 export function memoryHeartbeatStore(): HeartbeatStore {
-  const s: HeartbeatStatus = { hosts: {}, leaderHost: null, leaderBeatAt: null };
+  const s: HeartbeatStatus = { hosts: {}, leaderHost: null, leaderBeatAt: null, unwell: {} };
   return {
     read: async () => structuredClone(s),
-    write: async (host, at, leading) => {
+    write: async (host, at, leading, well = true) => {
       s.hosts[host] = at;
+      s.unwell = { ...s.unwell, [host]: !well };
       if (leading) {
         s.leaderHost = host;
         s.leaderBeatAt = at;
@@ -46,14 +50,17 @@ export class Coordinator {
   /**
    * A fresh leader keeps the job, whichever host it is, so a returning old leader stands by. With no fresh
    * leader the host claims it. Two hosts claiming in the same instant is harmless: a duplicate resolve fails.
+   * `well` is false when this host's RPCs refuse it: it then leaves the lead to a live, well host. If that host has
+   * not claimed it after twice the stale time, this one does, because a refused leader is better than none.
    */
-  async tick(): Promise<Role> {
+  async tick(well = true): Promise<Role> {
     const { host, store, now, staleS } = this.#c;
     const t = now();
     const s = await store.read();
-    const leaderFresh = s.leaderBeatAt !== null && t - s.leaderBeatAt <= staleS;
-    const lead = leaderFresh ? s.leaderHost === host : true;
-    await store.write(host, t, lead);
+    const leaderAge = s.leaderBeatAt === null ? Infinity : t - s.leaderBeatAt;
+    const betterHost = !well && Object.entries(s.hosts).some(([h, at]) => h !== host && t - at <= staleS && !s.unwell?.[h]);
+    const lead = leaderAge <= staleS ? s.leaderHost === host && !betterHost : !betterHost || leaderAge > 2 * staleS;
+    await store.write(host, t, lead, well);
     return lead ? "leader" : "standby";
   }
 

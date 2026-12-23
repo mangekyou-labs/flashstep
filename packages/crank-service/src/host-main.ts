@@ -30,6 +30,7 @@ import { fileTopUpStore, rpcSplitPayout, rpcYesHolders } from "./topup.ts";
 import { sponsoredFeedSource } from "./pyth.ts";
 import { historyRpc, sponsoredFeedHistory } from "./pyth-history.ts";
 import { lookbackRetryMs, Sampler } from "./sampler.ts";
+import { RpcHealth } from "./rpc-health.ts";
 import { loadSigner } from "./signer.ts";
 
 const need = (k: string) => process.env[k] ?? (() => { throw new Error(`${k} is not set`); })();
@@ -77,7 +78,8 @@ const startLookback = (l: { market: string; mint: string; pinnedAt: number }, fa
 for (const l of samplerSchedule) startLookback(l);
 
 // Market keeper: only the leader acts.
-const predict = rpcChain(need("KEEPER_PREDICT_RPC"));
+const health = new RpcHealth();
+const predict = health.watch(rpcChain(need("KEEPER_PREDICT_RPC")));
 const topUpDir = process.env.TOPUP_DIR ?? "./topups";
 const splits = splitMarkers(process.env.STREAM_SPLITS_DIR ?? "./stream-splits", topUpDir);
 const keeper = new MarketKeeper({
@@ -85,7 +87,7 @@ const keeper = new MarketKeeper({
   readingsProgram: programId,
   collateralMint: collateralMintFromEnv(process.env.PREDICT_COLLATERAL_MINT),
   chain: predict,
-  readingsChain: rpcChain(need("KEEPER_READINGS_RPC")),
+  readingsChain: health.watch(rpcChain(need("KEEPER_READINGS_RPC"))),
   send: rpcSender(need("KEEPER_PREDICT_RPC"), signer as never),
   canOpenMarkets: () => coordinator.canOpenMarkets(),
   log,
@@ -130,9 +132,13 @@ const pollStreamerJobs = streamerIntake({
   log,
 });
 
+let wasWell = true;
 for (;;) {
   try {
-    const role = await coordinator.tick();
+    const well = await health.pass();
+    if (well !== wasWell) log({ keeperRpcs: well ? "answering" : "refusing" });
+    wasWell = well;
+    const role = await coordinator.tick(well);
     await pollStreamerJobs();
     for (const j of pairs) {
       await advancePair(keeper, role, j, {

@@ -25,6 +25,14 @@ describe("heartbeat over HTTP", () => {
     expect(await res.json()).toMatchObject({ leaderHost: "b", leaderBeatAt: now });
   });
 
+  it("carries which hosts the RPC refuses", async () => {
+    const store = httpHeartbeatStore(url, "s3");
+    await store.write("a", 1_800_000_100, false, false);
+    expect((await store.read()).unwell).toMatchObject({ a: true });
+    await store.write("a", 1_800_000_103, false, true);
+    expect((await store.read()).unwell).toMatchObject({ a: false });
+  });
+
   it("refuses a write without the secret", async () => {
     const bad = httpHeartbeatStore(url, "wrong");
     await expect(bad.write("x", 1, true)).rejects.toThrow(/401/);

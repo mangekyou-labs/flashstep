@@ -52,4 +52,54 @@ describe("Crank failover on a heartbeat", () => {
     await h.a.tick();
     expect((await h.store.read()).leaderBeatAt).toBe(h.clock());
   });
+
+  it("a leader the RPC refuses steps down for a well standby, and does not take the lead back", async () => {
+    const h = hosts();
+    await h.a.tick();
+    await h.b.tick();
+    h.advance(3);
+    expect(await h.a.tick(false)).toBe("standby");
+    h.advance(9);
+    expect(await h.b.tick()).toBe("standby"); // a's last leader heartbeat is still fresh
+    h.advance(7);
+    expect(await h.a.tick(false)).toBe("standby"); // now it is stale, but it is b's to claim
+    expect(await h.b.tick()).toBe("leader");
+    h.advance(3);
+    expect(await h.a.tick(true)).toBe("standby");
+    expect(await h.b.tick()).toBe("leader");
+  });
+
+  it("a refused leader keeps the lead when nobody better is there", async () => {
+    const h = hosts();
+    await h.a.tick();
+    h.advance(3);
+    expect(await h.a.tick(false)).toBe("leader"); // no other host at all
+    await h.b.tick(false);
+    h.advance(3);
+    expect(await h.a.tick(false)).toBe("leader"); // the other one is refused too
+    expect(await h.b.tick(false)).toBe("standby");
+  });
+
+  it("a refused host still leads when the other host is dead", async () => {
+    const h = hosts();
+    await h.a.tick();
+    await h.b.tick(false);
+    h.advance(HEARTBEAT_STALE_S + 1);
+    expect(await h.b.tick(false)).toBe("leader");
+  });
+
+  it("somebody leads in the end even if the board does not say which hosts are refused", async () => {
+    const h = hosts();
+    const old = { read: async () => ({ ...await h.store.read(), unwell: undefined }), write: h.store.write };
+    let now = h.clock();
+    const [a, b] = ["a", "b"].map(host => new Coordinator({ host, store: old, now: () => now }));
+    await a.tick();
+    await b.tick();
+    const roles: string[] = [];
+    for (let i = 0; i < 15; i++) {
+      now += 3;
+      roles.push(await a.tick(false), await b.tick(false));
+    }
+    expect(roles).toContain("leader");
+  });
 });

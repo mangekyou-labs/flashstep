@@ -182,5 +182,6 @@ export async function advancePair(
       if (!/not finalized|no Reading|Cutoff/.test(String(e))) failed.push(e);
     }
   }
-  if (failed.length) throw new Error(failed.map(String).join("; "));
+  // Kept apart, not joined into one message, so the host can still tell a short Split top-up from other failures.
+  if (failed.length) throw new AggregateError(failed, failed.map(String).join("; "));
 }

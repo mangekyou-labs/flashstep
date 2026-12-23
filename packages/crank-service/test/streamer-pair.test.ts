@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TopUpShort } from "../src/keeper.ts";
 import { advancePair, memoryPairStore, type PairKeeper } from "../src/streamer-jobs.ts";
 import type { PairInputs, PairJob } from "../src/streamer-jobs.ts";
 
@@ -129,6 +130,17 @@ describe("advancing a mirrored pair", () => {
     await t.pass();
     await t.pass();
     expect(t.calls.slice(-4)).toEqual(["resolve:L:100", "resolve:H:200", "resume:L", "resume:H"]);
+  });
+
+  it("keeps each side's short Split top-up apart, so the host can alert on it", async () => {
+    const short = new TopUpShort("L" as never, 2n, 1n);
+    const t = setup({ resolveAboveCap: async () => Promise.reject(short) });
+    t.clock.now = T0 + 200;
+    await t.pass();
+    t.clock.now = END;
+    const error = await t.pass().catch(e => e);
+    expect(error).toBeInstanceOf(AggregateError);
+    expect((error as AggregateError).errors).toEqual([short, short]);
   });
 
   it("a takeover host finishes a pair the other opened, from the shared store", async () => {

@@ -64,7 +64,10 @@ const startLookback = (l: { market: string; mint: string; pinnedAt: number }) =>
     slots: s => slotTicks(chain, s),
     retainSampleLogs: process.env.READINGS_RETAIN_SAMPLE_LOGS === "1",
     feeCapLamports: Number(process.env.CRANK_FEE_CAP_LAMPORTS ?? 2_000_000),
-    log: e => alerts.onSamplerEvent(l.market, e),
+    log: e => {
+      if (e.type === "late" || e.type === "late-failed") log({ sampler: e.type, market: l.market, ...e });
+      alerts.onSamplerEvent(l.market, e);
+    },
   });
   sampler.runLookback({ market: address(l.market), mint: address(l.mint), pinnedAt: l.pinnedAt }).catch(e => {
     log({ sampler: "failed", market: l.market, error: String(e) });
@@ -92,6 +95,12 @@ const keeper = new MarketKeeper({
 const jobs = (JSON.parse(readFileSync(need("KEEPER_SCHEDULE"), "utf8")) as { marketId: string; coin: string; startPinnedAt: number; windowMin: number }[])
   .map((s): MarketJob => ({ ...s, marketId: BigInt(s.marketId) }));
 for (const j of jobs) alerts.expectResolve(String(j.marketId), endPinnedAt(j));
+
+/** A pair fails with an AggregateError of its sides' errors. */
+const keeperFailed = (e: unknown, what: Record<string, unknown>) => {
+  for (const x of e instanceof AggregateError ? e.errors : [e]) if (x instanceof TopUpShort) alerts.onTopUpShort(x);
+  log({ keeper: "failed", ...what, error: String(e) });
+};
 
 // Jobs the Streamer console accepted: both hosts start their Sampler lookbacks, the leader advances the markets.
 const pairStore = filePairStore(process.env.PAIR_DIR ?? "./pairs");
@@ -131,15 +140,9 @@ for (;;) {
         store: pairStore,
         inputs: pairInputs,
         onNotOffered: m => log({ pair: "not-offered", streamId: j.streamId, message: m }),
-      }).catch(e => {
-        if (e instanceof TopUpShort) alerts.onTopUpShort(e);
-        log({ keeper: "failed", pair: j.lowId, error: String(e) });
-      });
+      }).catch(e => keeperFailed(e, { pair: j.lowId }));
     }
-    for (const j of jobs) await advanceMarket(keeper, role, j).catch(e => {
-      if (e instanceof TopUpShort) alerts.onTopUpShort(e);
-      log({ keeper: "failed", market: String(j.marketId), error: String(e) });
-    });
+    for (const j of jobs) await advanceMarket(keeper, role, j).catch(e => keeperFailed(e, { market: String(j.marketId) }));
     await alerts.check(await store.read());
   } catch (e) {
     log({ tick: "failed", error: String(e) }); // the board being unreachable shows to Traders as a stale heartbeat

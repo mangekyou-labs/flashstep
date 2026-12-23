@@ -222,6 +222,8 @@ describe("a Crank back more than 30 s after the pin (Surfpool, no network)", () 
     expect(a).toEqual(b);
     expect(decodeReading((await chain.getAccountData((await readingAddresses(READINGS, { market, pinnedAt: PIN })).reading))!).finalized).toBe(true);
     for (const program of [WORMHOLE_PROGRAM, PYTH_RECEIVER]) {
+      // The filter below would also pass if Surfpool listed nothing at all, so see that it lists this program's accounts.
+      expect(await rpc("getProgramAccounts", [program, { encoding: "base64" }])).not.toEqual([]);
       const owned = await rpc("getProgramAccounts", [program, { encoding: "base64", filters: [{ memcmp: { offset: program === WORMHOLE_PROGRAM ? 9 : 8, bytes: crank.address } }] }]);
       expect(owned).toEqual([]);
     }

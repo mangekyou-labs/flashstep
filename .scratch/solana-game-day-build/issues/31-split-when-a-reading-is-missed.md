@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Assignee:** MrSufferer
 
@@ -40,11 +40,11 @@ If historical updates turn out not to work, stop and ask the user. The alternati
 - [x] The same test with 20 or more Samples and every slice filled, but no finalize, ends in the real YES or NO
 - [x] A missed opening Reading also reaches a defined end, and the test says which
 - [x] The app shows "Split: too few Samples", and the Check agrees
-- [ ] On Devnet, market `17979414330001` settles this way. Its closing Reading is `ERGeWzVeSRNsQQA1ifVVz4qB9dwykQrRho4MJHpYwX6g`, with 0 Samples. The Trader `F1NqKzJtMYQoyVSsSvUQMef6okwSNkdw8bDXAqpnhP3S` holds 10.451584 YES there. If the shares were redeemed first (ticket 33), use another market
+- [x] On Devnet, market `17979414330001` settles this way. Its closing Reading is `ERGeWzVeSRNsQQA1ifVVz4qB9dwykQrRho4MJHpYwX6g`, with 0 Samples. The Trader `F1NqKzJtMYQoyVSsSvUQMef6okwSNkdw8bDXAqpnhP3S` holds 10.451584 YES there. If the shares were redeemed first (ticket 33), use another market
 
 ## Progress, 2026-12-23
 
-Built and reviewed on `ticket/31`. Not deployed. The Devnet settlement is the one open step: it needs the new Crank image and signs Devnet transactions, so the user must approve it.
+Built and reviewed on `ticket/31`. Settled on Devnet the same day: see the Resolution.
 
 - **Where the signed price comes from:** not Pyth's API. Hermes and Benchmarks have needed a key since 2026-08-26, and plans with API access start at about $119 a month (pyth.network/pricing, 2026-12-23). Instead the Crank reads the sponsored feed's own update back from Solana's transaction history: the VAA from one transaction, the price message from the next. It posts it, finalizes and closes both accounts, for transaction fees only. `CRANK_READ_RPC` must still hold the history from around the pin.
 - **Checked on Devnet, read only:** a usable update was found for the pin of `17979414330001`, published 8 s after it.
@@ -59,4 +59,13 @@ Built and reviewed on `ticket/31`. Not deployed. The Devnet settlement is the on
 - A host killed between the two posting transactions leaves a little recoverable rent.
 - The standalone keeper (`keeper-main.ts`) still exits on a short top-up. The Crank host retries.
 
-**To finish:** rebuild and recreate both Crank hosts, after the Trader has redeemed pairs for ticket 33 if that is wanted. Redemption closes once the market settles.
+## Resolution
+
+A Crank that was down at a pin finishes the Reading when it is back, and the market ends normally. Proven on Devnet on 2026-12-23 with market `17979414330001`, about 21.5 hours after its end pin:
+
+- Finalize: `3s7mosGZ3vLBt3GrjpzbTEcsJvVWbFJKDQ9pNnJE3XtKvfzecBCuxrT1bM7H1X1XyeaAzRDmeAZ3EwyuWvsZdvqJ`. The posted price was published 8 s after the pin. The Reading is thin with 0 Samples.
+- Resolve: `2X7fAQ3KFbhrzw7HiksPoKyp6shVVKzaMHUSNBKTU1Dys6m4iUAhmeSVeTTkq4G7AMhxuYcA2XRpFdVhpM1DFMSQ`, a Split.
+- Top-up: `3R9nkqixgd4YAhK9CL91QRnMLzgcx3FC5GPLtgpDMti1fJnz5o3yV2XamSuj3XiDQpFsPF2uwBdKsbSdaKT6GASj` paid the Trader 0.197224 Demo USDC for the 0.394449 YES left after [ticket 33](33-redeem-pairs.md).
+- The hosted app shows "Split: too few Samples", and its Check says "Report matches the Readings".
+
+Host b led at first, but its only read RPC, the public Devnet one, answered 429, so it could not settle. Stopping it let host a, on Helius, take over and settle. [Ticket 30](30-always-on-crank-host.md) carries that weakness.

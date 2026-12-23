@@ -20,7 +20,9 @@ The agent brings two or three options with current prices, checked that day. The
 - On the laptop the containers used about 640 MB of memory in total while mostly idle. Size from a measurement taken during a lookback, and leave room for image builds or build elsewhere.
 - Both Crank hosts on one machine survive a process crash, not a machine failure. Say so in the runbook. A second machine needs shared state and is out of scope here.
 
-**Options checked 2026-12-22:** [host options](../research/30-host-options.md). Waiting for the user to pick one. Nothing has been bought or moved.
+**Options checked 2026-12-22:** [host options](../research/30-host-options.md). Nothing has been bought or moved.
+
+**Decision 2026-12-23:** no paid host. The free option, Oracle Always Free, needs the user to sign up with a card, so it is skipped for now. The stack stays on the laptop with quick tunnels, kept awake during rehearsals. This ticket waits until a host is available.
 
 ## Work
 
@@ -30,6 +32,7 @@ The agent brings two or three options with current prices, checked that day. The
 - Start on boot, restart on failure, and alert the operator when a heartbeat goes stale.
 - Update the Preview's Streamer and Kora URLs once, and `STREAMER_URL` on Render's Account so `/s/<id>` links work again.
 - Look at the two HTTP 429 sampler errors on host b (22:38:06 and 22:53:24 on 2026-12-22). Give each host enough RPC allowance for a full lookback.
+- A leader whose RPC refuses it keeps the lead, because its heartbeat is still fresh, so nothing settles. Seen on 2026-12-23 with host b on the public Devnet RPC. Give host b its own RPC, or have a leader that cannot read the chain step down.
 
 ## Acceptance
 

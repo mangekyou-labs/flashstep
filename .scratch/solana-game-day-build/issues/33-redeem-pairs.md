@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Assignee:** MrSufferer
 
@@ -33,7 +33,7 @@ Redemption leaves an unmatched remainder in the Trader's account. For a stuck ma
 - [x] Unequal balances redeem the smaller side and show the remainder
 - [x] A claim and a redemption more than 24 hours after the end pin are sponsored, or the limit is shown before buying
 - [x] The old result message is gone after settlement
-- [ ] On Devnet, the Trader `F1NqKzJtMYQoyVSsSvUQMef6okwSNkdw8bDXAqpnhP3S` redeems 10.057135 pairs on market `17979414330001` and keeps 0.394449 YES, unless ticket 31 settled it first
+- [x] On Devnet, the Trader `F1NqKzJtMYQoyVSsSvUQMef6okwSNkdw8bDXAqpnhP3S` redeems 10.057135 pairs on market `17979414330001` and keeps 0.394449 YES, unless ticket 31 settled it first
 
 ## Progress, 2026-12-22
 
@@ -47,3 +47,7 @@ Built, reviewed and merged to local `integration/solana-game-day`. Not pushed or
 - **Browser check:** the button, running step, result and remainder were checked at phone width on sample data, not on the hosted app.
 
 **To go live:** rebuild the gateway image and recreate its container with `--force-recreate`, then push and redeploy the Preview. Gateway first, because the old one refuses redemptions.
+
+## Resolution
+
+Redeem pairs works in the hosted app. On 2026-12-23 the Trader `F1Nq…hP3S` redeemed all 10.057135 pairs on market `17979414330001` in `26S5VkjAHiLdA8WiQU9WPc149Hj1KmceVr6hSe78SSKnvFp5s4gW5w9L8y19x1qchs18MLaDCmhnKShDdaY5VPCs`. Demo USDC went from 14.473706 to 24.530841, and 0.394449 YES is left for [ticket 31](31-split-when-a-reading-is-missed.md) to settle. The sponsor paid the 10,000 lamport fee, so Kora 3.1.0 signs `redeem_pair` on Devnet too.

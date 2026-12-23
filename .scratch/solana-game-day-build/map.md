@@ -16,6 +16,7 @@ Implement the [Game-day screen on Solana spec](../memecoin-game-day/spec.md) on 
 - [24](issues/24-the-screen-on-the-fork.md) exercises fork trades, rent refunds and Vault reads on a local validator, with the real-money gate still closed.
 - [28](issues/28-synthetic-streamer-service.md) adds an operator-only, Devnet-only synthetic Streamer, off by default, whose markets are named as rehearsals on chain.
 - [29](issues/29-synthetic-streamer-screen.md) labels those rehearsal markets on every screen and keeps them off verified Streams.
+- [33](issues/33-redeem-pairs.md) lets a Trader at zero SOL redeem YES and NO pairs on an ended, unresolved market, and removes the time limit on sponsored claims.
 - Integration review at `996712f` connected Phase 1 Stream trades to devnet Predict, made Check recompute finalized Readings from on-chain SampleLogs, and made Split top-up retries reconcile finalized transactions before reissuing payments. The [demo rehearsal](issues/17-demo-rehearsal.md) records the operator inputs and live checks.
 
 ## Current frontier

@@ -16,9 +16,10 @@ type KoraCall = { method: string; params: Record<string, unknown>; apiKey: strin
 const keys = privyKeys();
 const LIMITS = { perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, perWalletAtas: 9, windowSecs: 3600 };
 
-async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof createBudget>[0]; koraDown?: boolean; koraPayer?: string; markets?: "none"; existing?: boolean; now?: number; resolved?: boolean; holds?: [yes: bigint, no: bigint]; termsFail?: string } = {}) {
+async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof createBudget>[0]; koraDown?: boolean; koraPayer?: string; markets?: "none"; existing?: boolean; now?: number; resolved?: boolean; holds?: [yes: bigint, no: bigint]; termsFail?: string; marketFail?: string } = {}) {
   const w = await world();
   const calls: KoraCall[] = [];
+  const chainReads: string[] = [];
   const kora: typeof fetch = async (_url, init) => {
     const body = JSON.parse(String(init?.body));
     calls.push({ method: body.method, params: body.params, apiKey: new Headers(init?.headers).get("x-api-key") });
@@ -31,12 +32,16 @@ async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof cre
   const server = await startGateway({
     port: 0, koraUrl: "http://kora.internal", payer: w.payer.address, koraApiKey: KEY, fetchFn: kora, allowedOrigins: [ORIGIN],
     collateralMint: w.ctx().collateralMint, maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS, allowMemo: over.allowMemo ?? false,
-    findMarket: over.markets === "none" ? async () => null : w.ctx([w.stream({ resolved: over.resolved ?? false })]).findMarket,
+    findMarket: async a => {
+      chainReads.push("market");
+      if (over.marketFail) throw new Error(over.marketFail);
+      return over.markets === "none" ? null : w.ctx([w.stream({ resolved: over.resolved ?? false })]).findMarket(a);
+    },
     budget: createBudget(over.budget ?? LIMITS),
     authenticate: createPrivyVerifier({ appId: APP_ID, verificationKey: keys.pem }),
     accountExists: async () => over.existing ?? false,
     tokenBalance: await w.holding(...(over.holds ?? [0n, 0n])),
-    claimTerms: async () => { if (over.termsFail) throw new Error(over.termsFail); return TERMS; },
+    claimTerms: async () => { chainReads.push("terms"); if (over.termsFail) throw new Error(over.termsFail); return TERMS; },
     now: () => over.now ?? 1_000,
   });
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -45,7 +50,7 @@ async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof cre
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }) });
     return { status: r.status, headers: r.headers, body: (await r.json().catch(() => null)) as any };
   };
-  return { w, calls, server, url, rpc, asTrader };
+  return { w, calls, chainReads, server, url, rpc, asTrader };
 }
 
 let open: Server[] = [];
@@ -150,6 +155,16 @@ describe("the sponsorship gateway", () => {
     expect(g.calls).toEqual([]);
   });
 
+  it("does not repeat an RPC's or a file's error text to the browser", async () => {
+    const g = await boot({ resolved: true, marketFail: "Failed to parse URL from https://rpc.example/?api-key=secret" });
+    const signed = await g.rpc("signTransaction", { transaction: await g.w.sign(await g.w.claim()), signer_key: g.w.payer.address, sig_verify: false });
+    const terms = await g.rpc("getClaimTerms", { trader: g.w.trader.address, market: g.w.market.address });
+    for (const r of [signed, terms]) {
+      expect(r.body.error.message).toContain("market could not be read, try again");
+      expect(JSON.stringify(r.body)).not.toContain("secret");
+    }
+  });
+
   it("enforces per-wallet budgets", async () => {
     const g = await boot({ budget: { ...LIMITS, perWalletTxs: 1 } });
     const wire = await g.w.sign(await g.w.trade());
@@ -207,6 +222,15 @@ describe("the sponsorship gateway", () => {
         expect(r.body.error).toMatchObject({ code: -32001, message: expect.stringContaining("wallet") });
       }
       expect(signCalls(g)).toEqual([]);
+    });
+
+    it("reads nothing from the chain for a claim by a Trader who is not the signed-in user's wallet", async () => {
+      const g = await boot({ resolved: true });
+      const other = (await world()).trader.address;
+      const params = { transaction: await g.w.sign(await g.w.claim()), signer_key: g.w.payer.address, sig_verify: false };
+      const r = await g.rpc("signTransaction", params, bearer(mintIdentityToken(keys.privateKey, [other])));
+      expect(r.body.error).toMatchObject({ code: -32001, message: "The Trader is not the embedded wallet linked to your account." });
+      expect(g.chainReads).toEqual([]);
     });
 
     it("sponsors a Trader whose token links their embedded wallet, among several", async () => {

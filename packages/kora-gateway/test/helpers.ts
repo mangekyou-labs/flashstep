@@ -57,6 +57,7 @@ export async function world() {
   const ctx = (markets: StreamMarket[] = [stream()]) => ({
     payer: payer.address,
     collateralMint: DEMO_MINT,
+    wallets: [trader.address] as string[],
     maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS,
     allowMemo: false,
     findMarket: async (a: Address) => markets.find(m => m.market === a) ?? null,

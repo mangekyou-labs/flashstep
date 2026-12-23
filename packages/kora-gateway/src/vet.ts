@@ -20,6 +20,8 @@ export type StreamMarket = { market: Address; authority: Address; collateralMint
 export type VetContext = {
   /** The pinned Kora fee payer. */
   payer: Address;
+  /** The signed-in user's own wallets. The Trader must be one of them. */
+  wallets: readonly string[];
   collateralMint: Address;
   maxComputeUnits: number;
   /** Narrow allowance for the dev-only `/dev/privy-check` Memo. Off by default. */
@@ -38,7 +40,8 @@ export type Vetted =
   /** `atas` are the Trader token accounts the transaction would create, at the sponsor's expense, if they do not exist yet. */
   | { ok: true; kind: "buy" | "sell" | "claim" | "redeem"; trader: Address; market: Address; maxLamports: bigint; atas: Address[] }
   | { ok: true; kind: "memo"; trader: Address; maxLamports: bigint }
-  | { ok: false; reason: string };
+  /** `notLinked`: the Trader is not one of the user's own wallets. */
+  | { ok: false; reason: string; notLinked?: true };
 
 /** Network fee for two signatures, and the rent of three standard token accounts (165 bytes, 2,039,280 lamports each). */
 export const SIGNATURE_FEE_LAMPORTS = 5_000n;
@@ -113,7 +116,8 @@ async function vetPredict({ tx, trader, ixs, blockhash }: Decoded, ctx: VetConte
   if (units > ctx.maxComputeUnits) return no("the compute unit limit is above the allowed bound");
 
   const marketAddress = predict.accounts[1];
-  const market = marketAddress ? await ctx.findMarket(marketAddress) : null;
+  const market = marketAddress ? await ctx.findMarket(marketAddress).catch(() => undefined) : null;
+  if (market === undefined) return no("the market could not be read, try again");
   // Defence in depth: the catalog already refuses other collateral, and the rebuilt message below is pinned to ctx.collateralMint.
   if (!market || market.collateralMint !== ctx.collateralMint) return no("the market is not a current Stream market");
 
@@ -167,6 +171,8 @@ export async function vetTransaction(wire: string, ctx: VetContext): Promise<Vet
   try {
     const d = await decode(wire, ctx);
     if ("ok" in d) return d;
+    // Before anything is read from the chain, so nobody can have the gateway look up another Trader.
+    if (!ctx.wallets.includes(d.trader)) return { ok: false, reason: "the Trader is not a wallet of the signed-in user", notLinked: true };
     return d.ixs.some(ix => ix.program === MEMO_PROGRAM) ? vetMemo(d, ctx) : await vetPredict(d, ctx);
   } catch (e) {
     return no(`could not read the transaction: ${(e as Error).message}`);

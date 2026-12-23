@@ -1,9 +1,11 @@
 import { type Address, generateKeyPairSigner } from "@solana/kit";
+import { SYSTEM } from "./helpers.ts";
 import { noMintPda, TOKEN_PROGRAM, tokenAta, yesMintPda } from "@flashstep/predict-client";
 import { describe, expect, it } from "vitest";
 import { type ClaimChain, claimTermsReader, MAX_LOOKUPS, type SeenTransaction } from "../src/claim-terms.ts";
 
 const RENT = 754_475n; // what Devnet charged on 2026-12-22
+const WALLET_RENT = 329_600n; // the same rate, for an account without data
 
 async function world() {
   const [payer, trader, market] = await Promise.all([0, 1, 2].map(async () => (await generateKeyPairSigner()).address));
@@ -32,7 +34,7 @@ async function world() {
   };
   const chain: ClaimChain = {
     getAccount: async a => accounts.get(a) ?? null,
-    rentFor: async () => RENT,
+    rentFor: async size => (size === 0 ? WALLET_RENT : RENT),
     signatures: async a => (calls.push(`signatures ${a}`), history.get(a) ?? []),
     transaction: async s => (calls.push(s), transactions.get(s) ?? null),
   };
@@ -67,12 +69,20 @@ describe("what a claim gives back to the sponsor", () => {
 
   it("does not take lamports that somebody added later or sent ahead", async () => {
     const w = await world();
+    w.accounts.set(w.trader, { owner: SYSTEM, lamports: 1_000_000_000n });
     w.create(w.payer, w.yes);
     w.accounts.get(w.yes)!.lamports += 500n;
     w.accounts.set(w.no, { owner: TOKEN_PROGRAM, lamports: RENT });
     const signature = w.create(w.payer, w.no);
     w.transactions.set(signature, { feePayer: w.payer, accounts: [{ address: w.no, before: 100n, after: RENT, wasToken: false, isToken: true }] });
     expect((await w.read()).refundLamports).toBe(RENT + RENT - 100n);
+  });
+
+  it("leaves a zero-SOL Trader their rent minimum when a stray lamport would otherwise make the claim fail", async () => {
+    const w = await world();
+    w.create(w.payer, w.yes, w.no);
+    w.accounts.get(w.yes)!.lamports += 1n;
+    expect((await w.read()).refundLamports).toBe(2n * RENT + 1n - WALLET_RENT);
   });
 
   it("counts an account this claim has to create first, because the sponsor pays for it", async () => {
@@ -128,6 +138,55 @@ describe("what a claim gives back to the sponsor", () => {
     w.advance(121);
     await w.read();
     expect(w.calls.length).toBeGreaterThan(asked);
+  });
+
+  it("looks up only what is new when asked again, however long the history is", async () => {
+    const w = await world();
+    w.create(w.payer, w.yes, w.no);
+    for (let i = 0; i < 25; i++) w.trade(w.payer, w.yes, w.no);
+    await w.read();
+    w.advance(121);
+    const newer = w.trade(w.payer, w.yes, w.no);
+    w.calls.length = 0;
+    expect((await w.read()).refundLamports).toBe(2n * RENT);
+    expect(w.calls.filter(c => !c.startsWith("signatures"))).toEqual([newer]);
+  });
+
+  it("looks up a history without a creation only once", async () => {
+    const w = await world();
+    w.create(w.payer, w.yes);
+    w.accounts.set(w.no, { owner: TOKEN_PROGRAM, lamports: RENT });
+    for (let i = 0; i < 25; i++) w.trade(w.trader, w.no);
+    await w.read();
+    w.advance(121);
+    w.calls.length = 0;
+    expect((await w.read()).refundLamports).toBe(RENT);
+    expect(w.calls.filter(c => !c.startsWith("signatures"))).toEqual([]);
+  });
+
+  it("notices that an account was closed and created again since it last looked", async () => {
+    const w = await world();
+    w.create(w.payer, w.yes, w.no);
+    await w.read();
+    w.advance(121);
+    w.close(w.trader, w.yes);
+    w.create(w.trader, w.yes);
+    expect((await w.read()).refundLamports).toBe(RENT);
+  });
+
+  it("does not start again while a slow look is still running", async () => {
+    const w = await world();
+    w.create(w.payer, w.yes, w.no);
+    const { transaction } = w.chain;
+    let go = () => {};
+    const gate = new Promise<void>(resolve => (go = resolve));
+    w.chain.transaction = async s => (await gate, transaction(s));
+    const first = w.read();
+    w.advance(121);
+    const second = w.read();
+    go();
+    expect(await second).toEqual(await first);
+    expect(w.calls.filter(c => c.startsWith("signatures"))).toHaveLength(2);
   });
 
   it("reads each transaction once, and hiding the creation costs more in fees than the rent", async () => {

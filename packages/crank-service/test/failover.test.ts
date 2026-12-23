@@ -102,4 +102,30 @@ describe("Crank failover on a heartbeat", () => {
     }
     expect(roles).toContain("leader");
   });
+
+  it("with such a board and both hosts refused, whoever ends up leading goes on leading", async () => {
+    const h = hosts();
+    const old = { read: async () => ({ ...await h.store.read(), unwell: undefined }), write: h.store.write };
+    let now = h.clock();
+    const [a, b] = ["a", "b"].map(host => new Coordinator({ host, store: old, now: () => now }));
+    await a.tick();
+    await b.tick();
+    for (let i = 0; i < 12; i++) {
+      now += 3;
+      await a.tick(false);
+      await b.tick(false);
+    }
+    const passes: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      now += 3;
+      passes.push(`${await a.tick(false)} ${await b.tick(false)}`);
+    }
+    expect(new Set(passes)).toEqual(new Set(["leader standby"]));
+    // Refusals that end and come back start over: it steps down for the other host again.
+    now += 3;
+    expect(await a.tick(true)).toBe("leader");
+    await b.tick(true);
+    now += 3;
+    expect(await a.tick(false)).toBe("standby");
+  });
 });

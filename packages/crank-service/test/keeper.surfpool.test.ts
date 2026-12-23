@@ -327,8 +327,8 @@ describe("Up or down on Predict, driven by the Market keeper (Surfpool, no netwo
   });
 
   describe("rent the sponsor did not pay", () => {
-    /** A resolved market whose Trader set up their own YES account before buying through the sponsor. */
-    async function settledWithOwnYesAccount(marketId: bigint) {
+    /** A resolved market whose Trader set up their own YES account (unless told not to) before buying through the sponsor. */
+    async function settledWithOwnYesAccount(marketId: bigint, ownYes = true) {
       const trader = await generateKeyPairSigner();
       await setAccount(trader.address, { lamports: 1_000_000_000, owner: SYSTEM, data: new Uint8Array() });
       await fundToken(trader.address, DEVNET_MUSDC, 100n * USDC);
@@ -338,7 +338,7 @@ describe("Up or down on Predict, driven by the Market keeper (Surfpool, no netwo
       await travelTo(startPinned);
       await keeper.seed({ market: m.market, startPinnedAt: startPinned });
       const [yesAta, noAta] = await Promise.all([yesMintPda(m.market), noMintPda(m.market)].map(async mint => tokenAta(trader.address, await mint)));
-      await rpcSender(URL, trader)([await createAtaIdempotentIx(trader.address, trader.address, await yesMintPda(m.market))]);
+      if (ownYes) await rpcSender(URL, trader)([await createAtaIdempotentIx(trader.address, trader.address, await yesMintPda(m.market))]);
       await executeStreamTrade({
         port: rpcSimulationPort(URL), sponsor, market: m.market, creator: resolver.address, collateralMint: DEVNET_MUSDC, rpcUrl: URL, trustedRpcs: [URL],
         send: (_url, wire) => sendAndLand(wire), direction: "UsdcToYes", amountIn: 5n * USDC, blockhash: await chain.getLatestBlockhash(),
@@ -366,6 +366,19 @@ describe("Up or down on Predict, driven by the Market keeper (Surfpool, no netwo
       await land(trader, (await claim(trader, market, terms)).unsignedWire);
       expect(await lamports(trader.address)).toBe(sol + yesRent);
       expect(await lamports(payer.address)).toBe(sponsorSol + noRent - 2n * SIGNATURE_FEE);
+    });
+
+    it("does not block a zero-SOL Trader's claim when a stranger has sent their YES account a lamport", async () => {
+      const { trader, market, yesAta, noAta } = await settledWithOwnYesAccount(110n, false);
+      await setAccount(trader.address, { lamports: 0, owner: SYSTEM, data: new Uint8Array() });
+      await setAccount(yesAta, { lamports: Number(await lamports(yesAta)) + 1, owner: TOKEN, data: (await chain.getAccountData(yesAta))! });
+      const released = await lamports(yesAta) + await lamports(noAta);
+      // A wallet may hold nothing or its rent minimum, but not one lamport.
+      await expect(claim(trader, market, { missing: [], refundLamports: released - 1n })).rejects.toThrow(/InsufficientFundsForRent/);
+      const terms = await claimTerms(trader.address, market);
+      await land(trader, (await claim(trader, market, terms)).unsignedWire);
+      expect(await lamports(trader.address)).toBe(await chain.getRent(0));
+      expect(terms.refundLamports).toBe(released - await chain.getRent(0));
     });
 
     it("a second claim sent alongside the first cannot make the sponsor pay for new accounts", async () => {

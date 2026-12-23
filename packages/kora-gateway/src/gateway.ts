@@ -28,6 +28,7 @@ export type GatewayConfig = Pick<Config, "port" | "koraUrl" | "koraApiKey" | "pa
 };
 
 const MAX_BODY = 64 * 1024;
+const NOT_LINKED = "The Trader is not the embedded wallet linked to your account.";
 
 class RpcError extends Error {
   code: number;
@@ -83,12 +84,10 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
     const pin = c.payer;
     if (params.signer_key !== pin) throw new RpcError(-32602, "signer_key must be the payer returned by getPayerSigner");
     const vetted = await vetTransaction(params.transaction, {
-      payer: pin, collateralMint: c.collateralMint, maxComputeUnits: c.maxComputeUnits, allowMemo: c.allowMemo, findMarket: c.findMarket,
+      payer: pin, wallets: who.wallets, collateralMint: c.collateralMint, maxComputeUnits: c.maxComputeUnits, allowMemo: c.allowMemo, findMarket: c.findMarket,
       tokenBalance: c.tokenBalance, claimTerms: c.claimTerms, now: c.now(),
     });
-    if (!vetted.ok) throw new RpcError(-32003, `Not sponsored: ${vetted.reason}`);
-    // The Trader is the signer whose signature vetting verified. They must be the user's own embedded wallet.
-    if (!who.wallets.includes(vetted.trader)) throw new RpcError(-32001, "The Trader is not the embedded wallet linked to your account.");
+    if (!vetted.ok) throw vetted.notLinked ? new RpcError(-32001, NOT_LINKED) : new RpcError(-32003, `Not sponsored: ${vetted.reason}`);
     const missing = vetted.kind === "memo" ? [] : (await Promise.all(vetted.atas.map(async a => ((await c.accountExists(a).catch(() => false)) ? null : a)))).filter(Boolean);
     const reservation = c.budget.reserve(vetted.trader, vetted.maxLamports, missing.length);
     if (!reservation.ok) throw new RpcError(-32004, `Not sponsored: ${reservation.reason}`);
@@ -109,9 +108,9 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
       throw new RpcError(-32602, "trader and market are required");
     }
     const { trader, market } = params;
-    if (!who.wallets.includes(trader)) throw new RpcError(-32001, "The Trader is not the embedded wallet linked to your account.");
+    if (!who.wallets.includes(trader)) throw new RpcError(-32001, NOT_LINKED);
     const known = await c.findMarket(market).catch(() => {
-      throw new RpcError(-32000, "The market could not be read, try again.");
+      throw new RpcError(-32000, "Not sponsored: the market could not be read, try again");
     });
     if (!known?.resolved) throw new RpcError(-32003, "Not sponsored: this is not a resolved Stream market");
     const terms = await c.claimTerms(trader, market).catch((e: Error) => {

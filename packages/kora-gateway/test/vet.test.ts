@@ -259,26 +259,24 @@ describe("the rent a claim gives back", () => {
   });
 
   it("is refused on a buy, a sell and a pair redemption", async () => {
-    const swap = (direction: "UsdcToYes" | "YesToUsdc") => async (w: World) => withTransfer(w, await w.trade(direction));
-    const withTransfer = async (w: World, wire: string) => {
-      const m = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(Buffer.from(wire, "base64")).messageBytes);
+    /** `wire` with the refund added to it. Rebuilt without the refund it still passes, so only the refund is wrong. */
+    const refusedWithRefund = async (wire: (w: World) => Promise<string>, over: Partial<ReturnType<World["ctx"]>> = {}) => {
+      const w = await makeWorld();
+      const ctx = { ...w.ctx(), ...over };
+      const m = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(Buffer.from(await wire(w), "base64")).messageBytes);
       if (m.version !== 0) throw new Error("expected v0");
       const { numSignerAccounts: signers, numReadonlyNonSignerAccounts: readonly } = m.header;
       const ixs = m.instructions.map(ix => ({
         programAddress: m.staticAccounts[ix.programAddressIndex], data: ix.data,
         accounts: (ix.accountIndices ?? []).map(i => ({ address: m.staticAccounts[i], role: i < signers ? AccountRole.WRITABLE_SIGNER : i < m.staticAccounts.length - readonly ? AccountRole.WRITABLE : AccountRole.READONLY })),
       }));
-      const build = (extra: typeof ixs) => custom({ payer: w.payer.address, signers: [w.trader], ixs: [...ixs, ...extra] as never });
-      expect(await vetTransaction(await build([]), { ...w.ctx(), ...ended(w) })).toMatchObject({ ok: true }); // only the transfer is wrong
-      return build([transferFrom(w.trader.address, w.payer.address, refundLamports) as never]);
+      const build = (extra: ReturnType<typeof transferFrom>[]) => custom({ payer: w.payer.address, signers: [w.trader], ixs: [...ixs, ...extra] as never });
+      expect(await vetTransaction(await build([]), ctx)).toMatchObject({ ok: true });
+      expect(await vetTransaction(await build([transferFrom(w.trader.address, w.payer.address, refundLamports)]), ctx)).toMatchObject(refused("exact transaction"));
     };
-    let redeeming = false;
-    const ended = (_w: World) => (redeeming ? { now: 2_000_000_040, tokenBalance: async () => 5n } : {});
-    expect(await vet(swap("UsdcToYes"), TERMS, false)).toMatchObject(refused("exact transaction"));
-    expect(await vet(swap("YesToUsdc"), TERMS, false)).toMatchObject(refused("exact transaction"));
-    redeeming = true;
-    const w = await makeWorld();
-    expect(await vetTransaction(await withTransfer(w, await w.redeem(5n)), { ...w.ctx(), ...ended(w) })).toMatchObject(refused("exact transaction"));
+    await refusedWithRefund(w => w.trade("UsdcToYes"));
+    await refusedWithRefund(w => w.trade("YesToUsdc"));
+    await refusedWithRefund(w => w.redeem(5n), { now: 2_000_000_040, tokenBalance: async () => 5n });
   });
 
   it("is not asked for when the sponsor paid nothing", async () => {

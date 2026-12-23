@@ -101,7 +101,8 @@ export async function finalizeReadingIx(c: Omit<Ctx, "crank">, pyth: Address): P
   };
 }
 
-export async function closeSamplesIx(c: Ctx): Promise<Instruction> {
+/** `opener` opened the Reading and gets the rent back: another key than `crank` once the day's key has changed. */
+export async function closeSamplesIx(c: Ctx & { opener: Address }): Promise<Instruction> {
   const a = await readingAddresses(c.programId, c);
   return {
     programAddress: c.programId,
@@ -111,7 +112,7 @@ export async function closeSamplesIx(c: Ctx): Promise<Instruction> {
       acct(a.config, READONLY),
       acct(a.reading, WRITABLE),
       acct(a.log, WRITABLE),
-      acct(c.crank, WRITABLE), // the opener gets the rent back; the crank opened it
+      acct(c.opener, WRITABLE),
     ],
   };
 }

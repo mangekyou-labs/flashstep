@@ -29,7 +29,7 @@ import { MarketKeeper, TopUpShort } from "./keeper.ts";
 import { fileTopUpStore, rpcSplitPayout, rpcYesHolders } from "./topup.ts";
 import { sponsoredFeedSource } from "./pyth.ts";
 import { historyRpc, sponsoredFeedHistory } from "./pyth-history.ts";
-import { Sampler } from "./sampler.ts";
+import { lookbackRetryMs, Sampler } from "./sampler.ts";
 import { loadSigner } from "./signer.ts";
 
 const need = (k: string) => process.env[k] ?? (() => { throw new Error(`${k} is not set`); })();
@@ -58,7 +58,7 @@ const programId = address(need("CRANK_PROGRAM_ID"));
 const samplerSchedule = JSON.parse(readFileSync(need("CRANK_SCHEDULE"), "utf8")) as { market: string; mint: string; pinnedAt: number }[];
 // Shared by every lookback, so late Readings are looked up one at a time.
 const history = sponsoredFeedHistory(historyRpc(need("CRANK_READ_RPC")));
-const startLookback = (l: { market: string; mint: string; pinnedAt: number }) => {
+const startLookback = (l: { market: string; mint: string; pinnedAt: number }, failures = 0) => {
   const sampler = new Sampler({
     programId, signer: signer as never, chain, endpoints, pyth: sponsoredFeedSource(chain), history,
     slots: s => slotTicks(chain, s),
@@ -71,7 +71,7 @@ const startLookback = (l: { market: string; mint: string; pinnedAt: number }) =>
   });
   sampler.runLookback({ market: address(l.market), mint: address(l.mint), pinnedAt: l.pinnedAt }).catch(e => {
     log({ sampler: "failed", market: l.market, error: String(e) });
-    setTimeout(() => startLookback(l), 60_000); // every step can be repeated, and a Reading left unfinished strands its market
+    setTimeout(() => startLookback(l, failures + 1), lookbackRetryMs(failures + 1, Math.floor(Date.now() / 1000), l.pinnedAt)); // every step can be repeated, and a Reading left unfinished strands its market
   });
 };
 for (const l of samplerSchedule) startLookback(l);

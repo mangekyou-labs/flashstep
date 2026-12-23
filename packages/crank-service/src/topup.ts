@@ -1,5 +1,5 @@
 /** Real-chain pieces of the Split top-up: reading YES holders over RPC, and a JSON-file store for the published snapshot. */
-import { link, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { type Address, createSolanaRpc, getSignatureFromTransaction, getTransactionDecoder, signature, type TransactionSigner } from "@solana/kit";
@@ -97,20 +97,48 @@ export function rpcSplitPayout(url: string, signer: TransactionSigner, topUpDir:
   const rpc = createSolanaRpc(url);
   const dir = join(topUpDir, "pending");
   const timeout = () => ({ abortSignal: AbortSignal.timeout(5000) });
+  type Staged = { wire: string; blockHeight: string; /** Absent in files from before it was kept. */ amount?: string };
+  const signatureOf = (wire: string) => signature(getSignatureFromTransaction(getTransactionDecoder().decode(Buffer.from(wire, "base64"))));
+
+  /** What batches already signed may still take from the wallet: neither landed nor expired, so not in its balance yet. */
+  async function outstanding(): Promise<bigint> {
+    const names = await readdir(dir).catch(e => {
+      if (e.code === "ENOENT") return [] as string[];
+      throw e;
+    });
+    const height = await rpc.getBlockHeight({ commitment: "finalized" }).send(timeout());
+    const all = await Promise.all(names.filter(n => n.endsWith(".json")).map(async n => JSON.parse((await readIfPresent(join(dir, n)))!) as Staged));
+    const live = all.filter(s => BigInt(s.blockHeight) >= height);
+    if (live.length === 0) return 0n;
+    const { value } = await rpc.getSignatureStatuses(live.map(s => signatureOf(s.wire))).send(timeout());
+    return live.reduce((sum, s, i) => (value[i]?.err || /^(confirmed|finalized)$/.test(value[i]?.confirmationStatus ?? "") ? sum : sum + BigInt(s.amount ?? 0)), 0n);
+  }
+
+  async function stage(path: string, market: Address, ixs: Parameters<typeof buildWireTx>[1], funds: { source: Address; amount: bigint }) {
+    // Checked before signing: a journaled batch that cannot be paid would expire and need an operator.
+    // Read before the balance: a batch landing in between is then counted twice and waits a pass, never missed.
+    const reserved = await outstanding();
+    const { value: account } = await rpc.getAccountInfo(funds.source, { encoding: "base64", commitment: "confirmed" }).send(timeout());
+    const held = account ? Buffer.from(account.data[0], "base64").readBigUInt64LE(64) : 0n;
+    if (held < funds.amount) throw new TopUpShort(market, funds.amount, held);
+    if (held - reserved < funds.amount) throw new Error(`Split payout on ${market} is not signed yet: another one from this wallet is awaiting finalization.`);
+    const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(timeout());
+    const wire = await buildWireTx(signer, ixs, blockhash);
+    return writeFirst(path, JSON.stringify({ wire, blockHeight: String(blockhash.lastValidBlockHeight), amount: String(funds.amount) } satisfies Staged));
+  }
+
+  // One at a time, so that two Splits cannot both count on the same balance.
+  let staging: Promise<unknown> = Promise.resolve();
   return async (market, batch, ixs, funds) => {
     const path = join(dir, `${market}-${batch}.json`);
     let raw = await readIfPresent(path);
     if (raw === null) {
-      // Checked before signing: a journaled batch that cannot be paid would expire and need an operator.
-      const { value: account } = await rpc.getAccountInfo(funds.source, { encoding: "base64", commitment: "confirmed" }).send(timeout());
-      const held = account ? Buffer.from(account.data[0], "base64").readBigUInt64LE(64) : 0n;
-      if (held < funds.amount) throw new TopUpShort(market, funds.amount, held);
-      const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(timeout());
-      const wire = await buildWireTx(signer, ixs, blockhash);
-      raw = await writeFirst(path, JSON.stringify({ wire, blockHeight: String(blockhash.lastValidBlockHeight) }));
+      const run = staging.then(async () => (await readIfPresent(path)) ?? stage(path, market, ixs, funds));
+      staging = run.catch(() => {});
+      raw = await run;
     }
-    const { wire, blockHeight } = JSON.parse(raw) as { wire: string; blockHeight: string };
-    const sig = signature(getSignatureFromTransaction(getTransactionDecoder().decode(Buffer.from(wire, "base64"))));
+    const { wire, blockHeight } = JSON.parse(raw) as Staged;
+    const sig = signatureOf(wire);
     const status = async () => (await rpc.getSignatureStatuses([sig], { searchTransactionHistory: true }).send(timeout())).value[0];
     const settled = (s: Awaited<ReturnType<typeof status>>) => {
       if (s?.confirmationStatus !== "finalized") return false;

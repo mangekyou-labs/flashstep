@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import type { Address } from "@solana/kit";
+import { type Address, getBase58Decoder, getBase58Encoder } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 import { decodeFeedUpdate, decodeVaaWrites, type HistoryRpc, historyRpc, type RawTransaction, sponsoredFeedHistory } from "../src/pyth-history.ts";
-import { sponsoredSolUsdFeed } from "../src/programs.ts";
+import { PYTH_PUSH_ORACLE, sponsoredSolUsdFeed } from "../src/programs.ts";
 
 type Captured = RawTransaction & { slot: number; blockTime: number };
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/pyth-devnet-update.json", import.meta.url), "utf8")) as { write: Captured; post: Captured };
@@ -12,12 +12,32 @@ const update = decodeFeedUpdate(fixture.post)!;
 /** Someone reading the feed: what most of its transactions are. */
 const reader: RawTransaction = { meta: { err: null }, transaction: { message: { accountKeys: ["11111111111111111111111111111111"], instructions: [{ programIdIndex: 0, accounts: [], data: "3Bxs4h24hBtQy9rw" }] } } };
 
+/** The transaction with its feed update's data changed. */
+function edited(tx: Captured, change: (d: Uint8Array) => Uint8Array): Captured {
+  const copy = structuredClone(tx);
+  const { accountKeys, instructions } = copy.transaction.message;
+  const ix = instructions.find(i => accountKeys[i.programIdIndex] === PYTH_PUSH_ORACLE)!;
+  ix.data = getBase58Decoder().decode(change(Uint8Array.from(getBase58Encoder().encode(ix.data))));
+  return copy;
+}
+const padded = (tx: Captured) => edited(tx, d => Uint8Array.from([...d, ...new Uint8Array(40).fill(7)]));
+
 describe("a sponsored feed update, read back from its transactions", () => {
   it("gives the price message, its publish time and the account that held its VAA", () => {
     expect(update.encodedVaa).toBe("7776KoYhkJRU6ibvZ5nBDoJExdoKauLxVNpVpzWg7rZe");
     expect(Math.abs(update.publishTime - PIN)).toBeLessThanOrEqual(30);
     expect(decodeFeedUpdate(reader)).toBeNull();
     expect(decodeFeedUpdate(fixture.write)).toBeNull();
+  });
+
+  it("is not misled by bytes someone added after the instruction's fields, which the program ignores", () => {
+    expect(decodeFeedUpdate(padded(fixture.post))).toEqual(update);
+    expect(update.postParams.length).toBe(334); // message, proof and treasury id, nothing else
+  });
+
+  it("gives nothing for lengths that run past the data", () => {
+    for (const at of [8, 8 + 4 + 85]) expect(decodeFeedUpdate(edited(fixture.post, d => (d.set([255, 255, 255, 255], at), d)))).toBeNull();
+    expect(decodeFeedUpdate(edited(fixture.post, d => d.slice(0, 10)))).toBeNull();
   });
 
   it("gives the whole VAA and its guardian set, or nothing when part of it is missing", () => {
@@ -64,6 +84,43 @@ describe("finding the signed price for a pin", () => {
   it("finds nothing when the feed was not updated near the pin, or the only update is too far from it", async () => {
     expect(await sponsoredFeedHistory((await chainWith(PIN + 86_400, null)).rpc).updateNear(PIN)).toBeNull();
     expect(await sponsoredFeedHistory((await chainWith(PIN + 86_400)).rpc).updateNear(PIN - 40)).toBeNull();
+  });
+
+  it("gives another update once one did not work, and starts over when none is left", async () => {
+    const { rpc } = await chainWith(PIN + 86_400);
+    const second = `t${PIN + 20}`; // further from the pin than the first
+    const history = sponsoredFeedHistory({ ...rpc, getTransaction: s => (s === second ? Promise.resolve(padded(fixture.post)) : rpc.getTransaction(s)) });
+    const tried = new Set<string>();
+    expect(await history.updateNear(PIN, tried)).not.toBeNull();
+    expect(tried.has("post")).toBe(true);
+    expect(tried.has(second)).toBe(false);
+    expect(await history.updateNear(PIN, tried)).not.toBeNull();
+    expect(tried.has(second)).toBe(true);
+    expect(await history.updateNear(PIN, tried)).toBeNull();
+    expect(await history.updateNear(PIN, tried)).not.toBeNull();
+  });
+
+  it("gets past a flood of transactions around the pin, opening a bounded number each time", async () => {
+    const { rpc, opened } = await chainWith(PIN + 86_400);
+    const feed = await sponsoredSolUsdFeed();
+    const flood = Array.from({ length: 700 }, (_, i) => ({ signature: `f${i}`, blockTime: PIN, err: null }));
+    const history = sponsoredFeedHistory({ ...rpc, getSignatures: async (a, before, limit) => [...(a === feed ? flood : []), ...(await rpc.getSignatures(a, before, limit))] });
+    const tried = new Set<string>();
+    expect(await history.updateNear(PIN, tried)).toBeNull();
+    expect(opened()).toBe(300);
+    expect(await history.updateNear(PIN, tried)).toBeNull();
+    expect(await history.updateNear(PIN, tried)).toMatchObject({ publishTime: update.publishTime });
+  });
+
+  it("goes on after an RPC failure instead of opening the same transactions again", async () => {
+    const { rpc } = await chainWith(PIN + 86_400);
+    const asked: string[] = [];
+    const history = sponsoredFeedHistory({ ...rpc, getTransaction: async s => (asked.push(s) === 5 ? Promise.reject(new Error("rate limited")) : rpc.getTransaction(s)) });
+    const tried = new Set<string>();
+    await expect(history.updateNear(PIN, tried)).rejects.toThrow("rate limited");
+    expect(await history.updateNear(PIN, tried)).not.toBeNull();
+    expect(asked[5]).toBe(asked[4]);
+    expect(asked.slice(5)).not.toContain(asked[0]);
   });
 
   it("searches for one Reading at a time, and a failed search does not block the next", async () => {

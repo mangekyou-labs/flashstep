@@ -1,7 +1,7 @@
-import { type Address, address, generateKeyPairSigner } from "@solana/kit";
+import { type Address, address, generateKeyPairSigner, getCompiledTransactionMessageDecoder, getTransactionDecoder } from "@solana/kit";
 import { describe, expect, it } from "vitest";
-import { type SamplerEvent, Sampler } from "../src/sampler.ts";
-import { curveAddress, readingAddresses } from "../src/programs.ts";
+import { lookbackRetryMs, type SamplerEvent, Sampler } from "../src/sampler.ts";
+import { closeSamplesIx, curveAddress, readingAddresses, WORMHOLE_PROGRAM } from "../src/programs.ts";
 import type { PythHistory } from "../src/pyth-history.ts";
 import { deadEndpoint, encodeReading, fakeChain, MARKET, MINT, okEndpoint } from "./helpers.ts";
 
@@ -152,5 +152,86 @@ describe("Sampler, back after the pin", () => {
     await expect(run).rejects.toThrow("stopped before the Reading was finalized");
     expect(slept.filter(ms => ms >= 15_000)).toEqual([15_000, 30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
     expect(events.filter(e => e.type === "late-failed")[0]).toMatchObject({ error: "no signed SOL/USD update found near the pin" });
+  });
+
+  it("asks for another update when posting one failed, and keeps RPC URLs out of the error", async () => {
+    const seen: Set<string>[] = [];
+    const history: PythHistory = {
+      updateNear: async (_pin, tried) => {
+        seen.push(tried!);
+        throw new Error("Failed to parse URL from https://rpc.example/?api-key=SECRET");
+      },
+    };
+    const { run, events } = await late({ clock: PINNED + 31, sponsored: false, history, until: e => e.type === "late-failed" && e.attempts === 2 });
+    await expect(run).rejects.toThrow("stopped");
+    expect(seen[0]).toBeInstanceOf(Set);
+    expect(seen[1]).toBe(seen[0]);
+    expect(JSON.stringify(events)).not.toContain("SECRET");
+  });
+
+  it("slows down when the sponsored price is accepted here but the Reading never finalizes", async () => {
+    const signer = await generateKeyPairSigner();
+    const slept: number[] = [];
+    const stop = new AbortController();
+    const sampler = new Sampler({
+      programId, signer, endpoints: [okEndpoint("a")], pyth: { priceAccountAt: async () => MARKET },
+      chain: fakeChain({ getAccountData: async () => encodeReading({ market: MARKET, mint: MINT, pinnedAt: PINNED, opener: signer.address, finalized: false }) }),
+      slots: async function* () { yield 1; },
+      now: () => PINNED + 1,
+      sleep: async ms => void (slept.push(ms) === 125 && stop.abort()),
+    });
+    await expect(sampler.runLookback({ market: MARKET, mint: MINT, pinnedAt: PINNED }, stop.signal)).rejects.toThrow("stopped");
+    expect(slept.slice(0, 119).every(ms => ms === 500)).toBe(true);
+    expect(slept.slice(119).every(ms => ms === 15_000)).toBe(true);
+  });
+
+  it("closes the account it paid rent for even when reads fail right after it was made", async () => {
+    const signer = await generateKeyPairSigner();
+    const addr = await readingAddresses(programId, { market: MARKET, pinnedAt: PINNED });
+    const stop = new AbortController();
+    let vaa: Address | null = null;
+    let open = false;
+    let failing = 0;
+    const endpoint = {
+      name: "a",
+      send: async (wire: string) => {
+        const m = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(Buffer.from(wire, "base64")).messageBytes) as unknown as { staticAccounts: Address[]; instructions: { programAddressIndex: number }[] };
+        const wormhole = m.instructions.filter(i => m.staticAccounts[i.programAddressIndex] === WORMHOLE_PROGRAM).length;
+        if (wormhole === 3) (vaa = m.staticAccounts[1]), (open = true), (failing = 3);
+        else if (wormhole === 1 && m.instructions.length === 1) open = false;
+        return "sig";
+      },
+    };
+    const sampler = new Sampler({
+      programId, signer, endpoints: [endpoint],
+      chain: fakeChain({
+        getClockUnix: async () => PINNED + 31,
+        getAccountData: async a => {
+          if (a === addr.reading) return encodeReading({ market: MARKET, mint: MINT, pinnedAt: PINNED, opener: signer.address, finalized: false });
+          if (failing > 0) throw (failing--, new Error("rpc down"));
+          return a === vaa && open ? new Uint8Array(46).fill(2) : null;
+        },
+      }),
+      pyth: { priceAccountAt: async () => Promise.reject(new Error("too far")) },
+      history: { updateNear: async () => ({ vaa: new Uint8Array(100), guardianSet: MINT, postParams: new Uint8Array(90), publishTime: PINNED }) },
+      slots: async function* () { yield 1; },
+      now: () => PINNED + 31,
+      sleep: async () => {},
+      log: e => void (e.type === "late-failed" && stop.abort()),
+    });
+    await expect(sampler.runLookback({ market: MARKET, mint: MINT, pinnedAt: PINNED }, stop.signal)).rejects.toThrow("stopped");
+    expect(vaa).not.toBeNull();
+    expect(open).toBe(false);
+  });
+
+  it("retries a failed lookback each minute until the pin, then further apart", () => {
+    expect([1, 5, 50].map(n => lookbackRetryMs(n, PINNED, PINNED))).toEqual([60_000, 60_000, 60_000]);
+    expect([1, 2, 3, 7, 50].map(n => lookbackRetryMs(n, PINNED + 1, PINNED))).toEqual([60_000, 120_000, 240_000, 3_600_000, 3_600_000]);
+  });
+
+  it("refunds a Sample log to the key that opened it, after the day's key has changed", async () => {
+    const ix = await closeSamplesIx({ programId, market: MARKET, mint: MINT, pinnedAt: PINNED, crank: MINT, opener: MARKET });
+    expect(ix.accounts!.map(a => a.address).at(-1)).toBe(MARKET);
+    expect(ix.accounts![0].address).toBe(MINT);
   });
 });

@@ -74,7 +74,20 @@ export type LookbackResult = {
   feesSpentLamports: number;
 };
 
+/**
+ * How long a host waits before it runs a failed lookback again. Until the pin, a minute: Samples can still be taken.
+ * After it nothing is urgent and each run can cost fees (a key that is not on the allowlist, say), so longer each time.
+ */
+export const lookbackRetryMs = (failures: number, now: number, pinnedAt: number) =>
+  now <= pinnedAt ? 60_000 : Math.min(3_600_000, 60_000 * 2 ** Math.min(failures - 1, 6));
+
+/** After this many tries to finalize half a second apart, something is wrong: each may cost a fee, so slow down. */
+const FAST_FINALIZE_TRIES = 120;
+
 const defaultSleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+/** An RPC's URL can hold its key, and this error goes to logs and Telegram. */
+const withoutUrls = (s: string) => s.replace(/\bhttps?:\/\/\S+/gi, "<url>");
 
 export class Sampler {
   private readonly now: () => number;
@@ -153,7 +166,7 @@ export class Sampler {
 
     await this.finalize(r, signal);
     const reading = await this.readReading(addr.reading);
-    if (!this.c.retainSampleLogs) await this.closeLog(r, addr.reading);
+    if (!this.c.retainSampleLogs) await this.closeLog(r, addr.reading, reading.openedBy);
     return { reading, ...stats, feesSpentLamports: governor.spentLamports };
   }
 
@@ -186,7 +199,7 @@ export class Sampler {
       const res = await this.fanOut(await this.build(ixs, bh));
       if (res.ok.length > 0) {
         for (let j = 0; j < 15; j++) {
-          if (await done()) return;
+          if (await done().catch(() => false)) return; // a failed read says nothing about the transaction just sent
           await this.sleep(300);
         }
       } else await this.sleep(500);
@@ -219,6 +232,7 @@ export class Sampler {
   private async finalize(r: ReadingKey, signal: AbortSignal): Promise<void> {
     const { reading } = await readingAddresses(this.c.programId, r);
     let update: SignedUpdate | null = null;
+    const tried = new Set<string>();
     let lateTries = 0;
     for (let attempts = 1; !signal.aborted; attempts++) {
       let late = false;
@@ -238,20 +252,20 @@ export class Sampler {
           if (!this.c.history) throw new Error("could not finalize the Reading: the sponsored price has moved on");
           lateTries++;
           try {
-            update ??= await this.c.history.updateNear(r.pinnedAt);
+            update ??= await this.c.history.updateNear(r.pinnedAt, tried);
             if (!update) throw new Error("no signed SOL/USD update found near the pin");
             this.log({ type: "late", publishTime: update.publishTime });
             await this.finalizeWith(r, reading, update);
             continue;
           } catch (e) {
             update = null;
-            this.log({ type: "late-failed", attempts: lateTries, error: String((e as Error)?.message ?? e).slice(0, 200) });
+            this.log({ type: "late-failed", attempts: lateTries, error: withoutUrls(String((e as Error)?.message ?? e)).slice(0, 200) });
             await this.sleep(Math.min(300_000, 15_000 * 2 ** Math.min(lateTries - 1, 5)));
             continue;
           }
         }
       }
-      await this.sleep(500);
+      await this.sleep(attempts < FAST_FINALIZE_TRIES ? 500 : 15_000);
     }
     throw new Error("stopped before the Reading was finalized");
   }
@@ -289,17 +303,20 @@ export class Sampler {
   /** Only finds something when finalizing failed or the other host was first. Failing here only costs rent. */
   private async closeVaa(encodedVaa: Address) {
     const gone = async () => (await this.c.chain.getAccountData(encodedVaa)) === null;
-    try {
-      if (!(await gone())) await this.sendAndConfirm([closeEncodedVaaIx(this.c.signer.address, encodedVaa)], gone, 3);
-    } catch {
-      /* the rent stays there */
+    for (let i = 0; i < 5; i++) {
+      try {
+        if (!(await gone())) await this.sendAndConfirm([closeEncodedVaaIx(this.c.signer.address, encodedVaa)], gone, 3);
+        return;
+      } catch {
+        await this.sleep(1000 * 2 ** i); // after the last try the rent stays there
+      }
     }
   }
 
   /** Refunds the Sample log's rent. Failing here only costs rent, never a Reading, so it does not throw. */
-  private async closeLog(r: ReadingKey, reading: Address) {
+  private async closeLog(r: ReadingKey, reading: Address, opener: Address) {
     try {
-      const ix = await closeSamplesIx({ ...r, programId: this.c.programId, crank: this.c.signer.address });
+      const ix = await closeSamplesIx({ ...r, programId: this.c.programId, crank: this.c.signer.address, opener });
       await this.sendAndConfirm([ix], async () => decodeReading((await this.c.chain.getAccountData(reading))!).samplesClosed, 10);
       this.log({ type: "closed" });
     } catch {

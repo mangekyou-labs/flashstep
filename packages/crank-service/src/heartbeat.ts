@@ -53,8 +53,8 @@ export class Coordinator {
    * A fresh leader keeps the job, whichever host it is, so a returning old leader stands by. With no fresh
    * leader the host claims it. Two hosts claiming in the same instant is harmless: a duplicate resolve fails.
    * `well` is false when this host's RPCs refuse it: it then leaves the lead to a live, well host. If that host has
-   * not claimed it after twice the stale time, this one does, because a refused leader is better than none, and then keeps it: the other may be refused too, on a board that
-   * does not say so.
+   * not claimed it after twice the stale time, this one does, because a refused leader is better than none. It then
+   * keeps the lead: the other host may be refused too, on a board that does not say so.
    */
   async tick(well = true): Promise<Role> {
     const { host, store, now, staleS } = this.#c;

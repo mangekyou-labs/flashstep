@@ -32,9 +32,9 @@ describe("vetting a transaction Kora is asked to sign", () => {
   });
 });
 
-import { AccountRole, generateKeyPairSigner, getBase64EncodedWireTransaction, getTransactionDecoder } from "@solana/kit";
-import { createAtaIdempotentIx, depositLiquidityIx, redeemPairIx, setComputeUnitLimitIx } from "@flashstep/predict-client";
-import { custom, DEMO_MINT, transferFrom, traderSigns, world as makeWorld } from "./helpers.ts";
+import { AccountRole, generateKeyPairSigner, getBase64EncodedWireTransaction, getCompiledTransactionMessageDecoder, getTransactionDecoder } from "@solana/kit";
+import { claimInstructions, type ClaimTerms, createAtaIdempotentIx, depositLiquidityIx, STREAM_TRADE_COMPUTE_UNITS, redeemPairIx, setComputeUnitLimitIx } from "@flashstep/predict-client";
+import { custom, DEMO_MINT, TERMS, transferFrom, traderSigns, world as makeWorld } from "./helpers.ts";
 import { MEMO_PROGRAM, PRIVY_CHECK_MEMO } from "../src/vet.ts";
 
 const refused = (reason: string) => ({ ok: false, reason: expect.stringContaining(reason) });
@@ -224,6 +224,78 @@ describe("redeeming pairs", () => {
   it("refuses before the market ends, and after it resolves, when a claim pays everything", async () => {
     expect((await vet({ now: ENDED - 1 })).vetted).toMatchObject(refused("has not ended"));
     expect((await vet({ resolved: true })).vetted).toMatchObject(refused("resolved"));
+  });
+});
+
+describe("the rent a claim gives back", () => {
+  type World = Awaited<ReturnType<typeof makeWorld>>;
+  const vet = async (wire: (w: World) => Promise<string>, terms: ClaimTerms | Error = TERMS, resolved = true) => {
+    const w = await makeWorld();
+    return vetTransaction(await wire(w), { ...w.ctx([w.stream({ resolved })]), claimTerms: async () => { if (terms instanceof Error) throw terms; return terms; } });
+  };
+  const byHand = async (w: World, change: (ixs: Awaited<ReturnType<typeof claimInstructions>>) => typeof ixs) => custom({
+    payer: w.payer.address, signers: [w.trader],
+    ixs: change(await claimInstructions({ signer: w.trader.address, feePayer: w.payer.address, market: w.market.address, collateralMint: DEMO_MINT, computeUnits: STREAM_TRADE_COMPUTE_UNITS, terms: TERMS })),
+  });
+  const { refundLamports } = TERMS;
+
+  it("is allowed in the exact amount, to the sponsor, after the claim", async () => {
+    expect(await vet(w => byHand(w, ixs => ixs))).toMatchObject({ ok: true, kind: "claim" });
+  });
+
+  it("is refused in any other amount, and cannot be left out", async () => {
+    for (const lamports of [refundLamports - 1n, refundLamports + 1n]) {
+      expect(await vet(w => byHand(w, ixs => [...ixs.slice(0, -1), transferFrom(w.trader.address, w.payer.address, lamports)]))).toMatchObject(refused("exact transaction"));
+    }
+    expect(await vet(w => byHand(w, ixs => ixs.slice(0, -1)))).toMatchObject(refused("exact transaction"));
+  });
+
+  it("is refused to anyone else, twice, before the claim, or out of the sponsor", async () => {
+    const stranger = (await generateKeyPairSigner()).address;
+    expect(await vet(w => byHand(w, ixs => [...ixs.slice(0, -1), transferFrom(w.trader.address, stranger, refundLamports)]))).toMatchObject(refused("exact transaction"));
+    expect(await vet(w => byHand(w, ixs => [...ixs, ixs.at(-1)!]))).toMatchObject(refused("exact transaction"));
+    expect(await vet(w => byHand(w, ixs => [...ixs.slice(0, -2), ixs.at(-1)!, ixs.at(-2)!]))).toMatchObject(refused("exact transaction"));
+    expect(await vet(w => byHand(w, ixs => [...ixs, transferFrom(w.payer.address, w.trader.address, 1n)]))).toMatchObject(refused("exact transaction"));
+  });
+
+  it("is refused on a buy, a sell and a pair redemption", async () => {
+    const swap = (direction: "UsdcToYes" | "YesToUsdc") => async (w: World) => withTransfer(w, await w.trade(direction));
+    const withTransfer = async (w: World, wire: string) => {
+      const m = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(Buffer.from(wire, "base64")).messageBytes);
+      if (m.version !== 0) throw new Error("expected v0");
+      const { numSignerAccounts: signers, numReadonlyNonSignerAccounts: readonly } = m.header;
+      const ixs = m.instructions.map(ix => ({
+        programAddress: m.staticAccounts[ix.programAddressIndex], data: ix.data,
+        accounts: (ix.accountIndices ?? []).map(i => ({ address: m.staticAccounts[i], role: i < signers ? AccountRole.WRITABLE_SIGNER : i < m.staticAccounts.length - readonly ? AccountRole.WRITABLE : AccountRole.READONLY })),
+      }));
+      const build = (extra: typeof ixs) => custom({ payer: w.payer.address, signers: [w.trader], ixs: [...ixs, ...extra] as never });
+      expect(await vetTransaction(await build([]), { ...w.ctx(), ...ended(w) })).toMatchObject({ ok: true }); // only the transfer is wrong
+      return build([transferFrom(w.trader.address, w.payer.address, refundLamports) as never]);
+    };
+    let redeeming = false;
+    const ended = (_w: World) => (redeeming ? { now: 2_000_000_040, tokenBalance: async () => 5n } : {});
+    expect(await vet(swap("UsdcToYes"), TERMS, false)).toMatchObject(refused("exact transaction"));
+    expect(await vet(swap("YesToUsdc"), TERMS, false)).toMatchObject(refused("exact transaction"));
+    redeeming = true;
+    const w = await makeWorld();
+    expect(await vetTransaction(await withTransfer(w, await w.redeem(5n)), { ...w.ctx(), ...ended(w) })).toMatchObject(refused("exact transaction"));
+  });
+
+  it("is not asked for when the sponsor paid nothing", async () => {
+    const free = { missing: [], refundLamports: 0n };
+    expect(await vet(async w => w.sign(await w.claim(free)), free)).toMatchObject({ ok: true, kind: "claim" });
+    expect(await vet(async w => w.sign(await w.claim()), free)).toMatchObject(refused("exact transaction"));
+  });
+
+  it("refuses a claim that creates an account which already exists, or skips one that does not", async () => {
+    const one: ClaimTerms = { missing: ["no"], refundLamports };
+    expect(await vet(async w => w.sign(await w.claim(one)), one)).toMatchObject({ ok: true, kind: "claim" });
+    expect(await vet(async w => w.sign(await w.claim(one)))).toMatchObject(refused("exact transaction"));
+    expect(await vet(async w => w.sign(await w.claim()), one)).toMatchObject(refused("exact transaction"));
+  });
+
+  it("says why when there are no terms", async () => {
+    expect(await vet(async w => w.sign(await w.claim()), new Error("there is nothing to claim"))).toMatchObject(refused("nothing to claim"));
   });
 });
 

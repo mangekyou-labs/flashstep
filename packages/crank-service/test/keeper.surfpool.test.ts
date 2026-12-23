@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, initializeMarketIx, marketPda, METAPLEX_METADATA, PREDICT_PROGRAM, PROTOCOL_DAO, prepareClaim, prepareRedeemPairs, prepareTrade, rpcSimulationPort, type StreamSponsor, TradeRefused,
+  coSignSponsoredTransaction, createAtaIdempotentIx, decodeMarket, DEVNET_CHAIN, DEVNET_MUSDC, executeStreamTrade, initializeMarketIx, marketPda, METAPLEX_METADATA, PREDICT_PROGRAM, PROTOCOL_DAO, prepareClaim, prepareRedeemPairs, prepareTrade, rpcSimulationPort, type StreamSponsor, TradeRefused,
   tokenAta, noMintPda, yesMintPda,
 } from "@flashstep/predict-client";
 import {
@@ -15,6 +15,8 @@ import {
   partiallySignTransaction,
 } from "@solana/kit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { gatewayChain } from "../../kora-gateway/src/chain.ts";
+import { claimTermsReader } from "../../kora-gateway/src/claim-terms.ts";
 import { type Chain, rpcChain } from "../src/chain.ts";
 import { MarketKeeper } from "../src/keeper.ts";
 import { rpcSender } from "../src/keeper-send.ts";
@@ -108,6 +110,9 @@ const sponsor: StreamSponsor = {
     return getBase64EncodedWireTransaction(await partiallySignTransaction([payer.keyPair], transaction));
   },
 };
+const SIGNATURE_FEE = 5_000n;
+/** What the Kora gateway would answer, read from this chain. No caching here: the clock never moves. */
+const claimTerms = (trader: Address, market: Address) => claimTermsReader({ payer: payer.address, chain: gatewayChain(URL), now: () => 0 })(trader, market);
 const lamports = async (owner: Address) => (await web.getBalance(owner).send()).value;
 const events: Record<string, unknown>[] = [];
 let keeper: MarketKeeper;
@@ -218,21 +223,25 @@ async function lifecycle(marketId: bigint, scriptedPath: { start: bigint[]; end:
 
   expect(await lamports(trader.address)).toBe(0n);
   const cash = await balance(trader.address, DEVNET_MUSDC);
+  const terms = await claimTerms(trader.address, m.market);
+  expect(terms).toEqual({ missing: [], refundLamports: ataRent });
   const claim = await prepareClaim(port, {
     signer: trader.address, feePayer: payer.address, market: m.market, collateralMint: DEVNET_MUSDC,
-    blockhash: await chain.getLatestBlockhash(),
+    blockhash: await chain.getLatestBlockhash(), terms,
   });
-  const payerBeforeClaim = await lamports(payer.address);
   await sendAndLand(await coSignSponsoredTransaction({
-    unsignedWire: claim, trader: trader.address, payer: payer.address, sponsor,
+    unsignedWire: claim.unsignedWire, trader: trader.address, payer: payer.address, sponsor,
     sign: (transaction, chain) => signAsTrader(trader, transaction, chain),
   }));
-  expect(await lamports(payer.address)).toBeLessThan(payerBeforeClaim);
   expect(await chain.getAccountData(yesAta)).toBeNull();
   expect(await chain.getAccountData(noAta)).toBeNull();
-  // Predict closes both outcome accounts and credits their rent to the Trader.
-  expect(await lamports(trader.address)).toBe(ataRent);
-  return { outcome, winningSide: after.winningSide, yes, paid: (await balance(trader.address, DEVNET_MUSDC)) - cash, no: await noMintPda(m.market) };
+  // Predict closes both outcome accounts to the Trader, who gives the rent back in the same transaction.
+  expect(await lamports(trader.address)).toBe(0n);
+  // Buy, perhaps a sell, and claim: two signatures each, and nothing else.
+  expect(payerBefore - await lamports(payer.address)).toBe((sell ? 3n : 2n) * 2n * SIGNATURE_FEE);
+  const paid = (await balance(trader.address, DEVNET_MUSDC)) - cash;
+  expect(claim.amount).toBe(paid);
+  return { outcome, winningSide: after.winningSide, yes, paid, no: await noMintPda(m.market) };
 }
 
 describe("Up or down on Predict, driven by the Market keeper (Surfpool, no network)", () => {
@@ -315,5 +324,61 @@ describe("Up or down on Predict, driven by the Market keeper (Surfpool, no netwo
     expect(await balance(trader.address, yesMint)).toBe(yes - pairs);
     expect(await balance(trader.address, noMint)).toBe(no - pairs);
     expect(await lamports(trader.address)).toBe(0n);
+  });
+
+  describe("rent the sponsor did not pay", () => {
+    /** A resolved market whose Trader set up their own YES account before buying through the sponsor. */
+    async function settledWithOwnYesAccount(marketId: bigint) {
+      const trader = await generateKeyPairSigner();
+      await setAccount(trader.address, { lamports: 1_000_000_000, owner: SYSTEM, data: new Uint8Array() });
+      await fundToken(trader.address, DEVNET_MUSDC, 100n * USDC);
+      const startPinned = (await chain.getClockUnix()) + 330;
+      const m = await keeper.createUpOrDown({ marketId, coin: "$TEST", startPinnedAt: startPinned, windowMin: 5 });
+      await writeReading(m.market, startPinned, Array(30).fill(1_000_000n));
+      await travelTo(startPinned);
+      await keeper.seed({ market: m.market, startPinnedAt: startPinned });
+      const [yesAta, noAta] = await Promise.all([yesMintPda(m.market), noMintPda(m.market)].map(async mint => tokenAta(trader.address, await mint)));
+      await rpcSender(URL, trader)([await createAtaIdempotentIx(trader.address, trader.address, await yesMintPda(m.market))]);
+      await executeStreamTrade({
+        port: rpcSimulationPort(URL), sponsor, market: m.market, creator: resolver.address, collateralMint: DEVNET_MUSDC, rpcUrl: URL, trustedRpcs: [URL],
+        send: (_url, wire) => sendAndLand(wire), direction: "UsdcToYes", amountIn: 5n * USDC, blockhash: await chain.getLatestBlockhash(),
+        wallet: { account: { address: trader.address, chains: [DEVNET_CHAIN] }, signTransaction: ({ transaction, chain }) => signAsTrader(trader, transaction, chain) },
+      });
+      await writeReading(m.market, m.endPinnedAt, Array(30).fill(1_250_000n));
+      await travelTo(m.endPinnedAt + 5);
+      await keeper.resolve({ market: m.market, startPinnedAt: startPinned, endPinnedAt: m.endPinnedAt });
+      return { trader, market: m.market, yesAta, noAta };
+    }
+    const claim = async (trader: KeyPairSigner, market: Address, terms: Awaited<ReturnType<typeof claimTerms>>, blockhash?: string) => prepareClaim(rpcSimulationPort(URL), {
+      signer: trader.address, feePayer: payer.address, market, collateralMint: DEVNET_MUSDC, blockhash: { ...await chain.getLatestBlockhash(), ...(blockhash && { blockhash }) }, terms,
+    });
+    const land = async (trader: KeyPairSigner, unsignedWire: string) => sendAndLand(await coSignSponsoredTransaction({
+      unsignedWire, trader: trader.address, payer: payer.address, sponsor, sign: (transaction, chain) => signAsTrader(trader, transaction, chain),
+    }));
+
+    it("stays with the Trader, who gets their own account's rent and gives back only the sponsor's", async () => {
+      const { trader, market, yesAta, noAta } = await settledWithOwnYesAccount(108n);
+      const [yesRent, noRent, sol, sponsorSol] = await Promise.all([yesAta, noAta, trader.address, payer.address].map(lamports));
+      const terms = await claimTerms(trader.address, market);
+      expect(terms).toEqual({ missing: [], refundLamports: noRent });
+      // A gateway that asked for everything would only take back what this claim releases; one lamport more is refused.
+      await expect(claim(trader, market, { missing: [], refundLamports: yesRent + noRent + 1n })).rejects.toThrow(/would take SOL/);
+      await land(trader, (await claim(trader, market, terms)).unsignedWire);
+      expect(await lamports(trader.address)).toBe(sol + yesRent);
+      expect(await lamports(payer.address)).toBe(sponsorSol + noRent - 2n * SIGNATURE_FEE);
+    });
+
+    it("a second claim sent alongside the first cannot make the sponsor pay for new accounts", async () => {
+      const { trader, market } = await settledWithOwnYesAccount(109n);
+      const terms = await claimTerms(trader.address, market);
+      // Another blockhash, so the second is a transaction of its own and not a duplicate of the first.
+      const [first, second] = [await claim(trader, market, terms), await claim(trader, market, terms, (await generateKeyPairSigner()).address)];
+      await land(trader, first.unsignedWire);
+      const [sol, sponsorSol] = await Promise.all([trader.address, payer.address].map(lamports));
+      await expect(claim(trader, market, terms)).rejects.toThrow(/Simulation failed/);
+      await expect(land(trader, second.unsignedWire)).rejects.toThrow(/AccountNotInitialized/);
+      expect(await Promise.all([trader.address, payer.address].map(lamports))).toEqual([sol, sponsorSol]);
+      await expect(claimTerms(trader.address, market)).rejects.toThrow(/nothing to claim/);
+    });
   });
 });

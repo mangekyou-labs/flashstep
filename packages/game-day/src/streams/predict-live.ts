@@ -2,11 +2,11 @@ import {
   type Address, address, createSolanaRpc, getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder,
 } from "@solana/kit";
 import {
-  coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, executeStreamTrade, getStreamFeePayer, isMarketAccount,
+  type ClaimSponsor, coSignSponsoredTransaction, decodeMarket, DEVNET_CHAIN, executeStreamTrade, getStreamFeePayer, isMarketAccount,
   marketPda, noMintPda, PREDICT_PROGRAM, prepareClaim, prepareRedeemPairs, rpcSimulationPort,
   sendThroughTrustedRpc, type StreamSponsor, TOKEN_PROGRAM, tokenAmount, tokenAta, within, yesMintPda,
 } from "@flashstep/predict-client";
-import { pairsText, type Side, type StreamMarketSource, type StreamSource } from "~/screen-model";
+import { pairsText, type Side, type StreamMarketSource, type StreamSource, usd } from "~/screen-model";
 
 type SignedOrder = { wire: string; signature: ReturnType<typeof getSignatureFromTransaction>; lastValidBlockHeight: bigint };
 type Sign = (tx: Uint8Array, chain: string) => Promise<Uint8Array>;
@@ -53,7 +53,7 @@ export function withPredictHoldings(streams: StreamSource[], holdings: ReadonlyM
   }) }));
 }
 
-export function livePredict(devnet: string, trusted: string, kora: StreamSponsor, collateralMint: Address) {
+export function livePredict(devnet: string, trusted: string, kora: ClaimSponsor, collateralMint: Address) {
   const rpc = createSolanaRpc(devnet);
   const chain = rpcSimulationPort(devnet);
   const port: typeof chain = { ...chain, simulate: (wire, watch) => timed("simulate", chain.simulate(wire, watch)) };
@@ -127,7 +127,7 @@ export function livePredict(devnet: string, trusted: string, kora: StreamSponsor
         return deliver(wallet, tx);
       };
       /** What `prepare` simulated, signed by the Trader, co-signed by the sponsor and confirmed. */
-      const sponsorAndSend = async <T extends { unsignedWire: string }>(prepare: (request: Parameters<typeof prepareClaim>[1]) => Promise<T>) => {
+      const sponsorAndSend = async <T extends { unsignedWire: string }>(prepare: (request: Parameters<typeof prepareRedeemPairs>[1]) => Promise<T>) => {
         const payer = await getStreamFeePayer(sponsor, wallet);
         const blockhash = await getBlockhash();
         const prepared = await prepare({ signer: wallet, feePayer: payer, market, collateralMint, blockhash });
@@ -140,8 +140,9 @@ export function livePredict(devnet: string, trusted: string, kora: StreamSponsor
         if (a.source.outcome === "split" && !a.source.report?.topUp) throw new Error("The Crank is still taking the Split snapshot.");
         const winner = account.winningSide === 1 ? account.yesMint : account.noMint;
         if (tokenAmount(await port.getAccountData(await tokenAta(wallet, winner))) <= 0n) throw new Error("You have no winning shares to claim here.");
-        await sponsorAndSend(async request => ({ unsignedWire: await prepareClaim(port, request) }));
-        return "Demo USDC claim confirmed.";
+        const terms = await timed("claim terms", kora.getClaimTerms(wallet, market)); // before the blockhash, which ages
+        const { amount } = await sponsorAndSend(request => prepareClaim(port, { ...request, terms }));
+        return `Demo claim confirmed: ${usd(Number(amount) / 1_000_000)}.`;
       }
       if (a.type === "redeem-pairs") {
         if (account.resolved) throw new Error("This demo market has settled. Claim instead.");

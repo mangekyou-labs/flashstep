@@ -1,6 +1,8 @@
-import { type Address, address, generateKeyPairSigner, getAddressEncoder } from "@solana/kit";
+import {
+  type Address, address, generateKeyPairSigner, getAddressEncoder, getBase64Encoder, getCompiledTransactionMessageDecoder, getTransactionDecoder,
+} from "@solana/kit";
 import { describe, expect, it } from "vitest";
-import { JITO_DONT_FRONT, type SimulationPort, prepareRedeemPairs, prepareTrade, noMintPda, tokenAta, TradeRefused, yesMintPda, walletSupportsDevnet, DEVNET_CHAIN, assertTrustedRpc } from "../src/index.ts";
+import { type ClaimTerms, JITO_DONT_FRONT, prepareClaim, type SimulationPort, prepareRedeemPairs, prepareTrade, noMintPda, tokenAta, TradeRefused, yesMintPda, walletSupportsDevnet, DEVNET_CHAIN, assertTrustedRpc } from "../src/index.ts";
 
 const MINT = address("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
 const BLOCKHASH = { blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k", lastValidBlockHeight: 100n };
@@ -19,6 +21,7 @@ function port(over: Partial<SimulationPort> & { rate?: number } = {}): Simulatio
     async getAccountData() {
       return tokenBytes(1_000n); // the Trader already holds 1000 base units of the output token
     },
+    getLamports: async () => 0n,
     async simulate(wire, watch) {
       const raw = Buffer.from(wire, "base64");
       // the swap's data is the only instruction data of 25 bytes: disc 8, direction 1, in 8, min 8
@@ -28,8 +31,8 @@ function port(over: Partial<SimulationPort> & { rate?: number } = {}): Simulatio
       const minOut = raw.readBigUInt64LE(at / 2 + 17);
       sims.push({ minOutput: minOut, watch });
       const out = BigInt(Math.floor(Number(amountIn) * (over.rate ?? 2)));
-      if (minOut > out) return { err: { InstructionError: [1, { Custom: 6012 }] }, logs: ["SlippageExceeded"], unitsConsumed: 100_000, accounts: [] };
-      return { err: null, logs: [], unitsConsumed: 150_000, accounts: [tokenBytes(1_000n + out)] };
+      if (minOut > out) return { err: { InstructionError: [1, { Custom: 6012 }] }, logs: ["SlippageExceeded"], unitsConsumed: 100_000, accounts: [], lamports: [] };
+      return { err: null, logs: [], unitsConsumed: 150_000, accounts: [tokenBytes(1_000n + out)], lamports: [] };
     },
     ...over,
   };
@@ -66,7 +69,7 @@ describe("preparing a Stream trade", () => {
   it("refuses when the simulation errors, and says why", async () => {
     const p = port({
       async simulate() {
-        return { err: { InstructionError: [1, { Custom: 6003 }] }, logs: ["Program log: InsufficientLiquidity"], unitsConsumed: 0, accounts: [] };
+        return { err: { InstructionError: [1, { Custom: 6003 }] }, logs: ["Program log: InsufficientLiquidity"], unitsConsumed: 0, accounts: [], lamports: [] };
       },
     });
     await expect(prepareTrade(p, await base())).rejects.toBeInstanceOf(TradeRefused);
@@ -78,7 +81,7 @@ describe("preparing a Stream trade", () => {
     const inner = port();
     const p = port({
       async simulate(w, watch) {
-        return ++n === 1 ? inner.simulate(w, watch) : { err: "BlockhashNotFound", logs: [], unitsConsumed: 0, accounts: [] };
+        return ++n === 1 ? inner.simulate(w, watch) : { err: "BlockhashNotFound", logs: [], unitsConsumed: 0, accounts: [], lamports: [] };
       },
     });
     await expect(prepareTrade(p, await base())).rejects.toBeInstanceOf(TradeRefused);
@@ -120,7 +123,7 @@ describe("preparing a pair redemption", () => {
     const simulated: string[] = [];
     const p = port({
       getAccountData: async a => { const n = held.get(a); return n == null ? null : tokenBytes(n); },
-      simulate: async wire => (simulated.push(wire), { err, logs: [], unitsConsumed: 1, accounts: [] }),
+      simulate: async wire => (simulated.push(wire), { err, logs: [], unitsConsumed: 1, accounts: [], lamports: [] }),
     });
     return { simulated, prepared: prepareRedeemPairs(p, { signer: signer.address, feePayer, market, collateralMint: MINT, blockhash: BLOCKHASH }) };
   }
@@ -145,5 +148,59 @@ describe("preparing a pair redemption", () => {
 
   it("refuses to ask for a signature when the simulation fails", async () => {
     await expect((await redeem(5n, 5n, "AccountNotFound")).prepared).rejects.toBeInstanceOf(TradeRefused);
+  });
+});
+
+describe("preparing a claim", () => {
+  const SYSTEM = "11111111111111111111111111111111";
+  async function claim(terms: ClaimTerms, sol: { before: bigint; after: bigint }, err: unknown = null) {
+    const { market, feePayer, signer } = await base();
+    const p = port({
+      getAccountData: async () => tokenBytes(1_000n),
+      getLamports: async () => sol.before,
+      simulate: async () => ({ err, logs: [], unitsConsumed: 1, accounts: [tokenBytes(6_001_000n), null], lamports: [0n, sol.after] }),
+    });
+    return { feePayer, trader: signer.address, market, prepared: prepareClaim(p, { signer: signer.address, feePayer, market, collateralMint: MINT, blockhash: BLOCKHASH, terms }) };
+  }
+  const instructions = (wire: string) => {
+    const m = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(getBase64Encoder().encode(wire)).messageBytes);
+    if (m.version !== 0) throw new Error("expected v0");
+    return m.instructions.map(ix => ({ program: m.staticAccounts[ix.programAddressIndex], accounts: (ix.accountIndices ?? []).map(i => m.staticAccounts[i]), data: Buffer.from(ix.data ?? []) }));
+  };
+
+  it("ends with the refund, from the Trader to the fee payer, and reports the Demo USDC the simulation pays", async () => {
+    const c = await claim({ missing: [], refundLamports: 1_508_950n }, { before: 0n, after: 0n });
+    const { unsignedWire, amount } = await c.prepared;
+    expect(amount).toBe(6_000_000n);
+    const last = instructions(unsignedWire).at(-1)!;
+    expect(last).toMatchObject({ program: SYSTEM, accounts: [c.trader, c.feePayer] });
+    expect(last.data.readUInt32LE(0)).toBe(2);
+    expect(last.data.readBigUInt64LE(4)).toBe(1_508_950n);
+  });
+
+  it("has no transfer when nothing goes back", async () => {
+    const c = await claim({ missing: [], refundLamports: 0n }, { before: 0n, after: 1_508_950n });
+    expect(instructions((await c.prepared).unsignedWire).map(i => i.program)).not.toContain(SYSTEM);
+  });
+
+  it("creates only the outcome accounts that are missing", async () => {
+    const accountsMade = async (missing: ClaimTerms["missing"]) => {
+      const c = await claim({ missing, refundLamports: 0n }, { before: 0n, after: 0n });
+      const made = instructions((await c.prepared).unsignedWire).filter(i => i.program.startsWith("AToken")).map(i => i.accounts[1]);
+      const [yes, no, cash] = await Promise.all([yesMintPda(c.market), noMintPda(c.market), MINT].map(async mint => tokenAta(c.trader, await mint)));
+      return made.map(a => ({ [yes]: "yes", [no]: "no", [cash]: "cash" })[a]);
+    };
+    expect(await accountsMade([])).toEqual(["cash"]);
+    expect(await accountsMade(["no"])).toEqual(["no", "cash"]);
+  });
+
+  it("refuses to ask for a signature when the Trader would end with less SOL than before", async () => {
+    const c = await claim({ missing: [], refundLamports: 1_508_951n }, { before: 10_000_000n, after: 9_999_999n });
+    await expect(c.prepared).rejects.toThrow(/would take SOL from your wallet/);
+  });
+
+  it("refuses when the simulation fails", async () => {
+    const c = await claim({ missing: [], refundLamports: 0n }, { before: 0n, after: 0n }, "AccountNotFound");
+    await expect(c.prepared).rejects.toThrow(/Simulation failed/);
   });
 });

@@ -58,6 +58,11 @@ async function fixture({
       expect(resource).toBe(kora);
       return success({ signer_address: payer.address });
     }
+    if (method === "getClaimTerms") {
+      expect(resource).toBe(kora);
+      expect(params).toEqual({ trader: trader.address, market });
+      return success({ missing: [], refund_lamports: "1508950" });
+    }
     if (method === "signTransaction") {
       expect(resource).toBe(kora);
       expect(params.signer_key).toBe(payer.address);
@@ -81,7 +86,9 @@ async function fixture({
         return success(context({ blockhash, lastValidBlockHeight: 100 }));
       case "simulateTransaction":
         simulated.push(params[0]);
-        return success(context({ err: null, logs: [], unitsConsumed: 1, accounts: [{ data: tokenData(9_000_000n) }] }));
+        return success(context({ err: null, logs: [], unitsConsumed: 1, accounts: [{ data: tokenData(settled ? 15_500_000n : 9_000_000n), lamports: 1 }, ...(settled ? [null] : [])] }));
+      case "getBalance":
+        return success(context(0));
       case "getBlockHeight":
         return success(1);
       case "getSignatureStatuses": {
@@ -121,13 +128,15 @@ afterEach(() => {
 });
 
 describe("live Phase 1 Stream transactions", () => {
-  it("claims using the sponsored, simulated message and submits the two signatures to the trusted RPC", async () => {
+  it("claims using the sponsored, simulated message, giving the rent back, and says what the simulation paid", async () => {
     const f = await fixture({ settled: true });
-    await expect(livePredict(devnet, trusted, f.sponsor, DEVNET_MUSDC)(f.action)).resolves.toBe("Demo USDC claim confirmed.");
+    await expect(livePredict(devnet, trusted, f.sponsor, DEVNET_MUSDC)(f.action)).resolves.toBe("Demo claim confirmed: $6.50.");
     const tx = decode(f.submitted[0]);
     expect(tx.messageBytes).toEqual(decode(f.simulated[0]).messageBytes);
     expect(tx.signatures[f.payer.address]).not.toBeNull();
     expect(tx.signatures[f.trader.address]).not.toBeNull();
+    const wire = Buffer.from(f.submitted[0], "base64");
+    expect(wire.readBigUInt64LE(wire.length - 9)).toBe(1_508_950n); // the transfer comes last, before the empty lookup table list
   });
 
   it("redeems the smaller side in pairs, days after the end, showing its steps and what it paid", async () => {

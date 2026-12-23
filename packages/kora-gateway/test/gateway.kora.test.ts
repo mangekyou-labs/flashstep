@@ -17,6 +17,8 @@ import {
 } from "@solana/kit";
 import { afterAll, describe, expect, it } from "vitest";
 import { createBudget } from "../src/budget.ts";
+import { gatewayChain } from "../src/chain.ts";
+import { claimTermsReader } from "../src/claim-terms.ts";
 import { streamMarketCatalog } from "../src/catalog.ts";
 import { type GatewayConfig, startGateway } from "../src/gateway.ts";
 import { MEMO_PROGRAM, PRIVY_CHECK_MEMO } from "../src/vet.ts";
@@ -50,7 +52,8 @@ async function gateway(koraUrl: string, allowMemo: boolean, w: Pick<Awaited<Retu
     port: 0, koraUrl, koraApiKey: apiKey, payer, allowedOrigins: ["https://game.example"], collateralMint: DEMO_MINT, maxComputeUnits: STREAM_TRADE_COMPUTE_UNITS, allowMemo,
     findMarket: async () => null, budget: createBudget({ perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, perWalletAtas: 9, windowSecs: 3600 }),
     authenticate: createPrivyVerifier({ appId: APP_ID, verificationKey: keys.pem }), accountExists: async () => false,
-    tokenBalance: async () => 0n, now: () => Date.now() / 1000, ...live,
+    tokenBalance: async () => 0n, now: () => Date.now() / 1000,
+    claimTerms: claimTermsReader({ payer, chain: gatewayChain(rpcUrl), now: () => Date.now() / 1000 }), ...live,
   });
   servers.push(server);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -227,7 +230,15 @@ describe.skipIf(!url || !memoUrl)("against a real Kora", () => {
     // The market is settled at last, and what was left over is claimed.
     await crank([await resolveMarketIx({ signer: authority.address, market, side: yes > no ? "Yes" : "No" })]);
     expect(decodeMarket((await chain.getAccountData(market))!).resolved).toBe(true);
-    await sponsored(await prepareClaim(port, await request()));
+    const outcomeRent = (await Promise.all([yesMint, noMint].map(async mint => (await rpc.getBalance(await tokenAta(trader.address, mint)).send()).value))).reduce((sum, rent) => sum + rent, 0n);
+    const terms = await g.sponsor.getClaimTerms(trader.address, market);
+    expect(terms).toEqual({ missing: [], refundLamports: outcomeRent });
+    const sponsorBefore = (await rpc.getBalance(g.payer).send()).value;
+    const claim = await prepareClaim(port, { ...await request(), terms });
+    expect(claim.amount).toBe(yes > no ? yes - no : no - yes);
+    await sponsored(claim.unsignedWire);
+    expect((await rpc.getBalance(trader.address).send()).value).toBe(0n); // the rent went back to the sponsor
+    expect((await rpc.getBalance(g.payer).send()).value).toBe(sponsorBefore + outcomeRent - 10_000n);
     expect(await balance(trader.address, DEMO_MINT)).toBe(cash + pairs + (yes > no ? yes - no : no - yes));
     await rm(dir, { recursive: true, force: true });
   });

@@ -15,18 +15,20 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
   type TransactionSigner,
 } from "@solana/kit";
-import { claimWinningsIx, createAtaIdempotentIx, noMintPda, redeemPairIx, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda } from "./instructions.ts";
+import { claimInstructions, type ClaimTerms } from "./claim.ts";
+import { createAtaIdempotentIx, noMintPda, redeemPairIx, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda } from "./instructions.ts";
 import { DEFAULT_TOLERANCE_BPS, minOutput } from "./rules.ts";
 import { assertDistinctFeePayer } from "./sponsor.ts";
 
-/** How the ticket sees the chain: one read and one simulation. A real adapter is `rpcSimulationPort`. */
+/** How the ticket sees the chain: reads and one simulation. A real adapter is `rpcSimulationPort`. */
 export type SimulationPort = {
   getAccountData(a: Address): Promise<Uint8Array | null>;
+  getLamports(a: Address): Promise<bigint>;
   /** Simulate an unsigned wire transaction (`sigVerify: false`) and return the post-state of `watch`. */
   simulate(
     wireBase64: string,
     watch: Address[],
-  ): Promise<{ err: unknown | null; logs: string[]; unitsConsumed: number; accounts: (Uint8Array | null)[] }>;
+  ): Promise<{ err: unknown | null; logs: string[]; unitsConsumed: number; accounts: (Uint8Array | null)[]; lamports: bigint[] }>;
 };
 
 export class TradeRefused extends Error {
@@ -141,8 +143,19 @@ async function prepareAction(port: SimulationPort, a: HolderRequest, action: Ins
   return wire;
 }
 
-export async function prepareClaim(port: SimulationPort, a: HolderRequest): Promise<string> {
-  return prepareAction(port, a, await claimWinningsIx(a));
+/**
+ * A claim on the gateway's `terms`, simulated. `amount` is the Demo USDC the simulation pays. Refuses if the Trader
+ * would end with less SOL than they have now, whatever the gateway asked for.
+ */
+export async function prepareClaim(port: SimulationPort, a: HolderRequest & { terms: ClaimTerms }): Promise<{ unsignedWire: string; amount: bigint }> {
+  assertDistinctFeePayer(a.feePayer, a.signer);
+  const cash = await tokenAta(a.signer, a.collateralMint);
+  const [cashBefore, solBefore] = await Promise.all([port.getAccountData(cash).then(tokenAmount), port.getLamports(a.signer)]);
+  const { wire } = buildUnsigned(a.feePayer, a.blockhash, await claimInstructions({ ...a, computeUnits: STREAM_TRADE_COMPUTE_UNITS }));
+  const sim = await port.simulate(wire, [cash, a.signer]);
+  if (sim.err) throw new TradeRefused(`Simulation failed: ${reason(sim.err, sim.logs)}`, sim.err, sim.logs);
+  if (sim.lamports[1] === undefined || sim.lamports[1] < solBefore) throw new TradeRefused("This claim would take SOL from your wallet. Nothing was signed.", null, sim.logs);
+  return { unsignedWire: wire, amount: tokenAmount(sim.accounts[0] ?? null) - cashBefore };
 }
 
 /** Redeems every pair the Trader holds: the smaller of their YES and NO balances. The rest of the larger side stays with them. */

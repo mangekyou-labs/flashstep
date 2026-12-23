@@ -5,7 +5,7 @@ import { startGateway } from "../src/gateway.ts";
 import { createBudget } from "../src/budget.ts";
 import { STREAM_TRADE_COMPUTE_UNITS } from "@flashstep/predict-client";
 import { createPrivyVerifier } from "../src/privy.ts";
-import { world } from "./helpers.ts";
+import { TERMS, world } from "./helpers.ts";
 import { APP_ID, mintIdentityToken, privyKeys } from "./privy-token.ts";
 
 const ORIGIN = "https://game.example";
@@ -16,7 +16,7 @@ type KoraCall = { method: string; params: Record<string, unknown>; apiKey: strin
 const keys = privyKeys();
 const LIMITS = { perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, perWalletAtas: 9, windowSecs: 3600 };
 
-async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof createBudget>[0]; koraDown?: boolean; koraPayer?: string; markets?: "none"; existing?: boolean; now?: number; resolved?: boolean; holds?: [yes: bigint, no: bigint] } = {}) {
+async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof createBudget>[0]; koraDown?: boolean; koraPayer?: string; markets?: "none"; existing?: boolean; now?: number; resolved?: boolean; holds?: [yes: bigint, no: bigint]; termsFail?: string } = {}) {
   const w = await world();
   const calls: KoraCall[] = [];
   const kora: typeof fetch = async (_url, init) => {
@@ -36,6 +36,7 @@ async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof cre
     authenticate: createPrivyVerifier({ appId: APP_ID, verificationKey: keys.pem }),
     accountExists: async () => over.existing ?? false,
     tokenBalance: await w.holding(...(over.holds ?? [0n, 0n])),
+    claimTerms: async () => { if (over.termsFail) throw new Error(over.termsFail); return TERMS; },
     now: () => over.now ?? 1_000,
   });
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -92,6 +93,21 @@ describe("the sponsorship gateway", () => {
     expect((await sign(stuck, await stuck.w.redeem(10_057_136n))).error.message).toContain("more pairs than the Trader holds");
     expect((await sign(stuck, await stuck.w.trade())).error.message).toContain("no longer takes trades");
     expect(stuck.calls.length).toBe(signed); // Kora was not asked
+  });
+
+  it("tells a Trader their claim's terms, and only their own, on a resolved Stream market, without asking Kora", async () => {
+    const g = await boot({ resolved: true });
+    const params = { trader: g.w.trader.address, market: g.w.market.address };
+    expect((await g.rpc("getClaimTerms", params)).body.result).toEqual({ missing: [], refund_lamports: "1508950" });
+    expect((await g.rpc("getClaimTerms", { ...params, trader: g.w.authority.address })).body.error.message).toContain("not the embedded wallet");
+    expect((await g.rpc("getClaimTerms", { ...params, market: g.w.authority.address })).body.error.message).toContain("not a resolved Stream market");
+    expect((await g.rpc("getClaimTerms", { ...params, market: "nonsense" })).body.error.code).toBe(-32602);
+    expect((await g.rpc("getClaimTerms", params, { origin: ORIGIN })).body.error.code).toBe(-32001);
+    expect(g.calls).toEqual([]);
+    const early = await boot();
+    expect((await early.rpc("getClaimTerms", { trader: early.w.trader.address, market: early.w.market.address })).body.error.message).toContain("not a resolved Stream market");
+    const empty = await boot({ resolved: true, termsFail: "there is nothing to claim" });
+    expect((await empty.rpc("getClaimTerms", { trader: empty.w.trader.address, market: empty.w.market.address })).body.error.message).toBe("Not sponsored: there is nothing to claim");
   });
 
   it("refuses a signer_key that is not the pinned payer", async () => {

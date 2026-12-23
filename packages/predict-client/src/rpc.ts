@@ -13,6 +13,7 @@ export function rpcSimulationPort(url: string): SimulationPort {
       const { value } = await rpc.getAccountInfo(a, { encoding: "base64", commitment: "confirmed" }).send(abort());
       return value ? b64(value.data[0]) : null;
     },
+    getLamports: async a => (await rpc.getBalance(a, { commitment: "confirmed" }).send(abort())).value,
     async simulate(wire, watch) {
       const { value } = await rpc
         .simulateTransaction(wire as never, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: false, commitment: "confirmed", accounts: { addresses: watch, encoding: "base64" } })
@@ -22,6 +23,7 @@ export function rpcSimulationPort(url: string): SimulationPort {
         logs: [...(value.logs ?? [])],
         unitsConsumed: Number(value.unitsConsumed ?? 0),
         accounts: (value.accounts ?? []).map(a => (a ? b64(a.data[0]) : null)),
+        lamports: (value.accounts ?? []).map(a => a?.lamports ?? 0n),
       };
     },
   };

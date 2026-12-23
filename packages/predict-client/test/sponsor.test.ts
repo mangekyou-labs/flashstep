@@ -48,6 +48,18 @@ describe("the browser's Kora sponsor", () => {
   });
 });
 
+describe("a claim's terms", () => {
+  const ask = (result: unknown) => koraStreamSponsor("https://kora.example", recorder(result).fetchFn).getClaimTerms(PAYER as never, PAYER as never);
+
+  it("are read from the gateway", async () => {
+    expect(await ask({ missing: ["no"], refund_lamports: "1508950" })).toEqual({ missing: ["no"], refundLamports: 1_508_950n });
+  });
+
+  it.each([{}, { missing: [], refund_lamports: 5 }, { missing: [], refund_lamports: "-5" }, { missing: ["usdc"], refund_lamports: "5" }, { refund_lamports: "5" }])("are refused when malformed: %j", async result => {
+    await expect(ask(result)).rejects.toThrow(/invalid/);
+  });
+});
+
 describe("the sign-in token", () => {
   it("says the check failed, not that the Trader is signed out, when Privy errors", async () => {
     const sponsor = koraStreamSponsor("https://sponsor.example", fetch, async () => { throw new Error("Too many requests"); });

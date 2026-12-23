@@ -2,6 +2,7 @@ import {
   type Address, getBase64EncodedWireTransaction, getBase64Encoder, getCompiledTransactionMessageDecoder,
   getPublicKeyFromAddress, getTransactionDecoder, isAddress, verifySignature,
 } from "@solana/kit";
+import type { ClaimTerms } from "./claim.ts";
 import { DEVNET_CHAIN } from "./wallet.ts";
 import { within } from "./within.ts";
 
@@ -9,6 +10,9 @@ export type StreamSponsor = {
   getFeePayer(): Promise<Address>;
   coSign(feePayer: Address, walletSignedWire: string): Promise<string>;
 };
+
+/** A sponsor that also says what a claim must give back to it. */
+export type ClaimSponsor = StreamSponsor & { getClaimTerms(trader: Address, market: Address): Promise<ClaimTerms> };
 
 export const SPONSOR_UNAVAILABLE = "Demo fee sponsorship is unavailable.";
 
@@ -26,11 +30,11 @@ function sameBytes(a: ArrayLike<number>, b: ArrayLike<number>) {
 }
 
 /**
- * The browser-facing Kora endpoint only discovers a payer and co-signs. The caller owns submission.
+ * The browser-facing Kora endpoint only discovers a payer, states a claim's terms and co-signs. The caller owns submission.
  * `getAuthToken` returns the signed-in user's Privy identity token (null when signed out). The gateway checks it, and
  * that the Trader is the user's own embedded wallet, before it sponsors anything.
  */
-export function koraStreamSponsor(url: string, fetchFn: typeof fetch = fetch, getAuthToken?: () => Promise<string | null>): StreamSponsor {
+export function koraStreamSponsor(url: string, fetchFn: typeof fetch = fetch, getAuthToken?: () => Promise<string | null>): ClaimSponsor {
   async function call(id: number, method: string, params: [] | Record<string, string | boolean>) {
     const token = getAuthToken ? await within(10_000, SIGN_IN_UNCHECKED, getAuthToken().catch(() => { throw new Error(SIGN_IN_UNCHECKED); })) : undefined;
     if (token === null) throw new Error("Sign in to use the demo fee sponsor.");
@@ -62,6 +66,13 @@ export function koraStreamSponsor(url: string, fetchFn: typeof fetch = fetch, ge
         throw new Error(`${SPONSOR_UNAVAILABLE} Kora returned an invalid fee payer.`);
       }
       return payer;
+    },
+    async getClaimTerms(trader, market) {
+      const { missing, refund_lamports: refund } = await call(3, "getClaimTerms", { trader, market });
+      if (!Array.isArray(missing) || !missing.every(side => side === "yes" || side === "no") || typeof refund !== "string" || !/^\d{1,19}$/.test(refund)) {
+        throw new Error(`${SPONSOR_UNAVAILABLE} Its answer about this claim is invalid.`);
+      }
+      return { missing, refundLamports: BigInt(refund) };
     },
     async coSign(payer, walletSignedWire) {
       const { signed_transaction: wire, signer_pubkey: signer } = await call(2, "signTransaction", {

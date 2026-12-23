@@ -11,7 +11,7 @@ import {
   verifySignature,
 } from "@solana/kit";
 import {
-  claimWinningsIx, createAtaIdempotentIx, noMintPda, PREDICT_PROGRAM, redeemPairIx, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda,
+  claimInstructions, type ClaimTerms, createAtaIdempotentIx, noMintPda, PREDICT_PROGRAM, redeemPairIx, setComputeUnitLimitIx, swapIx, type SwapDirection, tokenAta, yesMintPda,
 } from "@flashstep/predict-client";
 
 /** A market the gateway knows to be a current Stream market, as read from the chain. */
@@ -28,6 +28,8 @@ export type VetContext = {
   findMarket(market: Address): Promise<StreamMarket | null>;
   /** Base units a token account holds on chain, 0 if it does not exist. Read only for a pair redemption. */
   tokenBalance(tokenAccount: Address): Promise<bigint>;
+  /** What a claim must look like, and what it gives back. Throws, in words for the Trader, if there is no claim to make. */
+  claimTerms(trader: Address, market: Address): Promise<ClaimTerms>;
   /** Unix seconds. Buys and sells stop at the market's end, and redemptions start there. */
   now: number;
 };
@@ -102,14 +104,15 @@ function vetMemo({ tx, trader, blockhash }: Decoded, ctx: VetContext): Vetted {
 
 /** Step 3: a Predict buy, sell, claim or pair redemption, rebuilt with the real builders and compared byte for byte. */
 async function vetPredict({ tx, trader, ixs, blockhash }: Decoded, ctx: VetContext): Promise<Vetted> {
-  const last = ixs.at(-1);
-  if (ixs.length !== 5 || !last || last.program !== PREDICT_PROGRAM) return no("the transaction is not a Predict buy, sell, claim or pair redemption");
+  // The rebuilt message settles the order and number of instructions. This only finds the one that says what it is.
+  const predict = ixs.find(ix => ix.program === PREDICT_PROGRAM);
+  if (!predict) return no("the transaction is not a Predict buy, sell, claim or pair redemption");
   const [limit] = ixs;
   if (limit.program !== COMPUTE_BUDGET || limit.data.length !== 5 || limit.data[0] !== 2) return no("the first instruction must set the compute unit limit");
   const units = new DataView(limit.data.buffer, limit.data.byteOffset).getUint32(1, true);
   if (units > ctx.maxComputeUnits) return no("the compute unit limit is above the allowed bound");
 
-  const marketAddress = last.accounts[1];
+  const marketAddress = predict.accounts[1];
   const market = marketAddress ? await ctx.findMarket(marketAddress) : null;
   // Defence in depth: the catalog already refuses other collateral, and the rebuilt message below is pinned to ctx.collateralMint.
   if (!market || market.collateralMint !== ctx.collateralMint) return no("the market is not a current Stream market");
@@ -119,35 +122,37 @@ async function vetPredict({ tx, trader, ixs, blockhash }: Decoded, ctx: VetConte
 
   let kind: "buy" | "sell" | "claim" | "redeem";
   let pairs = 0n;
-  let action: Instruction;
-  if (startsWith(last.data, DISC_SWAP)) {
-    if (last.data.length !== 25) return no("the swap data is malformed");
-    const direction = DIRECTIONS[last.data[8]];
+  let expectedIxs: Instruction[];
+  if (startsWith(predict.data, DISC_SWAP)) {
+    if (predict.data.length !== 25) return no("the swap data is malformed");
+    const direction = DIRECTIONS[predict.data[8]];
     if (!direction) return no("the swap direction is unknown");
     if (market.resolved || ctx.now >= market.endTs) return no("this market no longer takes trades");
-    const view = new DataView(last.data.buffer, last.data.byteOffset);
+    const view = new DataView(predict.data.buffer, predict.data.byteOffset);
     kind = direction.startsWith("Usdc") ? "buy" : "sell";
-    action = await swapIx({
+    expectedIxs = [...setup, await swapIx({
       signer: trader, market: market.market, direction, amountIn: view.getBigUint64(9, true), minOutput: view.getBigUint64(17, true),
       creator: market.authority, collateralMint: ctx.collateralMint,
-    });
-  } else if (startsWith(last.data, DISC_CLAIM)) {
+    })];
+  } else if (startsWith(predict.data, DISC_CLAIM)) {
     if (!market.resolved) return no("this market is not resolved, so there is nothing to claim");
     kind = "claim";
-    action = await claimWinningsIx({ signer: trader, market: market.market, collateralMint: ctx.collateralMint });
-  } else if (startsWith(last.data, DISC_REDEEM)) {
-    if (last.data.length !== 16) return no("the redemption data is malformed");
+    const terms = await ctx.claimTerms(trader, market.market).catch((e: Error) => e);
+    if (terms instanceof Error) return no(terms.message);
+    expectedIxs = await claimInstructions({ signer: trader, feePayer: ctx.payer, market: market.market, collateralMint: ctx.collateralMint, computeUnits: units, terms });
+  } else if (startsWith(predict.data, DISC_REDEEM)) {
+    if (predict.data.length !== 16) return no("the redemption data is malformed");
     if (market.resolved) return no("this market is resolved, so claim instead of redeeming pairs");
     if (ctx.now < market.endTs) return no("this market has not ended, so its pairs cannot be redeemed yet");
-    pairs = new DataView(last.data.buffer, last.data.byteOffset).getBigUint64(8, true);
+    pairs = new DataView(predict.data.buffer, predict.data.byteOffset).getBigUint64(8, true);
     if (pairs === 0n) return no("a redemption must be of at least one base unit");
     kind = "redeem";
-    action = await redeemPairIx({ signer: trader, market: market.market, collateralMint: ctx.collateralMint, amount: pairs });
+    expectedIxs = [...setup, await redeemPairIx({ signer: trader, market: market.market, collateralMint: ctx.collateralMint, amount: pairs })];
   } else {
     return no("only swap, claim_winnings and redeem_pair are sponsored");
   }
 
-  const expected = compile(ctx.payer, blockhash, [...setup, action]);
+  const expected = compile(ctx.payer, blockhash, expectedIxs);
   if (!sameBytes(expected, tx.messageBytes)) return no("the transaction is not the exact transaction the Game Day builders produce for this Trader");
   const atas = await Promise.all([yesMint, noMint, ctx.collateralMint].map(mint => tokenAta(trader, mint)));
   if (kind === "redeem") {

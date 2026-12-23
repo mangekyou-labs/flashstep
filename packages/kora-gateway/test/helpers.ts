@@ -2,7 +2,7 @@ import {
   address, type Address, type Blockhash, generateKeyPairSigner, getBase64EncodedWireTransaction, getTransactionDecoder, partiallySignTransaction,
   type KeyPairSigner,
 } from "@solana/kit";
-import { FAUCET_DEMO_MINT, prepareClaim, prepareRedeemPairs, STREAM_TRADE_COMPUTE_UNITS, prepareTrade, type SimulationPort, type SwapDirection, tokenAta, noMintPda, yesMintPda } from "@flashstep/predict-client";
+import { type ClaimTerms, FAUCET_DEMO_MINT, prepareClaim, prepareRedeemPairs, STREAM_TRADE_COMPUTE_UNITS, prepareTrade, type SimulationPort, type SwapDirection, tokenAta, noMintPda, yesMintPda } from "@flashstep/predict-client";
 import type { StreamMarket } from "../src/vet.ts";
 
 /** The Phase 1 Demo USDC mint. The gateway takes it from config, so tests pass it in like the operator would. */
@@ -20,13 +20,17 @@ export const port: SimulationPort = {
   async getAccountData() {
     return tokenBytes(0n);
   },
+  getLamports: async () => 0n,
   async simulate(wire) {
     const raw = Buffer.from(wire, "base64");
     const at = raw.toString("hex").indexOf("f8c69e91e17587c8");
     const amountIn = at < 0 ? 0n : raw.readBigUInt64LE(at / 2 + 9);
-    return { err: null, logs: [], unitsConsumed: 150_000, accounts: [tokenBytes(amountIn * 2n)] };
+    return { err: null, logs: [], unitsConsumed: 150_000, accounts: [tokenBytes(amountIn * 2n)], lamports: [0n, 0n] };
   },
 };
+
+/** The rent of both outcome accounts, as Devnet charged it on 2026-12-22. */
+export const TERMS: ClaimTerms = { missing: [], refundLamports: 1_508_950n };
 
 export async function world() {
   const [payer, trader, authority, market] = await Promise.all(Array.from({ length: 4 }, () => generateKeyPairSigner()));
@@ -40,7 +44,8 @@ export async function world() {
       signer: trader, feePayer: over.feePayer ?? payer.address, market: market.address, creator: authority.address, collateralMint: DEMO_MINT,
       direction, amountIn: over.amountIn ?? 5_000_000n, blockhash: BLOCKHASH,
     })).unsignedWire;
-  const claim = () => prepareClaim(port, { signer: trader.address, feePayer: payer.address, market: market.address, collateralMint: DEMO_MINT, blockhash: BLOCKHASH });
+  const claim = async (terms = TERMS) =>
+    (await prepareClaim(port, { signer: trader.address, feePayer: payer.address, market: market.address, collateralMint: DEMO_MINT, blockhash: BLOCKHASH, terms })).unsignedWire;
   /** A redemption of `amount` pairs from the real builder, which takes the amount from the balances it reads. */
   const redeem = async (amount: bigint) =>
     (await prepareRedeemPairs({ ...port, getAccountData: async () => tokenBytes(amount) }, { signer: trader.address, feePayer: payer.address, market: market.address, collateralMint: DEMO_MINT, blockhash: BLOCKHASH })).unsignedWire;
@@ -56,6 +61,7 @@ export async function world() {
     allowMemo: false,
     findMarket: async (a: Address) => markets.find(m => m.market === a) ?? null,
     tokenBalance: async (_a: Address) => 0n,
+    claimTerms: async (_trader: Address, _market: Address) => TERMS,
     now: 1_000,
   });
   return { payer, trader, authority, market, stream, sign, trade, claim, redeem, holding, ctx };

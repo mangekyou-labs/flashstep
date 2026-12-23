@@ -1,9 +1,10 @@
 /**
  * The browser-facing sponsorship gateway. It speaks Kora's JSON-RPC for exactly two methods, `getPayerSigner` and
  * `signTransaction`, forwards them to a private Kora with the API key kept here, and signs nothing it has not vetted.
+ * It answers one method itself, `getClaimTerms`: what a Trader's claim must give back to the sponsor.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { Address } from "@solana/kit";
+import { type Address, isAddress } from "@solana/kit";
 import type { Config } from "./config.ts";
 import type { createBudget } from "./budget.ts";
 import { record } from "./json.ts";
@@ -20,6 +21,7 @@ export type GatewayConfig = Pick<Config, "port" | "koraUrl" | "koraApiKey" | "pa
   accountExists(a: Address): Promise<boolean>;
   /** The base units a token account holds, 0 if it does not exist. Throws if the chain cannot be read. */
   tokenBalance: VetContext["tokenBalance"];
+  claimTerms: VetContext["claimTerms"];
   /** Unix seconds. */
   now: () => number;
   fetchFn?: typeof fetch;
@@ -82,7 +84,7 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
     if (params.signer_key !== pin) throw new RpcError(-32602, "signer_key must be the payer returned by getPayerSigner");
     const vetted = await vetTransaction(params.transaction, {
       payer: pin, collateralMint: c.collateralMint, maxComputeUnits: c.maxComputeUnits, allowMemo: c.allowMemo, findMarket: c.findMarket,
-      tokenBalance: c.tokenBalance, now: c.now(),
+      tokenBalance: c.tokenBalance, claimTerms: c.claimTerms, now: c.now(),
     });
     if (!vetted.ok) throw new RpcError(-32003, `Not sponsored: ${vetted.reason}`);
     // The Trader is the signer whose signature vetting verified. They must be the user's own embedded wallet.
@@ -99,6 +101,23 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
       reservation.release();
       throw error;
     }
+  }
+
+  /** Only for the Trader's own wallet and a resolved Stream market, so nobody can have the gateway look up anything else. */
+  async function claimTerms(params: unknown, who: PrivyIdentity) {
+    if (!record(params) || typeof params.trader !== "string" || typeof params.market !== "string" || !isAddress(params.trader) || !isAddress(params.market)) {
+      throw new RpcError(-32602, "trader and market are required");
+    }
+    const { trader, market } = params;
+    if (!who.wallets.includes(trader)) throw new RpcError(-32001, "The Trader is not the embedded wallet linked to your account.");
+    const known = await c.findMarket(market).catch(() => {
+      throw new RpcError(-32000, "The market could not be read, try again.");
+    });
+    if (!known?.resolved) throw new RpcError(-32003, "Not sponsored: this is not a resolved Stream market");
+    const terms = await c.claimTerms(trader, market).catch((e: Error) => {
+      throw new RpcError(-32003, `Not sponsored: ${e.message}`);
+    });
+    return { missing: terms.missing, refund_lamports: String(terms.refundLamports) };
   }
 
   const server = createServer(async (req, res) => {
@@ -128,6 +147,7 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
         identify(req.headers.authorization);
         return send(200, { jsonrpc: "2.0", id, result: await payer() });
       }
+      if (message.method === "getClaimTerms") return send(200, { jsonrpc: "2.0", id, result: await claimTerms(message.params, identify(req.headers.authorization)) });
       if (message.method === "signTransaction") return send(200, { jsonrpc: "2.0", id, result: await signTransaction(message.params, identify(req.headers.authorization)) });
       throw new RpcError(-32601, "Method not found");
     } catch (error) {

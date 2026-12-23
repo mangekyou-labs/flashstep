@@ -14,7 +14,8 @@ const tokenBytes = (n: bigint) => {
 };
 const okPort = (): SimulationPort => ({
   getAccountData: async () => tokenBytes(0n),
-  simulate: async () => ({ err: null, logs: [], unitsConsumed: 1, accounts: [tokenBytes(9_000_000n)] }),
+  getLamports: async () => 0n,
+  simulate: async () => ({ err: null, logs: [], unitsConsumed: 1, accounts: [tokenBytes(9_000_000n)], lamports: [] }),
 });
 const BLOCKHASH = { blockhash: "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k", lastValidBlockHeight: 1n };
 
@@ -116,7 +117,7 @@ describe("a Stream trade end to end", () => {
   it("never signs or sends when the simulation fails", async () => {
     const f = await fixture(["solana:devnet"]);
     const a = await args(f);
-    a.port = { ...okPort(), simulate: async () => ({ err: "AccountNotFound", logs: [], unitsConsumed: 0, accounts: [] }) };
+    a.port = { ...okPort(), simulate: async () => ({ err: "AccountNotFound", logs: [], unitsConsumed: 0, accounts: [], lamports: [] }) };
     await expect(executeStreamTrade(a)).rejects.toThrow(/Simulation failed/);
     expect(f.calls).toHaveLength(0);
     expect(f.sent).toHaveLength(0);

@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 **Assignee:** MrSufferer
 
@@ -36,8 +36,27 @@ If historical updates turn out not to work, stop and ask the user. The alternati
 
 ## Acceptance
 
-- [ ] A test stops the Crank through the closing lookback, restarts it more than 30 s after the pin, and the market ends in a Split
-- [ ] The same test with 20 or more Samples and every slice filled, but no finalize, ends in the real YES or NO
-- [ ] A missed opening Reading also reaches a defined end, and the test says which
-- [ ] The app shows "Split: too few Samples", and the Check agrees
+- [x] A test stops the Crank through the closing lookback, restarts it more than 30 s after the pin, and the market ends in a Split
+- [x] The same test with 20 or more Samples and every slice filled, but no finalize, ends in the real YES or NO
+- [x] A missed opening Reading also reaches a defined end, and the test says which
+- [x] The app shows "Split: too few Samples", and the Check agrees
 - [ ] On Devnet, market `17979414330001` settles this way. Its closing Reading is `ERGeWzVeSRNsQQA1ifVVz4qB9dwykQrRho4MJHpYwX6g`, with 0 Samples. The Trader `F1NqKzJtMYQoyVSsSvUQMef6okwSNkdw8bDXAqpnhP3S` holds 10.451584 YES there. If the shares were redeemed first (ticket 33), use another market
+
+## Progress, 2026-12-23
+
+Built and reviewed on `ticket/31`. Not deployed. The Devnet settlement is the one open step: it needs the new Crank image and signs Devnet transactions, so the user must approve it.
+
+- **Where the signed price comes from:** not Pyth's API. Hermes and Benchmarks have needed a key since 2026-08-26, and plans with API access start at about $119 a month (pyth.network/pricing, 2026-12-23). Instead the Crank reads the sponsored feed's own update back from Solana's transaction history: the VAA from one transaction, the price message from the next. It posts it, finalizes and closes both accounts, for transaction fees only. `CRANK_READ_RPC` must still hold the history from around the pin.
+- **Checked on Devnet, read only:** a usable update was found for the pin of `17979414330001`, published 8 s after it.
+- **A missed opening Reading** ends in a Split. The market is never seeded, so nobody holds shares. An opening Reading finalized more than 2 minutes late, even with all its Samples, also opens no trading, but the market keeps its real result.
+- **A short top-up** signs nothing, alerts, and pays on a later pass once the resolver is funded.
+- **The Check:** proven by unit test for a Reading with no Samples, not end to end on a late-finalized market. The host needs `READINGS_RETAIN_SAMPLE_LOGS=1`.
+- **Also fixed:** `decodeReading` misread every field after the market cap when there was no cap.
+
+**Known limits**
+
+- A Reading stores the mint's supply when it is finalized, not at the pin. For a late Above a market cap Reading, tokens burned in between could change the result. Fixing it needs a program change.
+- A host killed between the two posting transactions leaves a little recoverable rent.
+- The standalone keeper (`keeper-main.ts`) still exits on a short top-up. The Crank host retries.
+
+**To finish:** rebuild and recreate both Crank hosts, after the Trader has redeemed pairs for ticket 33 if that is wanted. Redemption closes once the market settles.

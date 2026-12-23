@@ -23,6 +23,11 @@ const load = async (a: string) => samplesFor(a === "S" ? pin : pin + 300, 41);
 describe("runCheck rereads the Samples and runs the crate", () => {
   it("passes an honest report", async () => expect(await runCheck(checker, report(), load)).toEqual({ ok: true }));
   it("catches a tampered median", async () => expect(await runCheck(checker, report({ medianPrice: 999n }), load)).toEqual({ ok: false, why: "Reading S: median" }));
+  it("agrees with a Reading finalized late with no Samples: the Split stands", async () => {
+    const r = report();
+    r.readings[1] = { ...r.readings[1], sampleCount: 0, emptySlices: 6, medianPrice: 0n, thin: true };
+    expect(await runCheck(checker, r, async a => (a === "S" ? samplesFor(pin, 41) : []))).toEqual({ ok: true });
+  });
   it("reports an unreadable Sample log as an error, not as a disagreement", async () => {
     const r = await runCheck(checker, report(), async () => {
       throw new Error("log closed");

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AlertMonitor, telegramNotifier } from "../src/alerts.ts";
 import { HEARTBEAT_STALE_S } from "../src/heartbeat.ts";
+import { TopUpShort } from "../src/keeper.ts";
 
 const T0 = 1_800_000_000;
 function setup() {
@@ -20,6 +21,17 @@ describe("Telegram alerts", () => {
     await m.flush();
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatch(/empty 5-second slice/);
+  });
+
+  it("says once that a Reading could not be finalized late, and that a Split top-up is short", async () => {
+    const { m, alerts } = setup();
+    for (const attempts of [1, 2]) m.onSamplerEvent("M1", { type: "late-failed", attempts, error: "no signed SOL/USD update found near the pin" });
+    for (let i = 0; i < 2; i++) m.onTopUpShort(new TopUpShort("M1" as never, 5_225_792n, 1_000_000n));
+    await m.flush();
+    expect(alerts).toEqual([
+      expect.stringMatching(/Reading on M1 missed its Pyth price.*no signed SOL\/USD update/),
+      expect.stringMatching(/needs 5\.225792 Demo USDC and the resolver holds 1\.000000\. Fund the resolver/),
+    ]);
   });
 
   it("a slot skipped on purpose (graduation gap) does not make a slice empty", async () => {

@@ -9,6 +9,8 @@ export type Chain = {
   getSlot(): Promise<number>;
   /** The cluster's unix time, from the Clock sysvar. */
   getClockUnix(): Promise<number>;
+  /** Lamports an account of this size must hold. Asked of the cluster: it differs and has changed. */
+  getRent(size: number): Promise<bigint>;
 };
 
 /** A place to send a transaction: one staked (SWQoS) RPC. */
@@ -35,6 +37,7 @@ export function rpcChain(url: string): Chain {
       const fees = await rpc.getRecentPrioritizationFees([...writable]).send(abort());
       return fees.map(f => Number(f.prioritizationFee));
     },
+    getRent: async size => await rpc.getMinimumBalanceForRentExemption(BigInt(size)).send(abort()),
     getSlot: async () => Number(await rpc.getSlot({ commitment: "confirmed" }).send(abort())),
     async getClockUnix() {
       const d = await getAccountData(CLOCK);

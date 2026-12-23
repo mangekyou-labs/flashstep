@@ -71,8 +71,8 @@ export type TopUpConfig = {
   /** Every YES token account's owner and balance as of now (a slot no earlier than the resolve). */
   yesHolders(yesMint: Address, minSlot: number): Promise<{ slot: number; holders: Holder[] }>;
   getSlot(): Promise<number>;
-  /** Stages and submits durable, replayable batches. */
-  payout?(market: Address, batch: number, ixs: Instruction[]): Promise<string>;
+  /** Stages and submits durable, replayable batches. Throws `TopUpShort`, with nothing staged, if `source` holds less than `amount`. */
+  payout?(market: Address, batch: number, ixs: Instruction[], funds: { source: Address; amount: bigint }): Promise<string>;
   store: TopUpStore;
   /** Holders paid per transaction (each also gets a token account made): default 6. */
   batchSize?: number;
@@ -88,6 +88,17 @@ export type TopUpSnapshot = {
   holders: { owner: Address; shares: bigint; paid: bigint; done: boolean; signature?: string }[];
   batchSize?: number;
 };
+/** The resolver's wallet cannot cover the next batch. Nothing was signed, so it goes through once the wallet is funded. */
+export class TopUpShort extends Error {
+  readonly market: Address;
+  readonly needed: bigint;
+  constructor(market: Address, needed: bigint, held: bigint) {
+    super(`Split top-up on ${market} needs ${usdc(needed)} Demo USDC and the resolver holds ${usdc(held)}`);
+    this.market = market;
+    this.needed = needed;
+  }
+}
+const usdc = (units: bigint) => `${units / 1_000_000n}.${String(units % 1_000_000n).padStart(6, "0")}`;
 export type TopUpStore = {
   load(market: Address): Promise<TopUpSnapshot | null>;
   capture?(snapshot: TopUpSnapshot): Promise<TopUpSnapshot>;
@@ -230,7 +241,7 @@ export class MarketKeeper {
         ixs.push(await createAtaIdempotentIx(this.#c.resolver.address, h.owner, this.#mint));
         ixs.push(tokenTransferIx({ source, destination: await tokenAta(h.owner, this.#mint), owner: this.#c.resolver.address, amount: h.paid }));
       }
-      const signature = t.payout ? await t.payout(market, i / size, ixs) : await this.#c.send(ixs);
+      const signature = t.payout ? await t.payout(market, i / size, ixs, { source, amount: batch.reduce((sum, h) => sum + h.paid, 0n) }) : await this.#c.send(ixs);
       for (const h of batch) {
         h.done = true;
         if (signature) h.signature = signature;

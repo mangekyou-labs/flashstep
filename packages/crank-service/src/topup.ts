@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { type Address, createSolanaRpc, getSignatureFromTransaction, getTransactionDecoder, signature, type TransactionSigner } from "@solana/kit";
 import { buildWireTx } from "./tx.ts";
-import type { TopUpConfig, TopUpSnapshot, TopUpStore } from "./keeper.ts";
+import { type TopUpConfig, TopUpShort, type TopUpSnapshot, type TopUpStore } from "./keeper.ts";
 
 /** Every SPL token account of `mint`: owner at byte 32, amount at byte 64 of the 165-byte account. */
 export function rpcYesHolders(url: string) {
@@ -97,10 +97,14 @@ export function rpcSplitPayout(url: string, signer: TransactionSigner, topUpDir:
   const rpc = createSolanaRpc(url);
   const dir = join(topUpDir, "pending");
   const timeout = () => ({ abortSignal: AbortSignal.timeout(5000) });
-  return async (market, batch, ixs) => {
+  return async (market, batch, ixs, funds) => {
     const path = join(dir, `${market}-${batch}.json`);
     let raw = await readIfPresent(path);
     if (raw === null) {
+      // Checked before signing: a journaled batch that cannot be paid would expire and need an operator.
+      const { value: account } = await rpc.getAccountInfo(funds.source, { encoding: "base64", commitment: "confirmed" }).send(timeout());
+      const held = account ? Buffer.from(account.data[0], "base64").readBigUInt64LE(64) : 0n;
+      if (held < funds.amount) throw new TopUpShort(market, funds.amount, held);
       const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send(timeout());
       const wire = await buildWireTx(signer, ixs, blockhash);
       raw = await writeFirst(path, JSON.stringify({ wire, blockHeight: String(blockhash.lastValidBlockHeight) }));

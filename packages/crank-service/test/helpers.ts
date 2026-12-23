@@ -24,7 +24,7 @@ export function encodeReading(o: { market: Address; mint: Address; pinnedAt: num
     b[p] = 1;
     v.setBigUint64(p + 1, o.cap, true);
   }
-  p += 1 + 8 + 8; // has_cap, cap, finalized_at
+  p += 1 + (o.cap !== undefined ? 8 : 0) + 8; // has_cap, cap if any, finalized_at
   if (o.pyth) {
     v.setBigInt64(p, o.pyth.price, true);
     v.setInt32(p + 8, o.pyth.exponent, true);
@@ -56,6 +56,7 @@ export function fakeChain(over: Partial<Chain> = {}): Chain {
     getRecentFees: async () => [0, 100, 200, 300],
     getSlot: async () => 0,
     getClockUnix: async () => 2_000_000_000,
+    getRent: async () => 1_000_000n,
     ...over,
   };
 }

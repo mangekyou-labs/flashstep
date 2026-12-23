@@ -56,15 +56,16 @@ export function decodeReading(d: Uint8Array): ReadingAccount {
   o += 8;
   o += 2; // decimals, mint_authority_revoked
   const hasCap = d[o++] === 1;
-  const cap = v.getBigUint64(o, true);
-  o += 8;
+  // An `Option` without a value is its flag alone, so a Reading with no cap is 8 bytes shorter from here.
+  const cap = hasCap ? v.getBigUint64(o, true) : null;
+  if (hasCap) o += 8;
   o += 8; // finalized_at
   const pythPrice = v.getBigInt64(o, true);
   o += 8;
   const pythExponent = v.getInt32(o, true);
   o += 4;
   const pythPublishTime = Number(v.getBigInt64(o, true));
-  return { market, mint, pinnedAt, openedBy, finalized, samplesClosed, sampleCount, emptySlices, thin, medianPrice, supply, marketCapLamports: hasCap ? cap : null, pythPrice, pythExponent, pythPublishTime };
+  return { market, mint, pinnedAt, openedBy, finalized, samplesClosed, sampleCount, emptySlices, thin, medianPrice, supply, marketCapLamports: cap, pythPrice, pythExponent, pythPublishTime };
 }
 
 /** Pump.fun bonding curve: `complete` flag at byte 48. */

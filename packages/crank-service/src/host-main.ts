@@ -25,9 +25,10 @@ import { advanceMarket, endPinnedAt, type MarketJob, upDownMarketJob } from "./k
 import { streamerIntake } from "./streamer-intake.ts";
 import { advancePair, filePairStore, keeperJob, type PairJob, type PlannedJob } from "./streamer-jobs.ts";
 import { rpcSender } from "./keeper-send.ts";
-import { MarketKeeper } from "./keeper.ts";
+import { MarketKeeper, TopUpShort } from "./keeper.ts";
 import { fileTopUpStore, rpcSplitPayout, rpcYesHolders } from "./topup.ts";
 import { sponsoredFeedSource } from "./pyth.ts";
+import { historyRpc, sponsoredFeedHistory } from "./pyth-history.ts";
 import { Sampler } from "./sampler.ts";
 import { loadSigner } from "./signer.ts";
 
@@ -55,15 +56,20 @@ const endpoints = sendRpcs.map(r => rpcEndpoint(r.name, r.url));
 if (endpoints.length < 2) throw new Error("CRANK_SEND_RPCS needs two staked RPCs");
 const programId = address(need("CRANK_PROGRAM_ID"));
 const samplerSchedule = JSON.parse(readFileSync(need("CRANK_SCHEDULE"), "utf8")) as { market: string; mint: string; pinnedAt: number }[];
+// Shared by every lookback, so late Readings are looked up one at a time.
+const history = sponsoredFeedHistory(historyRpc(need("CRANK_READ_RPC")));
 const startLookback = (l: { market: string; mint: string; pinnedAt: number }) => {
   const sampler = new Sampler({
-    programId, signer: signer as never, chain, endpoints, pyth: sponsoredFeedSource(chain),
+    programId, signer: signer as never, chain, endpoints, pyth: sponsoredFeedSource(chain), history,
     slots: s => slotTicks(chain, s),
     retainSampleLogs: process.env.READINGS_RETAIN_SAMPLE_LOGS === "1",
     feeCapLamports: Number(process.env.CRANK_FEE_CAP_LAMPORTS ?? 2_000_000),
     log: e => alerts.onSamplerEvent(l.market, e),
   });
-  sampler.runLookback({ market: address(l.market), mint: address(l.mint), pinnedAt: l.pinnedAt }).catch(e => log({ sampler: "failed", market: l.market, error: String(e) }));
+  sampler.runLookback({ market: address(l.market), mint: address(l.mint), pinnedAt: l.pinnedAt }).catch(e => {
+    log({ sampler: "failed", market: l.market, error: String(e) });
+    setTimeout(() => startLookback(l), 60_000); // every step can be repeated, and a Reading left unfinished strands its market
+  });
 };
 for (const l of samplerSchedule) startLookback(l);
 
@@ -125,9 +131,15 @@ for (;;) {
         store: pairStore,
         inputs: pairInputs,
         onNotOffered: m => log({ pair: "not-offered", streamId: j.streamId, message: m }),
-      }).catch(e => log({ keeper: "failed", pair: j.lowId, error: String(e) }));
+      }).catch(e => {
+        if (e instanceof TopUpShort) alerts.onTopUpShort(e);
+        log({ keeper: "failed", pair: j.lowId, error: String(e) });
+      });
     }
-    for (const j of jobs) await advanceMarket(keeper, role, j).catch(e => log({ keeper: "failed", market: String(j.marketId), error: String(e) }));
+    for (const j of jobs) await advanceMarket(keeper, role, j).catch(e => {
+      if (e instanceof TopUpShort) alerts.onTopUpShort(e);
+      log({ keeper: "failed", market: String(j.marketId), error: String(e) });
+    });
     await alerts.check(await store.read());
   } catch (e) {
     log({ tick: "failed", error: String(e) }); // the board being unreachable shows to Traders as a stale heartbeat

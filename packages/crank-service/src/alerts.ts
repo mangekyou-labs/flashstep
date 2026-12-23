@@ -1,5 +1,6 @@
 /** Telegram alerts: an empty 5-second slice, a heartbeat older than 15 s, a resolve not sent within 2 minutes. Each fires once per incident. */
 import { HEARTBEAT_STALE_S, type HeartbeatStatus } from "./heartbeat.ts";
+import type { TopUpShort } from "./keeper.ts";
 import type { SamplerEvent } from "./sampler.ts";
 
 export const RESOLVE_DEADLINE_S = 120;
@@ -44,6 +45,7 @@ export class AlertMonitor {
 
   /** Feed each Sampler event of one lookback. A slice with no accepted Sample, once the next slice starts, alerts. */
   onSamplerEvent(market: string, e: SamplerEvent) {
+    if (e.type === "late-failed") this.#fire(`late:${market}`, `Crank: a Reading on ${market} missed its Pyth price and could not be finalized late (${e.error}). Still trying.`);
     if (e.type !== "sent" && e.type !== "skipped") return;
     const index = Math.floor(e.slot / this.#c.sliceSlots);
     const covered = e.type === "skipped" || e.ok.length > 0;
@@ -53,6 +55,11 @@ export class AlertMonitor {
       this.#slices.set(market, { index, covered });
     } else if (cur) cur.covered ||= covered;
     else this.#slices.set(market, { index, covered });
+  }
+
+  /** The resolver's wallet cannot cover a Split top-up. */
+  onTopUpShort(e: TopUpShort) {
+    this.#fire(`topup:${e.market}:${e.needed}`, `Crank: ${e.message}. Fund the resolver; it is retried on every pass.`);
   }
 
   expectResolve(market: string, endPinnedAt: number) {

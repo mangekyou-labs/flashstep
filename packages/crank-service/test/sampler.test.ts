@@ -2,6 +2,7 @@ import { type Address, address, generateKeyPairSigner } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 import { type SamplerEvent, Sampler } from "../src/sampler.ts";
 import { curveAddress, readingAddresses } from "../src/programs.ts";
+import type { PythHistory } from "../src/pyth-history.ts";
 import { deadEndpoint, encodeReading, fakeChain, MARKET, MINT, okEndpoint } from "./helpers.ts";
 
 const programId = address("4U54kANUpUePr2c758T1UjWjpjBoNVLu7SbA8PnSjiZh");
@@ -95,5 +96,61 @@ describe("Sampler.runLookback", () => {
     // only the close_samples transaction went out; no Sample could be taken with no pool
     expect(sent).toHaveLength(1);
     expect(events.some(e => e.type === "skipped")).toBe(true);
+  });
+});
+
+describe("Sampler, back after the pin", () => {
+  /** The Reading is finalized by the first transaction sent. */
+  async function late(o: { clock: number; sponsored: boolean; history?: PythHistory; until?: (e: SamplerEvent) => boolean; /** Stop after this many waits. */ sleeps?: number }) {
+    const signer = await generateKeyPairSigner();
+    const addr = await readingAddresses(programId, { market: MARKET, pinnedAt: PINNED });
+    const sent: string[] = [];
+    const slept: number[] = [];
+    const events: SamplerEvent[] = [];
+    const stop = new AbortController();
+    const sampler = new Sampler({
+      programId, signer, endpoints: [okEndpoint("a", sent), okEndpoint("b")],
+      chain: fakeChain({
+        getClockUnix: async () => o.clock,
+        getAccountData: async a => (a === addr.reading ? encodeReading({ market: MARKET, mint: MINT, pinnedAt: PINNED, opener: signer.address, finalized: sent.length > 0, thin: true }) : new Uint8Array(100)),
+      }),
+      pyth: { priceAccountAt: async () => (o.sponsored ? MARKET : Promise.reject(new Error("too far"))) },
+      history: o.history,
+      slots: async function* () { yield 1; },
+      now: () => o.clock,
+      sleep: async ms => {
+        slept.push(ms);
+        if (slept.length === o.sleeps) stop.abort();
+      },
+      log: e => {
+        events.push(e);
+        if (o.until?.(e)) stop.abort();
+      },
+    });
+    const run = sampler.runLookback({ market: MARKET, mint: MINT, pinnedAt: PINNED }, stop.signal);
+    return { run, sent, slept, events };
+  }
+  const unused: PythHistory = { updateNear: async () => { throw new Error("history was read"); } };
+
+  it("uses the sponsored price while it still counts, even long after the pin", async () => {
+    const { run, sent, events } = await late({ clock: PINNED + 3600, sponsored: true, history: unused });
+    expect((await run).reading.finalized).toBe(true);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(events.some(e => e.type.startsWith("late"))).toBe(false);
+  });
+
+  it("does not go back for a price while the sponsored one may still come", async () => {
+    const stop = { polls: 0 };
+    const history: PythHistory = { updateNear: async () => (stop.polls++, null) };
+    const { run } = await late({ clock: PINNED + 30, sponsored: false, history, sleeps: 20 });
+    await expect(run).rejects.toThrow("stopped");
+    expect(stop.polls).toBe(0);
+  });
+
+  it("keeps trying, further apart each time, when no signed price is found", async () => {
+    const { run, slept, events } = await late({ clock: PINNED + 31, sponsored: false, history: { updateNear: async () => null }, until: e => e.type === "late-failed" && e.attempts === 7 });
+    await expect(run).rejects.toThrow("stopped before the Reading was finalized");
+    expect(slept.filter(ms => ms >= 15_000)).toEqual([15_000, 30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
+    expect(events.filter(e => e.type === "late-failed")[0]).toMatchObject({ error: "no signed SOL/USD update found near the pin" });
   });
 });

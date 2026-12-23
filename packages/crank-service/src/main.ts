@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { address } from "@solana/kit";
 import { rpcChain, rpcEndpoint, slotTicks } from "./chain.ts";
 import { sponsoredFeedSource } from "./pyth.ts";
+import { historyRpc, sponsoredFeedHistory } from "./pyth-history.ts";
 import { Sampler } from "./sampler.ts";
 import { loadSigner } from "./signer.ts";
 
@@ -30,6 +31,7 @@ const sampler = new Sampler({
   chain,
   endpoints,
   pyth: sponsoredFeedSource(chain),
+  history: sponsoredFeedHistory(historyRpc(need("CRANK_READ_RPC"))),
   slots: s => slotTicks(chain, s),
     retainSampleLogs: process.env.READINGS_RETAIN_SAMPLE_LOGS === "1",
   feeCapLamports: Number(process.env.CRANK_FEE_CAP_LAMPORTS ?? 2_000_000),

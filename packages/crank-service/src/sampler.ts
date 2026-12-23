@@ -5,24 +5,30 @@
  * Every Sample is read on chain at the slot it lands in, so a transaction that lands late is
  * recorded with that later slot and that slot's price. The Sampler never carries a price.
  */
-import { type Address, type Instruction, type TransactionSigner } from "@solana/kit";
+import { type Address, generateKeyPairSigner, type Instruction, type TransactionSigner } from "@solana/kit";
 import { curveIsComplete, decodeReading, decodeSampleLog, poolVaults, type ReadingAccount } from "./accounts.ts";
 import { type Blockhash, buildWireTx } from "./tx.ts";
 import type { Chain, Endpoint } from "./chain.ts";
 import { FeeGovernor, percentile75 } from "./fees.ts";
 import {
   canonicalPoolAddress,
+  closeEncodedVaaIx,
   closeSamplesIx,
   curveAddress,
   finalizeReadingIx,
+  ENCODED_VAA_HEADER,
   openReadingIx,
+  postPriceIx,
   readingAddresses,
   type ReadingKey,
+  reclaimPriceRentIx,
   recordSampleIx,
   setComputeUnitLimitIx,
   setComputeUnitPriceIx,
+  verifyVaaIxs,
 } from "./programs.ts";
-import type { PythSource } from "./pyth.ts";
+import { PYTH_MAX_SKEW_SECS, type PythSource } from "./pyth.ts";
+import type { PythHistory, SignedUpdate } from "./pyth-history.ts";
 
 export const LOOKBACK_SECS = 30;
 
@@ -33,6 +39,8 @@ export type SamplerConfig = {
   /** Every staked RPC a Sample goes to. Two in production, on different providers. */
   endpoints: Endpoint[];
   pyth: PythSource;
+  /** Signed prices from the past, for a Reading whose sponsored price has moved on. Without it such a Reading is never finalized. */
+  history?: PythHistory;
   /** Yields each new slot while the signal is live. */
   slots: (signal: AbortSignal) => AsyncIterable<number>;
   /** Wall clock, unix seconds. Only paces the loop; the program judges time by the chain clock. */
@@ -51,6 +59,10 @@ export type SamplerEvent =
   | { type: "skipped"; slot: number; why: string }
   | { type: "opened" }
   | { type: "finalized"; attempts: number }
+  /** The sponsored price no longer counts, so a signed one from around the pin is being posted. */
+  | { type: "late"; publishTime: number }
+  /** Finalizing late did not work this time. It is tried again. */
+  | { type: "late-failed"; attempts: number; error: string }
   | { type: "closed" };
 
 export type LookbackResult = {
@@ -139,7 +151,7 @@ export class Sampler {
       signal.removeEventListener("abort", onAbort);
     }
 
-    await this.finalize(r);
+    await this.finalize(r, signal);
     const reading = await this.readReading(addr.reading);
     if (!this.c.retainSampleLogs) await this.closeLog(r, addr.reading);
     return { reading, ...stats, feesSpentLamports: governor.spentLamports };
@@ -199,24 +211,89 @@ export class Sampler {
     while (this.now() < unix && !signal.aborted) await this.sleep(Math.min(1000, Math.max(50, (unix - this.now()) * 1000)));
   }
 
-  /** The chain clock must reach the pinned time, and a Pyth price near it must exist. Retries until both hold. */
-  private async finalize(r: ReadingKey): Promise<void> {
-    const addr = await readingAddresses(this.c.programId, r);
-    for (let attempts = 1; attempts <= 120; attempts++) {
-      if ((await this.readReading(addr.reading)).finalized) return void this.log({ type: "finalized", attempts });
+  /**
+   * The chain clock must reach the pinned time, and a Pyth price near it must exist. The sponsored feed is
+   * tried first. Once its price can no longer count (the Crank was down at the pin), a signed price from
+   * around the pin is posted instead, however late it is. Two hosts may race: the program takes one.
+   */
+  private async finalize(r: ReadingKey, signal: AbortSignal): Promise<void> {
+    const { reading } = await readingAddresses(this.c.programId, r);
+    let update: SignedUpdate | null = null;
+    let lateTries = 0;
+    for (let attempts = 1; !signal.aborted; attempts++) {
+      let late = false;
       try {
-        if ((await this.c.chain.getClockUnix()) >= r.pinnedAt) {
+        if ((await this.readReading(reading)).finalized) return void this.log({ type: "finalized", attempts });
+        const clock = await this.c.chain.getClockUnix();
+        late = clock > r.pinnedAt + PYTH_MAX_SKEW_SECS;
+        if (clock >= r.pinnedAt) {
           const pyth = await this.c.pyth.priceAccountAt(r.pinnedAt);
           const ix = await finalizeReadingIx({ ...r, programId: this.c.programId }, pyth);
           const bh = await this.c.chain.getLatestBlockhash();
           await this.fanOut(await this.build([ix], bh));
         }
       } catch {
-        /* too early, or no Pyth price yet: look again */
+        /* too early, or no Pyth price there: look again, or go back for one */
+        if (late) {
+          if (!this.c.history) throw new Error("could not finalize the Reading: the sponsored price has moved on");
+          lateTries++;
+          try {
+            update ??= await this.c.history.updateNear(r.pinnedAt);
+            if (!update) throw new Error("no signed SOL/USD update found near the pin");
+            this.log({ type: "late", publishTime: update.publishTime });
+            await this.finalizeWith(r, reading, update);
+            continue;
+          } catch (e) {
+            update = null;
+            this.log({ type: "late-failed", attempts: lateTries, error: String((e as Error)?.message ?? e).slice(0, 200) });
+            await this.sleep(Math.min(300_000, 15_000 * 2 ** Math.min(lateTries - 1, 5)));
+            continue;
+          }
+        }
       }
       await this.sleep(500);
     }
-    throw new Error("could not finalize the Reading");
+    throw new Error("stopped before the Reading was finalized");
+  }
+
+  /** Posts the signed price, finalizes against it and closes both accounts. Costs fees only: all the rent comes back. */
+  private async finalizeWith(r: ReadingKey, reading: Address, update: SignedUpdate): Promise<void> {
+    const payer = this.c.signer.address;
+    const [encodedVaa, priceUpdate] = await Promise.all([generateKeyPairSigner(), generateKeyPairSigner()]);
+    const finalized = async () => (await this.readReading(reading)).finalized;
+    const vaaVerified = async () => (await this.c.chain.getAccountData(encodedVaa.address))?.[8] === 2;
+    try {
+      const rentLamports = await this.c.chain.getRent(ENCODED_VAA_HEADER + update.vaa.length);
+      await this.sendAndConfirm(
+        [setComputeUnitLimitIx(400_000), ...verifyVaaIxs({ payer, encodedVaa, vaa: update.vaa, guardianSet: update.guardianSet, rentLamports })],
+        async () => (await vaaVerified()) || (await finalized()),
+        5,
+      );
+      if (await finalized()) return;
+      await this.sendAndConfirm(
+        [
+          setComputeUnitLimitIx(400_000),
+          await postPriceIx({ payer, encodedVaa: encodedVaa.address, priceUpdate, postParams: update.postParams }),
+          await finalizeReadingIx({ ...r, programId: this.c.programId }, priceUpdate.address),
+          reclaimPriceRentIx(payer, priceUpdate.address),
+          closeEncodedVaaIx(payer, encodedVaa.address),
+        ],
+        finalized,
+        5,
+      );
+    } finally {
+      await this.closeVaa(encodedVaa.address);
+    }
+  }
+
+  /** Only finds something when finalizing failed or the other host was first. Failing here only costs rent. */
+  private async closeVaa(encodedVaa: Address) {
+    const gone = async () => (await this.c.chain.getAccountData(encodedVaa)) === null;
+    try {
+      if (!(await gone())) await this.sendAndConfirm([closeEncodedVaaIx(this.c.signer.address, encodedVaa)], gone, 3);
+    } catch {
+      /* the rent stays there */
+    }
   }
 
   /** Refunds the Sample log's rent. Failing here only costs rent, never a Reading, so it does not throw. */

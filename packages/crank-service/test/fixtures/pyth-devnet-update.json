@@ -1,0 +1,181 @@
+{
+ "note": "One sponsored SOL/USD update on Devnet, 2026-12-22, 11 s after the pin 1797942483: the transaction that wrote and verified its VAA, the one that posted it, and the accounts the Pyth programs read.",
+ "write": {
+  "slot": 535863558,
+  "blockTime": 1797942492,
+  "version": 0,
+  "transaction": {
+   "message": {
+    "accountKeys": [
+     "13Bfg1SxnWabzcVaoVSm6AQ3RGuoaUbFTTshtBuUThYG",
+     "7776KoYhkJRU6ibvZ5nBDoJExdoKauLxVNpVpzWg7rZe",
+     "11111111111111111111111111111111",
+     "HDwcJBJXjL9FpJ7UBsYBtaDjsBUhuLCUYoz3zr8SWWaQ",
+     "8d9szTd157GKCLcxBqiLUgB7mek3v65rbsy2ErRyjwQ5",
+     "ComputeBudget111111111111111111111111111111"
+    ],
+    "addressTableLookups": [],
+    "header": {
+     "numReadonlySignedAccounts": 0,
+     "numReadonlyUnsignedAccounts": 4,
+     "numRequiredSignatures": 2
+    },
+    "instructions": [
+     {
+      "accounts": [
+       0,
+       1
+      ],
+      "data": "11113scJjjSWVp6rn4dmSApYTtjtL8FsTM5et6JB6tDssRqtCbTE57vE7Eoysy8q5jStPn",
+      "programIdIndex": 2,
+      "stackHeight": 1
+     },
+     {
+      "accounts": [
+       0,
+       1
+      ],
+      "data": "c5uGrBjJmBX",
+      "programIdIndex": 3,
+      "stackHeight": 1
+     },
+     {
+      "accounts": [
+       0,
+       1
+      ],
+      "data": "AnW3ECtptoWSW45F6xZokEbayZCy27FTd6sZFzVgSjuZgWYQe98hUtMeYRiDYQQk8FWcW7D11or1NH7J2bUAVo6URsY8d4xdDcGYggswt3NtcWvTPEcMCMyfWYH3eNcRfF7n3oxB2bPugYDP29pEDoH7QChZ1rkvvuTLRYDbsgrPa5Uoxs6oKixPs8mWpJaMEakL72YoMcurfJRvUZPWGvkDXTsfTbvjEXBtVT32Bd5zLzHcTyZua6UGTetbjakhzDzc8wMdvjchb1LYzfNcoxyP2CDwioGzsn2mpcufMA8GdxRoPRSQ97nLWeRFC9pCpQmoocTV74JWKXNxgfA7nLvStKeF1vSExLZHDbtL6GpG2Ur4a3BpSFcHahpKJTaQvJ2yb8MgcSjLLm42FQF4P4AV6ShVNiiJTxK7C",
+      "programIdIndex": 3,
+      "stackHeight": 1
+     },
+     {
+      "accounts": [
+       0,
+       1,
+       4
+      ],
+      "data": "JGNtvzbuoha",
+      "programIdIndex": 3,
+      "stackHeight": 1
+     },
+     {
+      "accounts": [],
+      "data": "K1DWNB",
+      "programIdIndex": 5,
+      "stackHeight": 1
+     },
+     {
+      "accounts": [],
+      "data": "3tGNFMqHiozw",
+      "programIdIndex": 5,
+      "stackHeight": 1
+     }
+    ],
+    "recentBlockhash": "63Pmnn28tMGLszFQZN2cX3WQA21cjaRQJ2gZwVCcQfJN"
+   },
+   "signatures": [
+    "4QUtSgWxkLyL2yaqr7h91xvf4hbNycMMXs8r8eVwPnHPCzMvoKBFwxdMoA78uC3ipmLhhKuXUVnfVv9Wux7CFfwS",
+    "bbQSFcG4j1Vt8BnhTU1J8zz4ADx3pbjKaftwWKwzMigMsgDnH2hUadcodpzpPJqviRaMHhKRFSKQm4SPqC5JJHu"
+   ]
+  },
+  "meta": {
+   "err": null,
+   "loadedAddresses": {
+    "readonly": [],
+    "writable": []
+   }
+  }
+ },
+ "post": {
+  "slot": 535863564,
+  "blockTime": 1797942494,
+  "version": 0,
+  "transaction": {
+   "message": {
+    "accountKeys": [
+     "13Bfg1SxnWabzcVaoVSm6AQ3RGuoaUbFTTshtBuUThYG",
+     "7776KoYhkJRU6ibvZ5nBDoJExdoKauLxVNpVpzWg7rZe",
+     "GyUVwLi9hinju8wJfuah4ctA4TjtoMTfdG6BEs6bZ2mm",
+     "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+     "pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT",
+     "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+     "DaWUKXCyXsnzcvLUyeJRWou8KTn7XtadgTsdhJ6RHS7b",
+     "11111111111111111111111111111111",
+     "HDwcJBJXjL9FpJ7UBsYBtaDjsBUhuLCUYoz3zr8SWWaQ",
+     "ComputeBudget111111111111111111111111111111"
+    ],
+    "addressTableLookups": [],
+    "header": {
+     "numReadonlySignedAccounts": 0,
+     "numReadonlyUnsignedAccounts": 6,
+     "numRequiredSignatures": 1
+    },
+    "instructions": [
+     {
+      "accounts": [
+       0,
+       5,
+       1,
+       6,
+       2,
+       3,
+       7
+      ],
+      "data": "nyuS4vGaAAvS3LmH9F1KCLLjSL9AnK7fjFg4BrE58exR43bnudpK1sd4VVdZTztckR3NANhRAcvunWuE5hBRD2YNTt1J9SBmPYq5GkpPr44sRbioPHNp42f6STY5CCkWRnw6PcbgWPs5fYfsKwgSyUEAuZ8JfP2rrdvFZoJ1HefzXZvGPxZDYZCQcEcMf1YJ4KxdqXS1TWXLvyiMosurqEgj4hYk9yfPMCxVxEpUStZvfdnYCwF4NByML9Z63DvRVRnBse3H9M3hZThVsvTojvBs66AAC25ABF4TGr1ddVt8eH6we3Gmz7gYN2GB2ofwv51M6bW6TTB4Et4L2hfA8Ev26gwUpUZW1s45rPgeZQmW5M3PzJpgmHLYsGRWicyKMmFyNhb3H1Fd4GhKg6PjBLK76iD1cWLcVLhmRdo1hqkQ3zWeDVbrtSp6w1mjNVyAtJkkEg4JMY1McAvG3KRepAjBmtA81RkrCaNRWenXKHpiSQ179g1PbavFcnYZ7NZJk",
+      "programIdIndex": 4,
+      "stackHeight": 1
+     },
+     {
+      "accounts": [
+       0,
+       1
+      ],
+      "data": "9B4Xu47VLuK",
+      "programIdIndex": 8,
+      "stackHeight": 1
+     },
+     {
+      "accounts": [],
+      "data": "FeQXmh",
+      "programIdIndex": 9,
+      "stackHeight": 1
+     },
+     {
+      "accounts": [],
+      "data": "3tGNFMqHiozw",
+      "programIdIndex": 9,
+      "stackHeight": 1
+     }
+    ],
+    "recentBlockhash": "63Pmnn28tMGLszFQZN2cX3WQA21cjaRQJ2gZwVCcQfJN"
+   },
+   "signatures": [
+    "58iYZ6nsjrqLW6DHD49Nk1qd4w6fSQvUWvjoartezYJFAFYo1SzYgoyiQxcVfGZxaPp9SNa5mHjbpw7Y7SAqSAcB"
+   ]
+  },
+  "meta": {
+   "err": null,
+   "loadedAddresses": {
+    "readonly": [],
+    "writable": []
+   }
+  }
+ },
+ "accounts": {
+  "8d9szTd157GKCLcxBqiLUgB7mek3v65rbsy2ErRyjwQ5": {
+   "lamports": 1280160,
+   "owner": "HDwcJBJXjL9FpJ7UBsYBtaDjsBUhuLCUYoz3zr8SWWaQ",
+   "data": "eE1KYiJTYH0BAAAABQAAAEFTS7F25GGj+zBHlADyEFSezOY4ZQKYe2LyHKt+tczY8BcwhLYNW0FEo+j2o4JBLPa7kKP4EG5ol3R2yRPtx3bTBjVJ/bBwKvGC7ckFpTnUOvCIhUu3aAZfSSnlu9+ky7BMmvkAAAAAAAAAAA=="
+  },
+  "DaWUKXCyXsnzcvLUyeJRWou8KTn7XtadgTsdhJ6RHS7b": {
+   "lamports": 3466080,
+   "owner": "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+   "data": "mwyq4B76zIJjJ40nEJm/1JGVGz5kjwixxxYx5KU2dK1D6Pn5gGjDhQDxC7TlDVb9oT3+HzKbjTk90koBRZHhgxaXlA18NKON3QEAAAAaAFB5dGhuZXRQeXRobmV0UHl0aG5ldFB5dGhuZXRQeXRoAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  },
+  "GyUVwLi9hinju8wJfuah4ctA4TjtoMTfdG6BEs6bZ2mm": {
+   "lamports": 1052893,
+   "owner": "11111111111111111111111111111111",
+   "data": ""
+  }
+ }
+}

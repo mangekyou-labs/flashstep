@@ -88,7 +88,7 @@ Copy a pair input in with `docker compose cp <file> crank-host-a:/state/pair-inp
 
 ## When the Crank misses a Reading
 
-Start the hosts again. No other step is needed. A Reading needs a Pyth SOL/USD price from within 30 seconds of its pin, and the sponsored feed only holds the newest one. So a host that comes back later finds the signed update from around the pin in Solana's own transaction history, posts it, finalizes the Reading against it and closes what it posted. With too few Samples the market ends in a Split. With enough, it keeps its real result.
+Start the hosts again. No other step is needed. A Reading needs a Pyth SOL/USD price from within 30 seconds of its pin, and the sponsored feed only holds the newest one. So a host that comes back later finds the signed update from around the pin in Solana's own transaction history, posts it, finalizes the Reading against it and closes what it posted. With too few Samples the market ends in a Split. With enough, it keeps its real result. If it was the opening Reading and it came more than 2 minutes late, the market is not seeded, so nobody can trade on an old opening price.
 
 - It costs transaction fees only. Pyth's own API is not used: since 2026-08-26 it needs a paid key.
 - `CRANK_READ_RPC` must still have the transactions from around the pin. If it doesn't, the host logs `late-failed` on each try and alerts once that the Reading `could not be finalized late`. It keeps trying, further apart each time, up to every 5 minutes. Point `CRANK_READ_RPC` at a provider with longer history and restart the host.

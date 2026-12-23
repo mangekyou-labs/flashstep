@@ -18,7 +18,7 @@ const hourlyVol = (sigma: number): [number, number][] => {
   return Array.from({ length: 61 }, (_, i) => [PIN - 3600 + i * 60, Math.exp(r * (i % 2))]);
 };
 
-async function world(openOver: { cap?: bigint | null; thin?: boolean; finalized?: boolean } = {}) {
+async function world(openOver: { cap?: bigint | null; thin?: boolean; finalized?: boolean; finalizedAt?: number } = {}) {
   const resolver = await generateKeyPairSigner();
   const sent: Instruction[][] = [];
   const accounts = new Map<string, Uint8Array>();
@@ -29,7 +29,7 @@ async function world(openOver: { cap?: bigint | null; thin?: boolean; finalized?
   for (const m of [low, high]) accounts.set(m, marketAcct(resolver.address, PIN + 3600, 0n));
   const { reading } = await readingAddresses(READINGS, { market: low, pinnedAt: PIN });
   const cap = openOver.cap === undefined ? 10_000n * LAMPORTS : openOver.cap; // $1.5M at $150
-  accounts.set(reading, encodeReading({ market: low, mint: MINT, pinnedAt: PIN, opener: resolver.address, median: 5n, finalized: openOver.finalized, thin: openOver.thin, cap: cap ?? undefined, pyth: SOL_USD }));
+  accounts.set(reading, encodeReading({ market: low, mint: MINT, pinnedAt: PIN, opener: resolver.address, median: 5n, finalized: openOver.finalized, thin: openOver.thin, finalizedAt: openOver.finalizedAt, cap: cap ?? undefined, pyth: SOL_USD }));
   let now = T0;
   const keeper = new MarketKeeper({
     resolver,
@@ -134,6 +134,9 @@ describe("Above a market cap: opening a mirrored pair", () => {
   it("will not open on a thin or unfinalized opening Reading, or one ending more than 2 hours out", async () => {
     const w0 = await world({ thin: true });
     expect(await w0.keeper.openAbovePair(w0.req())).toMatchObject({ offered: false, reason: "thin-opening" });
+    const w1 = await world({ finalizedAt: PIN + 121 }); // the Crank was down at the opening pin
+    expect(await w1.keeper.openAbovePair(w1.req())).toMatchObject({ offered: false, reason: "late-opening" });
+    expect(w1.sent).toHaveLength(0);
     const w = await world({ finalized: false });
     await expect(w.keeper.openAbovePair(w.req())).rejects.toThrow(/not finalized/);
     const w2 = await world();

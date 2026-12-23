@@ -111,7 +111,11 @@ export function memoryTopUpStore(): TopUpStore {
 /** 0.5 Demo USDC a share. Shares and Demo USDC both have 6 decimals, so it is half the shares, rounded down. The Check uses `game-day-math`'s `topup_units`, which does the same. */
 export const topUpUnits = (sharesUnits: bigint) => sharesUnits / 2n;
 
-export type SeedResult = { seeded: true } | { seeded: false; reason: "lookback-open" | "reading-pending" | "early-seed" | "thin-start" | "cutoff" };
+/** An opening Reading finalized later than this after its pin opens no trading: the opening price would be old news. */
+export const MAX_OPENING_DELAY_SECS = 120;
+const openedLate = (r: { pinnedAt: number; finalizedAt: number }) => r.finalizedAt > r.pinnedAt + MAX_OPENING_DELAY_SECS;
+
+export type SeedResult = { seeded: true } | { seeded: false; reason: "lookback-open" | "reading-pending" | "early-seed" | "thin-start" | "late-start" | "cutoff" };
 
 export class MarketKeeper {
   readonly #c: KeeperConfig;
@@ -163,6 +167,7 @@ export class MarketKeeper {
     const opening = r && decodeReading(r);
     if (!opening?.finalized) return { seeded: false, reason: "reading-pending" };
     if (opening.thin) return { seeded: false, reason: "thin-start" };
+    if (openedLate(opening)) return { seeded: false, reason: "late-start" };
     // the seed's Newton solver costs more than the 200k default (the first deposit is the dearest)
     await this.#c.send([setComputeUnitLimitIx(1_400_000), await depositLiquidityIx({ signer: this.#c.resolver.address, market: a.market, amount: SEED_AMOUNT, collateralMint: this.#mint })]);
     this.#c.log({ event: "seeded", market: a.market });
@@ -316,6 +321,7 @@ export class MarketKeeper {
     const elig = aboveCapEligibility({ ...a.coinFacts, mintAuthorityRevoked: opening.marketCapLamports !== null });
     if (!elig.ok) return no("no-template", `No market cap Template: ${elig.why}`);
     if (opening.thin) return no("thin-opening", "The opening Reading is thin");
+    if (openedLate(opening)) return no("late-opening", "The opening Reading came too late");
     const solUsd = solUsdMicroFromPyth(opening.pythPrice, opening.pythExponent);
     if (solUsd <= 0n) return no("thin-opening", "No SOL price posted with the opening Reading");
     const vps = varPerSec(a.priceHistory);
@@ -350,5 +356,5 @@ export class MarketKeeper {
 }
 
 export type OpenedSide = { market: Address; thresholdLamports: bigint; thresholdUsd: number; seedBps: number; capUsdc: number };
-export type OpenRefusal = { offered: false; reason: "no-template" | "thin-opening" | "seed-out-of-range" | "not-enough-liquidity"; message: string };
+export type OpenRefusal = { offered: false; reason: "no-template" | "thin-opening" | "late-opening" | "seed-out-of-range" | "not-enough-liquidity"; message: string };
 export type OpenPairResult = OpenRefusal | { offered: true; readingKey: Address; endTs: number; endPinnedAt: number; low: OpenedSide; high: OpenedSide };

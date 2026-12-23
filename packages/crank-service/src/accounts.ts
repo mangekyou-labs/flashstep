@@ -30,6 +30,8 @@ export type ReadingAccount = {
   medianPrice: bigint;
   supply: bigint;
   marketCapLamports: bigint | null;
+  /** When it was finalized, by the chain's clock. Later than the pin by minutes or days if the Crank was down. */
+  finalizedAt: number;
   pythPrice: bigint;
   pythExponent: number;
   pythPublishTime: number;
@@ -59,13 +61,14 @@ export function decodeReading(d: Uint8Array): ReadingAccount {
   // An `Option` without a value is its flag alone, so a Reading with no cap is 8 bytes shorter from here.
   const cap = hasCap ? v.getBigUint64(o, true) : null;
   if (hasCap) o += 8;
-  o += 8; // finalized_at
+  const finalizedAt = Number(v.getBigInt64(o, true));
+  o += 8;
   const pythPrice = v.getBigInt64(o, true);
   o += 8;
   const pythExponent = v.getInt32(o, true);
   o += 4;
   const pythPublishTime = Number(v.getBigInt64(o, true));
-  return { market, mint, pinnedAt, openedBy, finalized, samplesClosed, sampleCount, emptySlices, thin, medianPrice, supply, marketCapLamports: cap, pythPrice, pythExponent, pythPublishTime };
+  return { market, mint, pinnedAt, openedBy, finalized, samplesClosed, sampleCount, emptySlices, thin, medianPrice, supply, marketCapLamports: cap, finalizedAt, pythPrice, pythExponent, pythPublishTime };
 }
 
 /** Pump.fun bonding curve: `complete` flag at byte 48. */

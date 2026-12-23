@@ -4,7 +4,7 @@ import type { Chain, Endpoint } from "../src/chain.ts";
 const enc = getAddressEncoder();
 
 /** Bytes of a `Reading` account as the program lays them out. */
-export function encodeReading(o: { market: Address; mint: Address; pinnedAt: number; opener: Address; finalized?: boolean; closed?: boolean; samples?: number; thin?: boolean; median?: bigint; cap?: bigint; pyth?: { price: bigint; exponent: number } }): Uint8Array {
+export function encodeReading(o: { market: Address; mint: Address; pinnedAt: number; opener: Address; finalized?: boolean; closed?: boolean; samples?: number; thin?: boolean; median?: bigint; cap?: bigint; finalizedAt?: number; pyth?: { price: bigint; exponent: number } }): Uint8Array {
   const b = new Uint8Array(8 + 32 + 32 + 8 + 32 + 2 + 2 + 1 + 1 + 8 + 8 + 2 + 1 + 8 + 8 + 8 + 4 + 8 + 2);
   const v = new DataView(b.buffer);
   let p = 8;
@@ -24,7 +24,8 @@ export function encodeReading(o: { market: Address; mint: Address; pinnedAt: num
     b[p] = 1;
     v.setBigUint64(p + 1, o.cap, true);
   }
-  p += 1 + (o.cap !== undefined ? 8 : 0) + 8; // has_cap, cap if any, finalized_at
+  p += 1 + (o.cap !== undefined ? 8 : 0); // has_cap, cap if any
+  v.setBigInt64(p, BigInt(o.finalizedAt ?? o.pinnedAt), true), (p += 8);
   if (o.pyth) {
     v.setBigInt64(p, o.pyth.price, true);
     v.setInt32(p + 8, o.pyth.exponent, true);

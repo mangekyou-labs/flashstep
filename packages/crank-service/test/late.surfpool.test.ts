@@ -216,6 +216,14 @@ describe("a Crank back more than 30 s after the pin (Surfpool, no network)", () 
     expect(decodeMarket((await chain.getAccountData(market))!)).toMatchObject({ resolved: true, lZero: 0n });
   });
 
+  it("never opens trading from an opening Reading that was finished late, even with all its Samples", async () => {
+    const m = await keeper().createUpOrDown({ marketId: 305n, coin: "$TEST", startPinnedAt: (await chain.getClockUnix()) + 330, windowMin: 5 });
+    await writeSamples(m.market, 30, 1_250_000n);
+    expect(await restartCrank(m.market)).toMatchObject({ finalized: true, thin: false });
+    expect(await keeper().seed({ market: m.market, startPinnedAt: PIN })).toEqual({ seeded: false, reason: "late-start" });
+    expect(decodeMarket((await chain.getAccountData(m.market))!).lZero).toBe(0n);
+  });
+
   it("two hosts racing finalize it once and leave no accounts behind", async () => {
     const market = (await generateKeyPairSigner()).address;
     const [a, b] = await Promise.all([restartCrank(market), restartCrank(market)]);

@@ -1,10 +1,22 @@
 # Move the Devnet rehearsal to an always-on machine
 
-The 23 December decision keeps the stack on the laptop until the operator selects a host. No service has moved. This procedure keeps Account and Slate on Render. Both Crank processes can survive one process failing, but losing the machine takes down both and the heartbeat board.
+The operator chose free services only on 1 January 2027. The domain is undecided. Keep the stateful stack on the laptop until a compatible host is available. No service has moved. This procedure keeps Account and Slate on Render. Both Crank processes can survive one process failing, but losing the machine takes down both and the heartbeat board.
+
+## Free hosting decision
+
+Keep Account and Slate on the [existing Render Free Blueprint](render.yaml), using the provided service origins. There is no Redis dependency in the rehearsal services, so omit Upstash.
+
+The current Compose stack needs an always-on machine. [Render Free](https://render.com/docs/free) sleeps after 15 minutes with no incoming traffic, loses local changes on restart and shares 750 instance hours per month across a workspace. Even one continuous 31-day service consumes 744 hours. An approved 15-minute market could lose its closing Reading if its last viewer leaves. Do not use synthetic traffic to keep a service awake.
+
+[Cloudflare D1](https://developers.cloudflare.com/d1/platform/pricing/) provides SQL. It could store market jobs, pair inputs, Split and top-up records after a storage migration. Today the processes read and write files under /state. A migration needs atomic job updates, idempotent payment records, a read path for Kora and reconciliation of existing records before switching. Keep high-frequency heartbeats separate. Two hosts writing every three seconds would consume 57,600 writes per day before indexes against 100,000 free rows written per day.
+
+[R2](https://developers.cloudflare.com/r2/pricing/) could store encrypted backup archives. It requires a [subscription](https://developers.cloudflare.com/r2/get-started/) and can bill beyond the free allowance. Leave it disabled with a strict zero-cost budget. Neither D1 nor R2 runs the Crank or the Kora process.
+
+For a laptop-off rehearsal at zero additional hosting cost, use a separate existing always-on machine with persistent storage and reachable HTTPS. Until then, limit the laptop to supervised rehearsals with sleep disabled. Do not mark the reboot, offline, alert or claim checks complete. Moving to cloud-only free compute would require changing the continuous sampler and signer architecture and validating the timing again.
 
 ## Choose and prepare the machine
 
-On 1 January 2027, [Lightsail Linux with IPv4](https://aws.amazon.com/lightsail/pricing/) listed 2 GB and 60 GB SSD at $12/month and [DigitalOcean Basic](https://www.digitalocean.com/pricing/droplets) listed 4 GiB and 80 GiB at $24/month. Existing always-on hardware avoids a new VM bill. Budget separately for DNS, backups, tax, traffic and RPC usage. The recorded lookback peak was 1.1 GiB. Build elsewhere or leave additional memory for builds.
+For comparison only, no paid option is approved. On 1 January 2027, [Lightsail Linux with IPv4](https://aws.amazon.com/lightsail/pricing/) listed 2 GB and 60 GB SSD at $12/month and [DigitalOcean Basic](https://www.digitalocean.com/pricing/droplets) listed 4 GiB and 80 GiB at $24/month. Existing always-on hardware avoids a new VM bill. Budget separately for DNS, backups, tax, traffic and RPC usage. The recorded lookback peak was 1.1 GiB. Build elsewhere or leave additional memory for builds.
 
 1. Record the approved cost, host, release commit, previous image IDs, DNS targets, Preview alias and Render settings. Use a persistent disk, synchronized clock and Docker with Compose enabled at boot. Allow public TCP 80 and 443 to Caddy. Restrict administration to the operator. Keep port 3501 private.
 2. Use the integrated release with RPC failover on both hosts and the board. Work in `deploy/rehearsal`. Use the same Compose project name throughout. Point streamer, heartbeat and kora under the chosen domain to the fixed IP. Set `DOMAIN`, `SITE_SCHEME=`, `HTTP_PORT=80` and `HTTPS_PORT=443` in .env. The local ports 8080 and 8443 need external forwarding if retained.

@@ -33,6 +33,8 @@ Smoke test: `yarn workspace @flashstep/rehearsal-deploy smoke --crank --origin h
 
 ## Routing and domains
 
+For a persistent Devnet host, follow the [cutover, verification and rollback procedure](always-on.md).
+
 Caddy (`Caddyfile`) gives each service one origin: `account.$DOMAIN`, `slate.$DOMAIN`, `streamer.$DOMAIN`, `heartbeat.$DOMAIN`, `kora.$DOMAIN`. Point all five DNS names at the host, set `DOMAIN` and clear `SITE_SCHEME` in `.env`, and Caddy gets certificates. The phone needs HTTPS. On Render each service gets its own `*.onrender.com` origin, so there is no proxy.
 
 The Game Day browser signs in through its own `/api/account` routes, which forward to `NEXT_PUBLIC_ACCOUNT_URL`. Leave `COOKIE_DOMAIN` unset for Vercel Preview so the `SameSite=Lax` session cookie belongs to the Preview hostname. Games orders sent directly to Slate still need a shared cookie domain, for example `app.example.com` and `slate.example.com` with `COOKIE_DOMAIN=example.com`. `*.vercel.app` and `*.onrender.com` are public suffixes and do not count.

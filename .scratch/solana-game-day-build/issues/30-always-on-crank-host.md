@@ -42,4 +42,8 @@ The agent brings two or three options with current prices, checked that day. The
 - [ ] `/m/<id>` and `/s/<id>` both open a market from the Preview
 - [ ] No sampler 429 across one full market
 - [ ] A stopped Crank host raises an alert that reaches the operator
-- [ ] The runbook covers setup, update, rollback and cost
+- [x] The runbook covers setup, update, rollback and cost
+
+## 2027-01-01 preparation
+
+[Devnet cutover runbook](../../../deploy/rehearsal/always-on.md) added. The three shell blocks passed shell syntax checks. No host purchased, services moved, alerts sent or remote verification performed. The no-paid-host decision remains in effect until the operator changes it.

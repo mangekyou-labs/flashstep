@@ -59,3 +59,14 @@ The [two-host probe](../../../deploy/rehearsal/probe/README.md) ran with Node 24
 - After review, restarted Wrangler between rounds with short work. All six reports arrived on the first attempt from the original job. Extra ticks and duplicate submissions left completed results unchanged.
 
 Next run the probe on two sleeping Render Free services with the actual Cron Trigger. Record provider usage, cold starts and restart evidence before migrating state. Laptop-off acceptance remains open.
+
+## 2027-01-02 hosted probe
+
+Tested 0b4ca11 on two Render Free web services with a Cloudflare Worker and D1. Times below are UTC on 2027-01-01. The submission client exited and the Cron Trigger dispatched the work. The laptop stayed on for observation. Each request simulated work with a 75-second timer.
+
+- Submitted warm-restart-01 at 18:00:41. The first tick after deployment arrived at 18:05:40. Restarted B around 18:06:30. Its first request returned HTTP 502 after 60.4 seconds. The 18:07:40 retry recovered it. Confirmed all six reports by 18:10:03 with one retry total.
+- Submitted cold-01 at 18:26:14 after over 16 idle minutes. Both process IDs changed. Dispatch began at 18:26:40 and both hosts received work around 18:26:53. First requests took 87.617 and 87.607 seconds including about 12.6 seconds of startup and network overhead. All six reports succeeded on the first attempt by the 18:30:14 check.
+- Each host handled two overlapping requests. Repeating either completed job ID left results unchanged. RSS snapshots ranged from 58.4 to 60.5 MiB. Observed scheduled Worker CPU reached 9 ms against a 10 ms budget. D1 reported 698 rows read and 70 written including polling at 18:30:30. Report bodies totaled 2,304 bytes. Provider peak memory, total traffic and final account usage remain unverified.
+- Disabled the schedule, public Worker route and previews. Retained the two services, Worker and isolated D1 database.
+
+Check provider usage before further load. Next evaluate D1 leases and the real sampler under cold starts. This probe used no RPC, market state or signing. The 15-minute laptop-off Devnet settlement and claim test remains open.

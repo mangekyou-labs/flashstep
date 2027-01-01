@@ -1,6 +1,6 @@
 # A laptop-off rehearsal on free services
 
-Proposed for Ticket 30, 1 January 2027. This is a design for a scheduled 15-minute synthetic Up or down market on Devnet. It has not been deployed. Success means a Trader can close the browser, come back after the Cutoff and claim with the operator's laptop off. Free services cannot guarantee a deadline or continuous availability. Keep the [persistent host runbook](always-on.md) for an existing always-on machine.
+Proposed for Ticket 30, 1 January 2027. This is a design for a scheduled 15-minute synthetic Up or down market on Devnet. Only the [no-signing probe](../../.scratch/solana-game-day-build/issues/30-always-on-crank-host.md#2027-01-02-hosted-probe) has run on hosted services. The Devnet market deployment remains open. Success means a Trader can close the browser, come back after the Cutoff and claim with the operator's laptop off. Free services cannot guarantee a deadline or continuous availability. Keep the [persistent host runbook](always-on.md) for an existing always-on machine.
 
 ## What runs where
 

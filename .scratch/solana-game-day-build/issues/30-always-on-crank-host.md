@@ -49,3 +49,13 @@ The agent brings two or three options with current prices, checked that day. The
 [Devnet cutover runbook](../../../deploy/rehearsal/always-on.md) added. The three shell blocks passed shell syntax checks. No host purchased, services moved, alerts sent or remote verification performed. The operator chose free services only, with the domain undecided. Account and Slate already use Render Free. The services have no Redis dependency. The [free hosting assessment](../../../deploy/rehearsal/always-on.md#free-hosting-decision) explains why D1 and R2 alone cannot replace the always-on host.
 
 [Scheduled Devnet design](../../../deploy/rehearsal/free-devnet.md) proposes two on-demand Crank services on Render Free with Worker dispatch and D1 recovery. Test the cold-start and restart assumptions without signing before implementing the storage migration. No live acceptance checks have passed on this design.
+
+## 2027-01-01 local probe
+
+The [two-host probe](../../../deploy/rehearsal/probe/README.md) ran with Node 24.10.0, Wrangler 4.177.0, local D1 and two Node processes. A short-lived client submitted once and exited. A separate local driver invoked the scheduled handler. No signing, RPC or market data was involved.
+
+- Stopped B during its first request and restarted it. All six reports arrived, with one retry on B and none on A.
+- Spaced three ticks one minute apart with 75-second work. Both hosts reported two concurrent requests. All six succeeded on the first attempt in 75,006–75,024 ms each. RSS snapshots ranged from 42 to 45 MiB per host. This measures a timer and HTTP handling only.
+- After review, restarted Wrangler between rounds with short work. All six reports arrived on the first attempt from the original job. Extra ticks and duplicate submissions left completed results unchanged.
+
+Next run the probe on two sleeping Render Free services with the actual Cron Trigger. Record provider usage, cold starts and restart evidence before migrating state. Laptop-off acceptance remains open.

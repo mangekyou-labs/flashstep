@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: flashstep-probe-a
+    runtime: node
+    plan: free
+    autoDeployTrigger: "off"
+    rootDir: deploy/rehearsal/probe
+    buildCommand: node --check host.mjs
+    startCommand: node host.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: BIND_ADDRESS
+        value: "0.0.0.0"
+      - key: HOST_ID
+        value: "a"
+      - key: HOST_TOKEN
+        sync: false
+      - key: NODE_VERSION
+        value: "24"
+  - type: web
+    name: flashstep-probe-b
+    runtime: node
+    plan: free
+    autoDeployTrigger: "off"
+    rootDir: deploy/rehearsal/probe
+    buildCommand: node --check host.mjs
+    startCommand: node host.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: BIND_ADDRESS
+        value: "0.0.0.0"
+      - key: HOST_ID
+        value: "b"
+      - key: HOST_TOKEN
+        sync: false
+      - key: NODE_VERSION
+        value: "24"

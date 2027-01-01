@@ -59,6 +59,11 @@ services_lane() {
     step "Tests: $p" yarn workspace "@flashstep/$p" test
   done
   step "Tests: rehearsal stack" yarn workspace @flashstep/rehearsal-deploy test
+  if node -e 'require("node:sqlite")' >/dev/null 2>&1; then
+    step "Tests: no-signing probe" node --test deploy/rehearsal/probe/probe.specification.mjs
+  else
+    skip "Tests: no-signing probe" "requires node:sqlite (use Node 24)"
+  fi
 }
 
 types_lane() {

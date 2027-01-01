@@ -46,6 +46,6 @@ Pause new work for migration. Drain pending submissions, stop local writers and 
 
 ## Implementation order and proof
 
-1. First run a no-signing test with two cold Render services and a Worker. Dispatch a fake job after the browser closes. Measure cold starts, overlapping requests, per-service memory, outbound traffic, CPU, D1 rows and recovery after one service restarts. Stop here if the free tier cannot sustain the load.
+1. First run the [no-signing probe](probe/README.md) with two cold Render services and a Worker. Dispatch a fake job after the browser closes. Measure cold starts, overlapping requests, per-service memory, outbound traffic, CPU, D1 rows and recovery after one service restarts. Stop here if the free tier cannot sustain the load.
 2. Add durable stores and conditional leases behind the existing interfaces. Test simultaneous leaders, duplicate dispatches, a lost response after broadcast, expired transactions, a partial Split and a gateway restart. Require zero duplicate payouts and unchanged sponsorship limits.
 3. With operator approval, run a labelled 15-minute Devnet market with the laptop off and no browser traffic. Capture both Readings, no sampler 429s, settlement, a subsequent sponsored claim and working /m/ and /s/ links. Repeat after stopping one host and confirm a stale alert reaches the operator. Restart both services and retry a claim from an older market. Verify usage and zero charges. Keep Ticket 30 open until the operator accepts the service-restart test in place of a machine reboot or the original host test is met.

@@ -4,6 +4,8 @@ The operator chose free services only on 1 January 2027. The domain is undecided
 
 ## Free hosting decision
 
+See the [proposed free Devnet design](free-devnet.md) for scheduled markets without an operator laptop.
+
 Keep Account and Slate on the [existing Render Free Blueprint](render.yaml), using the provided service origins. There is no Redis dependency in the rehearsal services, so omit Upstash.
 
 The current Compose stack needs an always-on machine. [Render Free](https://render.com/docs/free) sleeps after 15 minutes with no incoming traffic, loses local changes on restart and shares 750 instance hours per month across a workspace. Even one continuous 31-day service consumes 744 hours. An approved 15-minute market could lose its closing Reading if its last viewer leaves. Do not use synthetic traffic to keep a service awake.

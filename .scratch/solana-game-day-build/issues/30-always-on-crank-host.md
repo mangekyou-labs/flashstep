@@ -47,3 +47,5 @@ The agent brings two or three options with current prices, checked that day. The
 ## 2027-01-01 preparation
 
 [Devnet cutover runbook](../../../deploy/rehearsal/always-on.md) added. The three shell blocks passed shell syntax checks. No host purchased, services moved, alerts sent or remote verification performed. The operator chose free services only, with the domain undecided. Account and Slate already use Render Free. The services have no Redis dependency. The [free hosting assessment](../../../deploy/rehearsal/always-on.md#free-hosting-decision) explains why D1 and R2 alone cannot replace the always-on host.
+
+[Scheduled Devnet design](../../../deploy/rehearsal/free-devnet.md) proposes two on-demand Crank services on Render Free with Worker dispatch and D1 recovery. Test the cold-start and restart assumptions without signing before implementing the storage migration. No live acceptance checks have passed on this design.

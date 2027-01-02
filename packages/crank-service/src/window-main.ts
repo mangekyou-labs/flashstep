@@ -1,4 +1,7 @@
-import { address } from "@solana/kit";
+import { SEED_AMOUNT } from "./keeper.ts";
+import { sponsoredSolUsdFeed } from "./programs.ts";
+import { FAUCET_DEMO_MINT, tokenAmount, tokenAta } from "@flashstep/predict-client";
+import { address, createSolanaRpc } from "@solana/kit";
 import { rpcChain, rpcEndpoint, slotTicks } from "./chain.ts";
 import { clusterCheck } from "./devnet.ts";
 import { loadSigner } from "./signer.ts";
@@ -64,4 +67,38 @@ const run = boundedRunner({
     log: (e) => console.log(JSON.stringify({ host, event: e.event })),
   }),
 });
-windowHost({ host, token: need("HOST_TOKEN"), origin: need("REHEARSAL_ORIGIN"), cluster, run }).listen(Number(need("PORT")));
+const floor = BigInt(need("REHEARSAL_MIN_LAMPORTS"));
+if (floor < 1n) throw new Error("Missing SOL reserve");
+async function ready() {
+  const resolver = address(signer.address);
+  const timeout = () => ({ abortSignal: AbortSignal.timeout(5000) });
+  const ata = await tokenAta(resolver, FAUCET_DEMO_MINT);
+  const feed = await sponsoredSolUsdFeed();
+  const [available, clock, healthy, sol, usdc, recent] = await Promise.all([
+    signer.isAvailable(),
+    market.getClockUnix(),
+    health.pass(),
+    createSolanaRpc(predict).getBalance(resolver, { commitment: "confirmed" }).send(timeout()),
+    market.getAccountData(ata),
+    createSolanaRpc(read).getSignaturesForAddress(feed, { limit: 5, commitment: "confirmed" }).send(timeout()),
+  ]);
+  if (
+    !available ||
+    !healthy ||
+    Math.abs(clock - Date.now() / 1000) > 10 ||
+    sol.value < floor ||
+    tokenAmount(usdc) < SEED_AMOUNT ||
+    !recent.some((r) => r.err === null && r.blockTime !== null && Math.abs(Number(r.blockTime) - clock) < 120)
+  )
+    throw new Error("Readiness failed");
+  return resolver;
+}
+windowHost({
+  resolver: signer.address,
+  ready,
+  host,
+  token: need("HOST_TOKEN"),
+  origin: need("REHEARSAL_ORIGIN"),
+  cluster,
+  run,
+}).listen(Number(need("PORT")));

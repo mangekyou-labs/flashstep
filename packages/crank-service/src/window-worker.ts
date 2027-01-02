@@ -1,3 +1,6 @@
+import { intake } from "./window-intake.ts";
+import { monitor } from "./window-alerts.ts";
+import { telegramNotifier } from "./alerts.ts";
 import { post, valid } from "./window-post.ts";
 import type { TopUpSnapshot } from "./keeper.ts";
 import { d1Budget } from "../../kora-gateway/src/d1-budget.ts";
@@ -6,6 +9,9 @@ import { rehearsalStore, type Database } from "./d1-store.ts";
 type Host = "a" | "b";
 type Target = { origin: string; token: string };
 type Env = {
+  STREAMER_TOKEN?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHAT_ID?: string;
   GATEWAY_TOKEN?: string;
   SPONSOR_LIMITS?: string;
   DB: Database;
@@ -21,6 +27,8 @@ const reject = (status: number) => new Response(null, { status });
 function targets(e: Env) {
   const a = { origin: e.HOST_A_URL, token: e.HOST_A_TOKEN };
   const b = { origin: e.HOST_B_URL, token: e.HOST_B_TOKEN };
+  const credentials = [a.token, b.token, e.GATEWAY_TOKEN, e.STREAMER_TOKEN].filter((v) => v !== undefined);
+  if (new Set(credentials).size !== credentials.length) throw new Error("Reused service credential");
   if (!valid(a) || !valid(b) || a.token === b.token || a.origin === b.origin) throw new Error("Invalid rehearsal endpoints");
   return { a, b };
 }
@@ -72,6 +80,9 @@ export async function schedule(env: Env) {
   const t = targets(env);
   const store = rehearsalStore(env.DB);
   const work: (() => Promise<void>)[] = [];
+  const token = env.TELEGRAM_BOT_TOKEN,
+    chatId = env.TELEGRAM_CHAT_ID;
+  if (token && chatId) work.push(() => monitor(env.DB, telegramNotifier({ token, chatId })));
   for (const request of await store.due()) {
     const job = await store.load(request);
     if (!id(request) || !job?.plan.synthetic || job.due === null) continue;
@@ -82,15 +93,30 @@ export async function schedule(env: Env) {
     for (const host of ["a", "b"] as const) work.push(() => dispatch(env, host, t[host], request, window));
   }
   const results = await Promise.allSettled(work.map((start) => start()));
-  if (results.some((r) => r.status === "rejected")) throw new Error("Crank dispatch failed");
+  if (results.some((r) => r.status === "rejected")) throw new Error("Crank dispatch or notification failed");
 }
 
 export async function callback(request: Request, env: Env) {
   try {
     const path = new URL(request.url).pathname;
+    if (path === "/streamer") {
+      const token = env.STREAMER_TOKEN;
+      if (!token || !/^[\w-]{32,128}$/.test(token) || [env.GATEWAY_TOKEN, env.HOST_A_TOKEN, env.HOST_B_TOKEN].includes(token))
+        return reject(403);
+      const body = await message(request, token);
+      if (!body) return reject(401);
+      if (body.op !== "catalog" && (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID)) return reject(503);
+      return await intake(env.DB, Object.values(targets(env)), body);
+    }
     if (path === "/gateway") {
       const token = env.GATEWAY_TOKEN;
-      if (!token || !/^[\w-]{32,128}$/.test(token) || token === env.HOST_A_TOKEN || token === env.HOST_B_TOKEN)
+      if (
+        !token ||
+        !/^[\w-]{32,128}$/.test(token) ||
+        token === env.STREAMER_TOKEN ||
+        token === env.HOST_A_TOKEN ||
+        token === env.HOST_B_TOKEN
+      )
         return reject(403);
       const body = await message(request, token);
       if (!body) return reject(401);
@@ -151,7 +177,12 @@ export async function callback(request: Request, env: Env) {
     if (!job || job.due === null || !job.plan.synthetic || job.plan.job.kind !== "updown" || job.plan.job.windowMin !== 15)
       return reject(409);
     const reply = (data: Message) => Response.json(data, { headers: { "cache-control": "no-store" } });
-    if (op === "claim") return reply({ ...claim, plan: job.plan });
+    if (op === "claim") {
+      const row = await env.DB.prepare("SELECT resolver FROM rehearsal WHERE request=?")
+        .bind(job.request)
+        .first<{ resolver: string | null }>();
+      return reply({ ...claim, plan: job.plan, resolver: row?.resolver });
+    }
     if (generation !== null && (typeof generation !== "number" || !Number.isSafeInteger(generation) || generation <= 0))
       return reject(400);
     if (op === "tick" && typeof body.well === "boolean") {

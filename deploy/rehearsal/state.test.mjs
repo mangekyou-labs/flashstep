@@ -1,3 +1,6 @@
+import { windowStreamer } from "../../packages/crank-service/src/window-streamer.ts";
+import { monitor } from "../../packages/crank-service/src/window-alerts.ts";
+import { post } from "../../packages/crank-service/src/window-post.ts";
 import { remoteState } from "../../packages/kora-gateway/src/remote.ts";
 import { coldPlan, coldSample, recoverSplit, settleTie } from "../../packages/crank-service/test/cold-sampler.mjs";
 import { test } from "node:test";
@@ -212,9 +215,20 @@ test("Worker dispatches once per host, then a new leader reconciles a lost respo
     write: false,
     format: "esm",
     platform: "browser",
+    banner: {
+      js: 'const fetch = (input, init) => { if (new URL(input).hostname !== "127.0.0.1") throw new Error("External test request"); return globalThis.fetch(input, init); };',
+    },
   });
   const limits = { demoTxs: 1, perWalletTxs: 1, perWalletAtas: 2, demoLamports: "100", windowSecs: 3600 };
-  const bindings = { GATEWAY_TOKEN: randomBytes(32).toString("hex"), SPONSOR_LIMITS: JSON.stringify(limits) };
+  let disagree = true;
+  let scheduled;
+  const bindings = {
+    STREAMER_TOKEN: randomBytes(32).toString("hex"),
+    TELEGRAM_BOT_TOKEN: "fake",
+    TELEGRAM_CHAT_ID: "fake",
+    GATEWAY_TOKEN: randomBytes(32).toString("hex"),
+    SPONSOR_LIMITS: JSON.stringify(limits),
+  };
   const both = Promise.withResolvers();
   let origin;
   const calls = [];
@@ -246,9 +260,11 @@ test("Worker dispatches once per host, then a new leader reconciles a lost respo
         return origin;
       },
       cluster: async () => "devnet",
+      resolver: "A".repeat(44),
+      ready: async () => (disagree && host === "b" ? "B".repeat(44) : "A".repeat(44)),
       async run(w) {
         calls.push(host);
-        assert.equal(w.request, "scheduled");
+        assert.equal(w.request, scheduled);
         const leader = await w.tick(true);
         if (!leader) {
           both.resolve();
@@ -280,9 +296,42 @@ test("Worker dispatches once per host, then a new leader reconciles a lost respo
   const { db, worker, url } = await fixture(t, { script: outputFiles[0].text, bindings });
   origin = url.origin;
   const s = rehearsalStore(db);
-  const plan = await coldPlan(Math.floor(Date.now() / 1000));
-  await s.reserve("scheduled", plan.job.mint);
-  await s.publish("scheduled", plan, 1);
+  const { mint, coin } = (await coldPlan()).job;
+  const now = () => Math.floor(Date.now() / 1000);
+  const streamer = windowStreamer({
+    origin,
+    token: bindings.STREAMER_TOKEN,
+    now,
+    cluster: async () => "devnet",
+    ids: { next: () => 123n },
+  });
+  const input = { mint, coin, window: 15 };
+  assert.equal((await streamer.open({ ...input, window: 5 })).opened, false);
+  assert.equal((await streamer.open({ ...input, verified: true })).opened, false);
+  await assert.rejects(streamer.open(input), /409/);
+  assert.deepEqual(await s.due(), []);
+  disagree = false;
+  await assert.rejects(post({ origin, token: bindings.GATEWAY_TOKEN }, "/streamer", { op: "catalog" }), /401/);
+  const result = await streamer.open(input);
+  assert.equal(result.opened, true);
+  [scheduled] = await s.due();
+  const { plan } = await s.load(scheduled);
+  assert.equal(result.startPinnedAt, plan.job.startPinnedAt);
+  assert.equal((await streamer.open(input)).opened, false);
+  await assert.rejects(
+    post({ origin, token: bindings.STREAMER_TOKEN }, "/streamer", { op: "prepare", mint, request: scheduled }),
+    /409/,
+  );
+  assert.equal((await streamer.broadcast.synthetics(now()))[0].verified, false);
+  await assert.rejects(
+    post({ origin, token: bindings.STREAMER_TOKEN }, "/streamer", {
+      op: "publish",
+      request: scheduled,
+      grant: crypto.randomUUID(),
+      plan,
+    }),
+    /409/,
+  );
   const tick = async () => assert.equal((await worker.scheduled()).outcome, "ok");
   await tick();
   assert.deepEqual([...calls].sort(), ["a", "b"]);
@@ -317,13 +366,28 @@ test("Worker dispatches once per host, then a new leader reconciles a lost respo
   await db.prepare("UPDATE crank_session SET window=-1 WHERE host<>?").bind(first).run();
   await tick();
   assert.equal(recovered, true);
+  const fresh = windowStreamer({
+    origin,
+    token: bindings.STREAMER_TOKEN,
+    now,
+    cluster: async () => "devnet",
+    ids: { next: () => 124n },
+  });
+  const view = await fresh.broadcast.market("123");
+  assert.equal(view.synthetic, true);
+  assert.equal(view.markets[0].split, true);
+  assert.equal(view.markets[0].topUp.holders[0].paid, "21");
+  assert.equal(view.markets[0].topUp.holders[0].done, true);
   assert.equal(sends, 1);
   assert.equal((await s.intent({ market: plan.lookbacks[0].market, action: "payout", batch: 0 })).finalized, true);
   assert.equal(calls.length, 3);
   assert.deepEqual(await s.due(), []);
   await tick();
   assert.equal(calls.length, 3);
-  const last = await db.prepare("SELECT session,boot,seq FROM crank_session WHERE host<>? AND expires>unixepoch()").bind(first).first();
+  const last = await db
+    .prepare("SELECT session,boot,seq FROM crank_session WHERE host<>? AND expires>unixepoch()")
+    .bind(first)
+    .first();
   const standby = first === "a" ? "b" : "a";
   const done = await send(origin + "/" + standby, bindings["HOST_" + standby.toUpperCase() + "_TOKEN"], {
     ...last,
@@ -393,4 +457,52 @@ test("legacy claims survive a restart without redispatch or copying pending wire
 test("offline volume copy", { skip: !process.env.REHEARSAL_STATE_COPY }, async (t) => {
   const { db } = await fixture(t);
   t.diagnostic(JSON.stringify(await archive(db, process.env.REHEARSAL_STATE_COPY)));
+});
+
+test("operator alerts survive restart, retry failed delivery and rearm after a recovery", async (t) => {
+  const { db, restart } = await fixture(t);
+  const s = rehearsalStore(db);
+  const now = Math.floor(Date.now() / 1000);
+  const plan = await coldPlan(now);
+  await s.reserve("monitor", plan.job.mint);
+  await s.publish("monitor", plan, now - 30);
+  await s.tick("a", "one", true, null);
+  const log = [];
+  const notify = async (text) => {
+    log.push(text);
+  };
+  await monitor(db, notify, now);
+  assert.deepEqual(log, []);
+  await db
+    .prepare("INSERT INTO crank_session(request,host,window,session,expires,issued) VALUES('monitor','a',0,'test',?,?)")
+    .bind(now + 260, now - 30)
+    .run();
+  await assert.rejects(
+    monitor(
+      db,
+      async () => {
+        throw new Error("offline");
+      },
+      now,
+    ),
+    /notification/,
+  );
+  await Promise.all([monitor(db, notify, now), monitor(db, notify, now)]);
+  assert.equal(log.length, 1);
+  assert.match(log[0], /host b/);
+  const next = await restart();
+  await monitor(next, notify, now);
+  assert.equal(log.length, 1);
+  await rehearsalStore(next).tick("b", "two", true, null);
+  await monitor(next, notify, now);
+  await next.prepare("UPDATE host_health SET seen=unixepoch()-40 WHERE host='b'").run();
+  await monitor(next, notify, now);
+  assert.equal(log.length, 2);
+  await monitor(next, notify, plan.endPinnedAt + 121);
+  assert.ok(log.some((t) => t.includes("settlement")));
+  assert.ok(log.some((t) => t.includes("leader")));
+  await next.prepare("UPDATE rehearsal SET finished=1").run();
+  const count = log.length;
+  await monitor(next, notify, plan.endPinnedAt + 300);
+  assert.equal(log.length, count);
 });

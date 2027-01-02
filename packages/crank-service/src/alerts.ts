@@ -13,7 +13,7 @@ export function telegramNotifier(c: { token: string; chatId: string; fetch?: typ
   const f = c.fetch ?? fetch;
   return async text => {
     const res = await f(`https://api.telegram.org/bot${c.token}/sendMessage`, {
-      method: "POST",
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ chat_id: c.chatId, text }),
     });

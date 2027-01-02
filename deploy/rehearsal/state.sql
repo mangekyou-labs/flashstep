@@ -8,6 +8,7 @@ CREATE TABLE leadership (
 INSERT INTO leadership(id,generation) VALUES(1,0);
 CREATE TABLE rehearsal (
   request TEXT PRIMARY KEY, mint TEXT NOT NULL, synthetic INTEGER NOT NULL,
+  ready_until INTEGER, grant_id TEXT, resolver TEXT,
   plan TEXT, due INTEGER, version INTEGER NOT NULL DEFAULT 0, finished INTEGER NOT NULL DEFAULT 0,
   CHECK(plan IS NULL OR json_valid(plan))
 );
@@ -25,6 +26,7 @@ CREATE INDEX recent_sponsored ON sponsored(at);
 CREATE TABLE crank_session (
   request TEXT NOT NULL REFERENCES rehearsal(request), host TEXT NOT NULL CHECK(host IN ('a','b')),
   window INTEGER NOT NULL, session TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL,
-  boot TEXT, seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(request,host,window)
+  issued INTEGER NOT NULL DEFAULT (unixepoch()), boot TEXT, seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(request,host,window)
 );
 CREATE UNIQUE INDEX single_resolver_run ON rehearsal(synthetic) WHERE synthetic=1 AND finished=0;
+CREATE TABLE incidents (request TEXT NOT NULL, issue TEXT NOT NULL, retry INTEGER, PRIMARY KEY(request,issue));

@@ -46,6 +46,8 @@ export function windowHost(c: {
   token: string;
   origin: string;
   cluster(): Promise<ClusterVerdict>;
+  resolver?: string;
+  ready?(): Promise<string>;
   run(w: Window): Promise<void>;
 }) {
   if (!/^[\w-]{32,128}$/.test(c.token)) throw new Error("Missing host token");
@@ -53,7 +55,12 @@ export function windowHost(c: {
   let held: number | null = null;
   return createServer(async (req, res) => {
     const fail = (status: number) => res.writeHead(status).end();
-    if (req.method !== "POST" || req.url !== "/dispatch" || req.headers.authorization !== "Bearer " + c.token) return fail(401);
+    if (
+      req.method !== "POST" ||
+      (req.url !== "/dispatch" && req.url !== "/ready") ||
+      req.headers.authorization !== "Bearer " + c.token
+    )
+      return fail(401);
     try {
       const input = await readJson(req);
       if (!input.ok) return fail(input.status);
@@ -61,6 +68,13 @@ export function windowHost(c: {
       if (!body || Object.keys(body).length !== 1 || typeof body.session !== "string" || !/^[a-f0-9-]{36}$/.test(body.session))
         return fail(400);
       const session = body.session;
+      if (req.url === "/ready") {
+        if (!c.ready || (await c.cluster()) !== "devnet") return fail(503);
+        const resolver = await c.ready();
+        return res
+          .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+          .end(JSON.stringify({ session, resolver }));
+      }
       let seq = 0;
       let tail: Promise<unknown> = Promise.resolve();
       let generation: number | null = null;
@@ -72,6 +86,7 @@ export function windowHost(c: {
       const claim = await call("claim");
       const plan = claim.plan as PlannedJob;
       await validate(plan);
+      if (c.resolver !== undefined && claim.resolver !== c.resolver) return fail(409);
       if ((await c.cluster()) !== "devnet") return fail(503);
       const remaining = Number(claim.expires) * 1000 - Date.now() - 1000;
       if (!Number.isSafeInteger(remaining) || remaining < 1000 || remaining > 290000) return fail(409);

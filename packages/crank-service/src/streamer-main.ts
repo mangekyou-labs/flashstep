@@ -14,6 +14,7 @@ import { fileTopUpStore } from "./topup.ts";
  *                          holding forkLookupTableAddresses(FORK_COLLATERAL_MINT); a pair needs it).
  *   SYNTHETIC_STREAMER, SYNTHETIC_STREAMER_RPC, SYNTHETIC_STREAMER_PORT   the operator's Devnet stand-in for a Stream, off by default (synthetic.ts)
  */
+import { windowStreamer } from "./window-streamer.ts";
 import { randomBytes } from "node:crypto";
 import { createBroadcastCatalog, splitMarkers } from "./broadcast.ts";
 import { clusterCheck } from "./devnet.ts";
@@ -29,18 +30,25 @@ import { StreamDesk } from "./streams.ts";
 const need = (k: string) => process.env[k] ?? (() => { throw new Error(`${k} is not set`); })();
 const now = () => Math.floor(Date.now() / 1000);
 const synthetic = syntheticConfig(process.env); // first: a bad setting stops the service before it listens
-const jobsPath = need("STREAMER_JOBS");
+const shared = process.env.REHEARSAL_ORIGIN !== undefined || process.env.STREAMER_TOKEN !== undefined;
+if (shared && !synthetic) throw new Error("Shared Streamer requires synthetic Devnet mode");
+const jobsPath = shared ? "" : need("STREAMER_JOBS");
 const fork = process.env.STREAMER_MODE === "fork";
 let seq = 0;
 const ids = { next: () => BigInt(now()) * 10_000n + BigInt(seq++ % 10_000) };
 
+const remote = shared && synthetic ? windowStreamer({
+  origin: need("REHEARSAL_ORIGIN"), token: need("STREAMER_TOKEN"), now, ids, cluster: clusterCheck([synthetic.rpc]),
+}) : null;
+
 const desk = new StreamDesk({
-  allowlist: new Set(need("STREAMER_ALLOWLIST").split(",").map(s => s.trim()).filter(Boolean)),
+  allowlist: new Set(remote ? [] : need("STREAMER_ALLOWLIST").split(",").map(s => s.trim()).filter(Boolean)),
   now,
   newCode: () => `FS-${randomBytes(4).toString("hex").toUpperCase()}`,
   fetchStreamText: fetchStreamPage,
   pumpCreator: fetchPumpCreator(),
   open: async ({ stream, choice }) => {
+    if (remote) throw new Error("Operator-only rehearsal");
     // fork: the Streamer signs the opening, so the job carries a plan for the console and the hosts only sample.
     const planned = await (fork ? planForkJob : planJob)({ now: now(), choice, stream, ids });
     const { streamer, platform, platformUrl } = stream;
@@ -60,13 +68,13 @@ const forkConfig = fork
   : undefined;
 
 const splits = splitMarkers(process.env.STREAM_SPLITS_DIR ?? "./stream-splits", process.env.TOPUP_DIR ?? "./topups");
-const broadcast = createBroadcastCatalog({
+const broadcast = remote?.broadcast ?? createBroadcastCatalog({
   jobs: () => readJobs(jobsPath), isSplit: splits.has,
   pairStore: filePairStore(process.env.PAIR_DIR ?? "./pairs"),
   topUps: fileTopUpStore(process.env.TOPUP_DIR ?? "./topups"),
 });
 if (synthetic) {
-  const open = syntheticOpener({ cluster: clusterCheck([synthetic.rpc]), now, ids, jobs: () => readJobs(jobsPath), append: job => appendJob(jobsPath, job) });
+  const open = remote?.open ?? syntheticOpener({ cluster: clusterCheck([synthetic.rpc]), now, ids, jobs: () => readJobs(jobsPath), append: job => appendJob(jobsPath, job) });
   await startSyntheticServer({ port: synthetic.port, open });
   console.log(JSON.stringify({ syntheticStreamer: "devnet", listening: `127.0.0.1:${synthetic.port}` }));
 }

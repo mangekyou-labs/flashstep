@@ -82,3 +82,7 @@ Check provider usage before further load. Next evaluate D1 leases and the real s
 ## 2027-01-02 keeper, shared gateway and archive check
 
 [Integration runbook](../../../deploy/rehearsal/free-devnet.md#keeper-and-gateway-integration). The local Worker and both host adapters exercised keeper creation, seed, a tie, takeover after an ambiguous payment, completion and catalog retention against a simulated chain. The shared gateway rejected mismatched limits and replay. Seven integration checks, 226 Crank tests, 121 gateway tests and both type checks passed. The optional existing-volume test was skipped because Docker was stopped. Only a simulated archive was tested. No live state or hosted resources changed. Keep this ticket open for the remaining cutover and acceptance checks.
+
+## 2027-01-02 Streamer intake and operator alerts
+
+[Rehearsal runbook](../../../deploy/rehearsal/free-devnet.md#streamer-intake-and-operator-alerts). Local tests covered two-host readiness, resolver disagreement, request replay, publication, takeover, catalog retention and alert retries across restart. Eight integration tests, 226 Crank tests, 121 gateway tests and both type checks passed. Docker was stopped, so the offline volume check was skipped. Chain and Telegram delivery were simulated. Keep #30 open for state reconciliation, provider and cold-start checks, real alerts and hosted acceptance. The probe remains paused.

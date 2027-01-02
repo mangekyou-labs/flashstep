@@ -4,7 +4,7 @@ import { forkPdas, FORK_PROGRAM, LOOKBACK_SECS, marketPda, PREDICT_PROGRAM } fro
 import type { TopUpStore } from "./keeper.ts";
 import type { PairStore, PlannedJob } from "./streamer-jobs.ts";
 
-type CatalogDeps = { jobs: () => Promise<PlannedJob[]>; isSplit: (account: string) => Promise<boolean>; pairStore?: PairStore; topUps?: TopUpStore };
+type CatalogDeps = { jobs: () => Promise<PlannedJob[]>; isSplit: (account: string) => Promise<boolean>; pairStore?: Pick<PairStore, "load">; topUps?: Pick<TopUpStore, "load"> };
 
 /** Who a job is shown as: the verified Stream's public details, or only the synthetic label. Null = not shown. */
 const shownAs = (p: PlannedJob) => p.broadcast ?? (p.synthetic ? { synthetic: true as const } : null);

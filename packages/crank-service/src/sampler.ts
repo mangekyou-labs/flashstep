@@ -110,9 +110,11 @@ export class Sampler {
   /** Opens the Reading if needed, samples through the lookback, finalizes and closes the log. */
   async runLookback(r: ReadingKey, signal: AbortSignal = new AbortController().signal): Promise<LookbackResult> {
     const addr = await readingAddresses(this.c.programId, r);
+    signal.throwIfAborted();
     await this.ensureOpen(r, addr.reading);
     await this.waitUntil(r.pinnedAt - LOOKBACK_SECS, signal);
 
+    signal.throwIfAborted();
     const governor = new FeeGovernor({
       capLamports: this.feeCap,
       cuLimit: this.cuLimit,
@@ -127,6 +129,7 @@ export class Sampler {
 
     const stop = new AbortController();
     const onAbort = () => stop.abort();
+    signal.throwIfAborted();
     signal.addEventListener("abort", onAbort);
     try {
       for await (const slot of this.c.slots(stop.signal)) {
@@ -152,6 +155,7 @@ export class Sampler {
         // A different compute limit each slot (at most 1.7% under the cap) keeps every transaction's bytes (and signature) unique,
         // or the cluster would drop the second one as already processed.
         const wire = await this.build([setComputeUnitLimitIx(this.cuLimit - (slot % 1024)), setComputeUnitPriceIx(fee.microLamportsPerCu), ix], blockhash);
+        signal.throwIfAborted();
         const res = await this.fanOut(wire);
         if (res.ok.length > 0) {
           governor.record(fee);

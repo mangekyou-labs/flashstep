@@ -56,7 +56,7 @@ Run from the repository root with Node 24 and workspace dependencies installed. 
 
 ```sh
 tools=$(mktemp -d)
-npm install --prefix "$tools" --no-save miniflare@5.20261217.1
+npm install --prefix "$tools" --no-save miniflare@5.20261217.1 esbuild@0.28.2
 NODE_PATH="$tools/node_modules" node --test deploy/rehearsal/state.test.mjs
 ```
 
@@ -67,4 +67,12 @@ The [schema](state.sql) is for an empty rehearsal database. The [Crank store](..
 - The gateway hashes the vetted transaction message. The D1 budget holds a reservation through the full window even if Kora fails. Its message ID remains spent. An unavailable store blocks signing.
 - The Sampler replay uses a virtual clock, ephemeral keys, simulated 400 ms slots and fake chain responses. At both pins the measured startup delays and a 60 s scheduler wait plus 12.615 s overhead allowed 75 of 75 slots. A 100 s start after planning left 50 slots. At 300 s with missing history the Reading stayed pending. The first replay caught a whole-second wake-up delay that skipped two slots. The Sampler now preserves fractional seconds while waiting.
 
-Before switching stores, implement the authenticated Worker transport, bounded host dispatch, chain receipt verification and migration checks. Measure Worker CPU, Render usage and live RPC performance separately. Keep the hosted probe paused.
+## Local Worker and host rehearsal
+
+The local test above bundles [the Worker](../../packages/crank-service/src/window-worker.ts) and runs its scheduled handler in Miniflare against two loopback [host adapters](../../packages/crank-service/src/window-host.ts). Each host has its own bearer token and fixed return path. D1 issues one session per host per four-minute window for synthetic 15-minute UpDown plans. An unclaimed session can be replaced after 60 seconds. Sessions expire after 290 seconds. New dispatch stops ten minutes after the closing pin. Unfinished jobs still require review.
+
+The [runner](../../packages/crank-service/src/window-runner.ts) shares one sampling loop across overlapping requests on each host. Only a healthy leader can advance the keeper. The [sender](../../packages/crank-service/src/reconcile.ts) journals the signature before sending. Recovery checks finalized status and [market state or Split token deltas](../../packages/crank-service/src/receipt.ts). A missing response never authorizes another broadcast. Review expired or failed transactions manually.
+
+The local takeover test used a simulated chain response. The overlap test used a virtual clock and a stand-in Sampler. Neither test proves live settlement. The new session table has only been exercised locally. No hosted schema was changed.
+
+Keep the hosted probe paused. Before enabling signing, wire the keeper and shared Split snapshots, job completion and gateway budget into authenticated service entry points. Dry-run the migration against existing markets, payments and outstanding claims. Verify provider usage, Worker CPU and live RPC performance before the laptop-off settlement, restart and claim test.

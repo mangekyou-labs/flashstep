@@ -6,9 +6,9 @@ import { Sampler } from "../src/sampler.ts";
 import { readingAddresses } from "../src/programs.ts";
 import { fakeChain, encodeReading, MINT, MARKET, okEndpoint } from "./helpers.ts";
 
-export async function coldPlan() {
+export async function coldPlan(now = 2_000_000_000) {
   const stream = { id: syntheticId(MINT), mint: MINT, coin: "$TEST" };
-  const plan = await planJob({ now: 2_000_000_000, choice: "updown-15", stream, ids: { next: () => 123n } });
+  const plan = await planJob({ now, choice: "updown-15", stream, ids: { next: () => 123n } });
   return { ...plan, synthetic: true };
 }
 

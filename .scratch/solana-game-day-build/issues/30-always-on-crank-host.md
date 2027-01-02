@@ -74,3 +74,7 @@ Check provider usage before further load. Next evaluate D1 leases and the real s
 ## 2027-01-02 local D1 and Sampler tests
 
 [Local rehearsal](../../../deploy/rehearsal/free-devnet.md#local-d1-rehearsal) passed four Miniflare scenarios plus 223 Crank and 121 gateway tests. The Sampler now wakes with subsecond precision. The new adapters are isolated from deployed services. Authenticated transport, bounded dispatch, on-chain reconciliation, migration and laptop-off acceptance remain open.
+
+## 2027-01-02 authenticated dispatch and recovery
+
+[Local Worker and host rehearsal](../../../deploy/rehearsal/free-devnet.md#local-worker-and-host-rehearsal) passed six integration tests, 226 Crank tests and 121 gateway tests. Both packages passed type checking. A replacement leader reconciled a simulated lost send response without broadcasting again. Read-only genesis checks returned Devnet for both hosts. The hosted probe remains paused. Keeper and gateway integration, migration checks and a signed laptop-off run remain open.

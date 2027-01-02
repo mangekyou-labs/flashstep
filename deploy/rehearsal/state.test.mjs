@@ -9,7 +9,7 @@ import { rehearsalStore } from "../../packages/crank-service/src/d1-store.ts";
 import { d1Budget } from "../../packages/kora-gateway/src/d1-budget.ts";
 const { Miniflare, convertV4MiniflareOptions } = createRequire(import.meta.url)("miniflare");
 
-async function fixture(t) {
+async function fixture(t, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), "rehearsal-"));
   let mf;
   async function restart() {
@@ -23,6 +23,7 @@ async function fixture(t) {
         script: "export default {fetch(){return new Response('ok')}}",
         d1Databases: ["DB"],
         resourcePersistencePath: dir,
+        ...options,
       }),
     );
     return mf.getD1Database("DB");
@@ -34,7 +35,7 @@ async function fixture(t) {
   const db = await restart();
   const schema = await readFile(new URL("./state.sql", import.meta.url), "utf8");
   for (const sql of schema.split(";")) if (sql.trim()) await db.prepare(sql).run();
-  return { db, restart };
+  return { db, restart, worker: await mf.getWorker(), url: await mf.ready };
 }
 
 test("immutable plan, duplicate dispatch and host fencing", async (t) => {
@@ -192,4 +193,129 @@ test("replay host starts against both D1 pins using the Crank Sampler", async (t
     assert.deepEqual(missed.history, [key.pinnedAt]);
     assert.equal(missed.unique, 0);
   }
+});
+import { windowHost } from "../../packages/crank-service/src/window-host.ts";
+import { reconcile } from "../../packages/crank-service/src/reconcile.ts";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
+
+test("Worker dispatches once per host, then a new leader reconciles a lost response", async (t) => {
+  const { build } = createRequire(import.meta.url)("esbuild");
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL("../../packages/crank-service/src/window-worker.ts", import.meta.url))],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "browser",
+  });
+  const bindings = {};
+  let origin;
+  const calls = [];
+  let sends = 0;
+  let lost = false;
+  let recovered = false;
+  let first;
+  const sig = "A".repeat(88);
+  const tx = async () => ({
+    signature: sig,
+    height: 100n,
+    broadcast: async () => {
+      sends++;
+      throw new Error("lost response");
+    },
+  });
+  const chain = {
+    status: async () => (lost ? { confirmationStatus: "finalized", err: null, slot: 123n } : null),
+    height: async () => 99n,
+    matches: async (s, slot) => s === sig && slot === 123n,
+  };
+  for (const host of ["a", "b"]) {
+    const key = "HOST_" + host.toUpperCase();
+    const token = (bindings[key + "_TOKEN"] = randomBytes(32).toString("hex"));
+    const server = windowHost({
+      host,
+      token,
+      get origin() {
+        return origin;
+      },
+      cluster: async () => "devnet",
+      async run(w) {
+        calls.push(host);
+        assert.equal(w.request, "scheduled");
+        const leader = await w.tick(true);
+        if (!leader) return;
+        if (!lost) {
+          first = host;
+          assert.equal(await reconcile(w.journal("payout"), chain, tx), null);
+          lost = true;
+        } else {
+          assert.notEqual(host, first);
+          assert.equal(await reconcile(w.journal("payout"), chain, tx), sig);
+          recovered = true;
+        }
+      },
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server.close());
+    bindings[key + "_URL"] = "http://127.0.0.1:" + server.address().port;
+  }
+  const { db, worker, url } = await fixture(t, { script: outputFiles[0].text, bindings });
+  origin = url.origin;
+  const s = rehearsalStore(db);
+  const plan = await coldPlan(Math.floor(Date.now() / 1000));
+  await s.reserve("scheduled", plan.job.mint);
+  await s.publish("scheduled", plan, 1);
+  const tick = async () => assert.equal((await worker.scheduled()).outcome, "ok");
+  await tick();
+  assert.deepEqual([...calls].sort(), ["a", "b"]);
+  assert.equal(sends, 1);
+  await tick();
+  assert.equal(calls.length, 2);
+  const row = await db.prepare("SELECT session,boot,seq FROM crank_session WHERE host='a'").first();
+  const send = async (path, token, data) =>
+    fetch(path, {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  assert.equal((await send(bindings.HOST_A_URL + "/dispatch", bindings.HOST_B_TOKEN, { session: row.session })).status, 401);
+  assert.equal((await send(bindings.HOST_A_URL + "/dispatch", bindings.HOST_A_TOKEN, { session: row.session })).status, 409);
+  assert.equal(
+    (await send(bindings.HOST_A_URL + "/dispatch", bindings.HOST_A_TOKEN, { session: row.session, transaction: "unexpected" }))
+      .status,
+    400,
+  );
+  assert.equal(
+    (await send(origin + "/a", bindings.HOST_A_TOKEN, { ...row, seq: 1, op: "tick", generation: null, well: true })).status,
+    409,
+  );
+  await db.prepare("UPDATE crank_session SET expires=0").run();
+  assert.equal(
+    (await send(origin + "/a", bindings.HOST_A_TOKEN, { ...row, op: "tick", generation: null, well: true })).status,
+    409,
+  );
+  // Simulate the original host unavailable for the next window and force the old lease stale.
+  await db.prepare("UPDATE leadership SET beat=unixepoch()-16").run();
+  await db.prepare("UPDATE crank_session SET window=-1 WHERE host<>?").bind(first).run();
+  await tick();
+  assert.equal(recovered, true);
+  assert.equal(sends, 1);
+  assert.equal((await s.intent({ market: plan.lookbacks[0].market, action: "payout", batch: 0 })).finalized, true);
+  assert.equal(calls.length, 3);
+});
+
+test("reconciliation fails closed on ambiguity, failed status, mismatched state and expiry", async () => {
+  const journal = {
+    intent: async () => ({ signature: "saved", lastValidBlockHeight: "5", finalized: false }),
+    stage: assert.fail,
+    confirm: assert.fail,
+  };
+  const chain = { status: async () => null, height: async () => 6n, matches: async () => false };
+  await assert.rejects(reconcile(journal, chain, assert.fail), /Expired/);
+  chain.status = async () => ({ confirmationStatus: "finalized", err: true, slot: 1n });
+  await assert.rejects(reconcile(journal, chain, assert.fail), /failed/);
+  chain.status = async () => ({ confirmationStatus: "finalized", err: null, slot: 1n });
+  await assert.rejects(reconcile(journal, chain, assert.fail), /mismatch/);
 });

@@ -22,3 +22,8 @@ CREATE TABLE sponsored (
   atas INTEGER NOT NULL CHECK(atas>=0), at REAL NOT NULL
 );
 CREATE INDEX recent_sponsored ON sponsored(at);
+CREATE TABLE crank_session (
+  request TEXT NOT NULL REFERENCES rehearsal(request), host TEXT NOT NULL CHECK(host IN ('a','b')),
+  window INTEGER NOT NULL, session TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL,
+  boot TEXT, seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(request,host,window)
+);

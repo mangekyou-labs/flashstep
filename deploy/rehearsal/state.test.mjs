@@ -455,8 +455,19 @@ test("legacy claims survive a restart without redispatch or copying pending wire
 });
 
 test("offline volume copy", { skip: !process.env.REHEARSAL_STATE_COPY }, async (t) => {
-  const { db } = await fixture(t);
-  t.diagnostic(JSON.stringify(await archive(db, process.env.REHEARSAL_STATE_COPY)));
+  const { db, restart } = await fixture(t);
+  const counts = await archive(db, process.env.REHEARSAL_STATE_COPY);
+  const snapshot = async (database) => ({
+    jobs: (await database.prepare("SELECT request, plan, finished, due FROM rehearsal ORDER BY request").all()).results,
+    records: (await database.prepare("SELECT kind, key, body FROM crank_record ORDER BY kind, key").all()).results,
+  });
+  const before = await snapshot(db);
+  assert.equal(before.jobs.length, counts.jobs);
+  assert.equal(before.records.length, counts.records);
+  const restored = await restart();
+  assert.deepEqual(await snapshot(restored), before);
+  assert.deepEqual(await rehearsalStore(restored).due(), []);
+  t.diagnostic(JSON.stringify(counts));
 });
 
 test("operator alerts survive restart, retry failed delivery and rearm after a recovery", async (t) => {

@@ -86,3 +86,9 @@ Check provider usage before further load. Next evaluate D1 leases and the real s
 ## 2027-01-02 Streamer intake and operator alerts
 
 [Rehearsal runbook](../../../deploy/rehearsal/free-devnet.md#streamer-intake-and-operator-alerts). Local tests covered two-host readiness, resolver disagreement, request replay, publication, takeover, catalog retention and alert retries across restart. Eight integration tests, 226 Crank tests, 121 gateway tests and both type checks passed. Docker was stopped, so the offline volume check was skipped. Chain and Telegram delivery were simulated. Keep #30 open for state reconciliation, provider and cold-start checks, real alerts and hosted acceptance. The probe remains paused.
+
+## 2027-01-02 offline migration rehearsal
+
+Read the stopped Docker rehearsal_state volume without starting services or writing to the disk image. All four synthetic market addresses matched the expected PDAs, program, IDs, end times and Demo USDC mint. All four were resolved at finalized commitment. The single pending journal entry matched the completed [ticket 31](31-split-when-a-reading-is-missed.md) Split on market `17979414330001`. The signature, snapshot, amount and finalized source and recipient token deltas agree on 0.197224 Demo USDC. The signed wire stayed in the original volume and was excluded from the disposable copy. Do not resend it.
+
+All nine local D1 tests passed. Four inactive plans and three records (marker, snapshot and Split) survived a database restart with no jobs due. The source image indicated filesystem journal recovery was needed. This is preliminary evidence only. Repeat from a clean, quiescent export before cutover and reconcile any changes. No live database, signing service or deployment changed.

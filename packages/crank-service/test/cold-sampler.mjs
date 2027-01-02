@@ -5,6 +5,8 @@ import { planJob } from "../src/streamer-jobs.ts";
 import { Sampler } from "../src/sampler.ts";
 import { readingAddresses } from "../src/programs.ts";
 import { fakeChain, encodeReading, MINT, MARKET, okEndpoint } from "./helpers.ts";
+import { windowKeeper } from "../src/window-keeper.ts";
+import assert from "node:assert/strict";
 
 export async function coldPlan(now = 2_000_000_000) {
   const stream = { id: syntheticId(MINT), mint: MINT, coin: "$TEST" };
@@ -82,4 +84,62 @@ export async function coldSample(key, delayMs) {
   } finally {
     clock.mock.restore();
   }
+}
+
+export async function recoverSplit(w, submit) {
+  const unexpected = async () => {
+    throw new Error("Unexpected RPC during recovery");
+  };
+  const advance = windowKeeper({
+    submit,
+    resolver: { address: MARKET },
+    readingsProgram: MARKET,
+    chain: { getAccountData: unexpected, getClockUnix: unexpected },
+    log: () => {},
+    getSlot: unexpected,
+    yesHolders: unexpected,
+  });
+  assert.equal(await advance(w), true);
+}
+
+// Drive real keeper instructions on a virtual chain up to a lost Split payout response.
+export async function settleTie(w, payout) {
+  const { getAddressEncoder } = await import("@solana/kit");
+  const { startPinnedAt } = w.plan.job;
+  const market = address(w.plan.lookbacks[0].market);
+  const accounts = new Map();
+  const data = new Uint8Array(443);
+  data.set(getAddressEncoder().encode(MARKET), 8);
+  new DataView(data.buffer).setBigInt64(184, BigInt(startPinnedAt + 900), true);
+  for (const { pinnedAt } of w.plan.lookbacks) {
+    const { reading } = await readingAddresses(MARKET, { market, pinnedAt });
+    accounts.set(reading, encodeReading({ market, mint: MINT, pinnedAt, opener: MARKET, median: 15n }));
+  }
+  let now = startPinnedAt - 120;
+  const events = [];
+  const advance = windowKeeper({
+    resolver: { address: MARKET },
+    readingsProgram: MARKET,
+    log: () => {},
+    chain: {
+      getClockUnix: async () => now,
+      getAccountData: async (a) => accounts.get(a) ?? (a === market ? null : new Uint8Array(72).fill(1)),
+    },
+    getSlot: async () => 44,
+    yesHolders: async () => ({ slot: 44, holders: [{ owner: MINT, amount: 42n }] }),
+    submit: async (window, proof, ixs) => {
+      assert.ok(ixs.length);
+      events.push(proof.action);
+      if (proof.action === "payout") return payout(window.journal("payout"));
+      if (proof.action === "create") accounts.set(market, data);
+      if (proof.action === "settle") assert.equal(proof.winner, 2);
+      const j = window.journal(proof.action);
+      const sig = ["", "C", "S", "D"][events.length].repeat(88);
+      await j.stage(sig, 99n, proof.winner);
+      await j.confirm(sig);
+      return sig;
+    },
+  });
+  for (now of [startPinnedAt - 120, startPinnedAt, w.plan.endPinnedAt]) assert.equal(await advance(w), false);
+  assert.deepEqual(events, ["create", "seed", "settle", "payout"]);
 }

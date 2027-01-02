@@ -78,3 +78,7 @@ Check provider usage before further load. Next evaluate D1 leases and the real s
 ## 2027-01-02 authenticated dispatch and recovery
 
 [Local Worker and host rehearsal](../../../deploy/rehearsal/free-devnet.md#local-worker-and-host-rehearsal) passed six integration tests, 226 Crank tests and 121 gateway tests. Both packages passed type checking. A replacement leader reconciled a simulated lost send response without broadcasting again. Read-only genesis checks returned Devnet for both hosts. The hosted probe remains paused. Keeper and gateway integration, migration checks and a signed laptop-off run remain open.
+
+## 2027-01-02 keeper, shared gateway and archive check
+
+[Integration runbook](../../../deploy/rehearsal/free-devnet.md#keeper-and-gateway-integration). The local Worker and both host adapters exercised keeper creation, seed, a tie, takeover after an ambiguous payment, completion and catalog retention against a simulated chain. The shared gateway rejected mismatched limits and replay. Seven integration checks, 226 Crank tests, 121 gateway tests and both type checks passed. The optional existing-volume test was skipped because Docker was stopped. Only a simulated archive was tested. No live state or hosted resources changed. Keep this ticket open for the remaining cutover and acceptance checks.

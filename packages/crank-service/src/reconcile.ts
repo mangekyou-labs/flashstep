@@ -13,10 +13,10 @@ import { clusterCheck } from "./devnet.ts";
 import { buildWireTx } from "./tx.ts";
 
 export type Action = "create" | "seed" | "settle" | "payout";
-type Intent = { signature: string; lastValidBlockHeight: string; finalized: boolean };
+type Intent = { winner?: 1 | 2; signature: string; lastValidBlockHeight: string; finalized: boolean };
 export type Journal = {
   intent(): Promise<Intent | null>;
-  stage(signature: string, height: bigint): Promise<void>;
+  stage(signature: string, height: bigint, winner?: 1 | 2): Promise<void>;
   confirm(signature: string): Promise<void>;
 };
 type Receipt = { confirmationStatus?: string | null; err: unknown; slot: bigint };
@@ -31,6 +31,7 @@ export async function reconcile(
   journal: Journal,
   chain: Chain,
   send?: () => Promise<{
+    winner?: 1 | 2;
     signature: string;
     height: bigint;
     broadcast(): Promise<void>;
@@ -40,7 +41,7 @@ export async function reconcile(
   if (!intent) {
     if (!send) return null;
     const tx = await send();
-    await journal.stage(tx.signature, tx.height);
+    await journal.stage(tx.signature, tx.height, tx.winner);
     // A timeout can mean the transaction landed. Continue with the signed identity.
     await tx.broadcast().catch(() => {});
     intent = { signature: tx.signature, lastValidBlockHeight: String(tx.height), finalized: false };
@@ -84,6 +85,7 @@ export function devnetSender(url: string, signer: TransactionSigner) {
             const wire = await buildWireTx(signer, ixs, value);
             const sig = getSignatureFromTransaction(getTransactionDecoder().decode(Buffer.from(wire, "base64")));
             return {
+              winner: proof.action === "settle" ? proof.winner : undefined,
               signature: sig,
               height: value.lastValidBlockHeight,
               broadcast: async () => {

@@ -1,4 +1,5 @@
-import { coldPlan, coldSample } from "../../packages/crank-service/test/cold-sampler.mjs";
+import { remoteState } from "../../packages/kora-gateway/src/remote.ts";
+import { coldPlan, coldSample, recoverSplit, settleTie } from "../../packages/crank-service/test/cold-sampler.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -7,6 +8,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rehearsalStore } from "../../packages/crank-service/src/d1-store.ts";
 import { d1Budget } from "../../packages/kora-gateway/src/d1-budget.ts";
+import { windowHost } from "../../packages/crank-service/src/window-host.ts";
+import { reconcile } from "../../packages/crank-service/src/reconcile.ts";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
+import { archive } from "./archive.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
+
 const { Miniflare, convertV4MiniflareOptions } = createRequire(import.meta.url)("miniflare");
 
 async function fixture(t, options = {}) {
@@ -194,11 +203,6 @@ test("replay host starts against both D1 pins using the Crank Sampler", async (t
     assert.equal(missed.unique, 0);
   }
 });
-import { windowHost } from "../../packages/crank-service/src/window-host.ts";
-import { reconcile } from "../../packages/crank-service/src/reconcile.ts";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
 
 test("Worker dispatches once per host, then a new leader reconciles a lost response", async (t) => {
   const { build } = createRequire(import.meta.url)("esbuild");
@@ -209,7 +213,9 @@ test("Worker dispatches once per host, then a new leader reconciles a lost respo
     format: "esm",
     platform: "browser",
   });
-  const bindings = {};
+  const limits = { demoTxs: 1, perWalletTxs: 1, perWalletAtas: 2, demoLamports: "100", windowSecs: 3600 };
+  const bindings = { GATEWAY_TOKEN: randomBytes(32).toString("hex"), SPONSOR_LIMITS: JSON.stringify(limits) };
+  const both = Promise.withResolvers();
   let origin;
   const calls = [];
   let sends = 0;
@@ -244,14 +250,24 @@ test("Worker dispatches once per host, then a new leader reconciles a lost respo
         calls.push(host);
         assert.equal(w.request, "scheduled");
         const leader = await w.tick(true);
-        if (!leader) return;
+        if (!leader) {
+          both.resolve();
+          return;
+        }
         if (!lost) {
           first = host;
-          assert.equal(await reconcile(w.journal("payout"), chain, tx), null);
+          await both.promise;
+          assert.equal((await w.progress()).ready, true);
+          await settleTie(w, (journal) => reconcile(journal, chain, tx));
           lost = true;
         } else {
           assert.notEqual(host, first);
-          assert.equal(await reconcile(w.journal("payout"), chain, tx), sig);
+          await recoverSplit(w, async (window, proof, ixs) => {
+            assert.equal(proof.action, "payout");
+            assert.equal(proof.holders[0].paid, 21n);
+            assert.equal(ixs, undefined);
+            return reconcile(window.journal("payout"), chain, tx);
+          });
           recovered = true;
         }
       },
@@ -304,6 +320,29 @@ test("Worker dispatches once per host, then a new leader reconciles a lost respo
   assert.equal(sends, 1);
   assert.equal((await s.intent({ market: plan.lookbacks[0].market, action: "payout", batch: 0 })).finalized, true);
   assert.equal(calls.length, 3);
+  assert.deepEqual(await s.due(), []);
+  await tick();
+  assert.equal(calls.length, 3);
+  const last = await db.prepare("SELECT session,boot,seq FROM crank_session WHERE host<>? AND expires>unixepoch()").bind(first).first();
+  const standby = first === "a" ? "b" : "a";
+  const done = await send(origin + "/" + standby, bindings["HOST_" + standby.toUpperCase() + "_TOKEN"], {
+    ...last,
+    op: "tick",
+    generation: null,
+    well: true,
+  });
+  assert.deepEqual(await done.json(), { generation: null, finished: true });
+  const config = { REHEARSAL_ORIGIN: origin, GATEWAY_TOKEN: bindings.GATEWAY_TOKEN };
+  const gateway = remoteState(config, limits);
+  assert.deepEqual(JSON.parse(await gateway.jobs()), [plan]);
+  const reserve = (client) => client.reserve(plan.job.mint, 99n, 1, "c".repeat(64));
+  await assert.rejects(reserve(remoteState({ ...config, GATEWAY_TOKEN: bindings.HOST_A_TOKEN }, limits)));
+  await assert.rejects(reserve(remoteState(config, { ...limits, demoTxs: 2 })));
+  const granted = await reserve(gateway);
+  assert.equal(granted.ok, true);
+  granted.release();
+  assert.equal((await reserve(remoteState(config, limits))).ok, false);
+  assert.equal((await gateway.reserve(plan.job.mint, 1n, 0, "d".repeat(64))).ok, false);
 });
 
 test("reconciliation fails closed on ambiguity, failed status, mismatched state and expiry", async () => {
@@ -318,4 +357,40 @@ test("reconciliation fails closed on ambiguity, failed status, mismatched state 
   await assert.rejects(reconcile(journal, chain, assert.fail), /failed/);
   chain.status = async () => ({ confirmationStatus: "finalized", err: null, slot: 1n });
   await assert.rejects(reconcile(journal, chain, assert.fail), /mismatch/);
+});
+
+test("legacy claims survive a restart without redispatch or copying pending wires", async (t) => {
+  const { db, restart } = await fixture(t);
+  const root = await mkdtemp(join(tmpdir(), "claims-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const plan = await coldPlan();
+  const market = plan.lookbacks[0].market;
+  await writeFile(join(root, "jobs.json"), JSON.stringify([plan]));
+  await mkdir(join(root, "topups", "pending"), { recursive: true });
+  const file = join(root, "topups", market + ".json");
+  const snap = {
+    market,
+    slot: 44,
+    holders: [{ owner: plan.job.mint, shares: "18014398509481986n", paid: "9007199254740993n", done: false }],
+  };
+  await writeFile(file, JSON.stringify(snap));
+  await assert.rejects(archive(db, root), /Unverified payment/);
+  Object.assign(snap.holders[0], { done: true, signature: "A".repeat(88) });
+  await writeFile(file, JSON.stringify(snap));
+  const pending = join(root, "topups", "pending", market + "-0.json");
+  await writeFile(pending, "redacted");
+  await assert.rejects(archive(db, root), /Reconcile signed/);
+  await rm(pending);
+  assert.deepEqual(await archive(db, root), { jobs: 1, markets: 1, records: 1 });
+  const store = rehearsalStore(await restart());
+  assert.deepEqual(await store.due(), []);
+  assert.deepEqual((await store.load("archive-0")).plan, plan);
+  const split = await store.topUps(await store.tick("a", "boot", true, null)).load(market);
+  assert.equal(split.holders[0].paid, 9007199254740993n);
+  assert.equal(split.holders[0].signature, "A".repeat(88));
+});
+
+test("offline volume copy", { skip: !process.env.REHEARSAL_STATE_COPY }, async (t) => {
+  const { db } = await fixture(t);
+  t.diagnostic(JSON.stringify(await archive(db, process.env.REHEARSAL_STATE_COPY)));
 });

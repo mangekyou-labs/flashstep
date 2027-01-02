@@ -5,7 +5,8 @@ import { syntheticId } from "@flashstep/predict-client";
 import { LEAD_SECS, planJob, type PlannedJob } from "./streamer-jobs.ts";
 import { validCoin } from "./streams.ts";
 import { readJson } from "./read-json.ts";
-import { post } from "./window-worker.ts";
+import { post } from "./window-post.ts";
+import type { TopUpStore, TopUpSnapshot } from "./keeper.ts";
 import type { Action, Journal } from "./reconcile.ts";
 import type { ClusterVerdict } from "./devnet.ts";
 
@@ -14,6 +15,9 @@ export type Window = {
   plan: PlannedJob;
   signal: AbortSignal;
   tick(well: boolean): Promise<boolean>;
+  splits: TopUpStore;
+  progress(): Promise<{ ready: boolean } & Record<"create" | "seed" | "settle", Awaited<ReturnType<Journal["intent"]>>>>;
+  finish(): Promise<void>;
   journal(action: Action, batch?: number): Journal;
 };
 
@@ -75,13 +79,34 @@ export function windowHost(c: {
       const timer = setTimeout(() => stop.abort(), remaining);
       res.once("close", () => stop.abort());
       try {
+        const shared = (op: string, snap?: TopUpSnapshot) => {
+          if (!generation || stop.signal.aborted) throw new Error("No live lease");
+          return call(op, {
+            generation,
+            snapshot: snap && JSON.stringify(snap, (_, v) => (typeof v === "bigint" ? String(v) : v)),
+          });
+        };
+        const parse = (r: Record<string, unknown>) =>
+          JSON.parse(String(r.snapshot), (k, v) => (k === "paid" || k === "shares" ? BigInt(v) : v));
         const run = c.run({
+          splits: {
+            load: async () => parse(await shared("load")),
+            capture: async (s) => parse(await shared("capture", s)),
+            save: async (s) => {
+              await shared("save", s);
+            },
+          },
+          progress: () => shared("progress") as ReturnType<Window["progress"]>,
+          finish: async () => {
+            await shared("finish");
+          },
           request: String(claim.request),
           plan,
           signal: stop.signal,
           async tick(well) {
             if (stop.signal.aborted) throw new Error("Window closed");
             const result = await call("tick", { well, generation: held });
+            if (result.finished === true) stop.abort();
             held = generation = result.generation as number | null;
             return generation !== null;
           },
@@ -93,8 +118,8 @@ export function windowHost(c: {
             };
             return {
               intent: async () => (await write("intent")).intent as Awaited<ReturnType<Journal["intent"]>>,
-              stage: async (signature, height) => {
-                await write("stage", { signature, height: String(height) });
+              stage: async (signature, height, winner) => {
+                await write("stage", { signature, winner, height: String(height) });
               },
               confirm: async (signature) => {
                 await write("confirm", { signature });

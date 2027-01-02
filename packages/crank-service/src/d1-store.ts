@@ -16,7 +16,7 @@ export interface Database {
 type Lease = { host: string; boot: string; generation: number };
 type Job = { request: string; plan: PlannedJob; version: number; due: number | null };
 type Action = { market: string; action: "create" | "seed" | "settle" | "payout"; batch: number };
-type Intent = { signature: string; lastValidBlockHeight: string; finalized: boolean };
+type Intent = { winner?: 1 | 2; signature: string; lastValidBlockHeight: string; finalized: boolean };
 
 export function rehearsalStore(db: Database) {
   const query = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).bind(...args);
@@ -238,7 +238,7 @@ export function rehearsalStore(db: Database) {
         },
       };
     },
-    async stage(lease: Lease, action: Action, signature: string, lastValidBlockHeight: bigint) {
+    async stage(lease: Lease, action: Action, signature: string, lastValidBlockHeight: bigint, winner?: 1 | 2) {
       // Only the winning insert authorizes a first send. Never replace an expired, ambiguous transfer.
       return checked(
         insert(
@@ -246,6 +246,7 @@ export function rehearsalStore(db: Database) {
           "intent",
           actionKey(action),
           JSON.stringify({
+            winner,
             signature,
             lastValidBlockHeight: String(lastValidBlockHeight),
             finalized: false,

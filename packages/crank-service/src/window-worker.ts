@@ -1,48 +1,30 @@
+import { post, valid } from "./window-post.ts";
+import type { TopUpSnapshot } from "./keeper.ts";
+import { d1Budget } from "../../kora-gateway/src/d1-budget.ts";
 import { rehearsalStore, type Database } from "./d1-store.ts";
 
 type Host = "a" | "b";
 type Target = { origin: string; token: string };
-type Env = { DB: Database; HOST_A_URL: string; HOST_B_URL: string; HOST_A_TOKEN: string; HOST_B_TOKEN: string };
+type Env = {
+  GATEWAY_TOKEN?: string;
+  SPONSOR_LIMITS?: string;
+  DB: Database;
+  HOST_A_URL: string;
+  HOST_B_URL: string;
+  HOST_A_TOKEN: string;
+  HOST_B_TOKEN: string;
+};
 type Message = Record<string, unknown>;
 const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(v);
 const id = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,64}$/.test(v);
 const reject = (status: number) => new Response(null, { status });
-function valid(t: Target) {
-  try {
-    const url = new URL(t.origin);
-    return (
-      url.origin === t.origin &&
-      (url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "127.0.0.1")) &&
-      typeof t.token === "string" &&
-      /^[\w-]{32,128}$/.test(t.token)
-    );
-  } catch {
-    return false;
-  }
-}
 function targets(e: Env) {
   const a = { origin: e.HOST_A_URL, token: e.HOST_A_TOKEN };
   const b = { origin: e.HOST_B_URL, token: e.HOST_B_TOKEN };
   if (!valid(a) || !valid(b) || a.token === b.token || a.origin === b.origin) throw new Error("Invalid rehearsal endpoints");
   return { a, b };
 }
-export async function post(target: Target, path: string, data: Message, ms = 5000) {
-  if (!valid(target)) throw new Error("Untrusted destination");
-  const r = await fetch(target.origin + path, {
-    method: "POST",
-    redirect: "manual",
-    signal: AbortSignal.timeout(ms),
-    headers: { authorization: "Bearer " + target.token, "content-type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  if (!r.ok) {
-    await r.body?.cancel();
-    throw new Error("Rehearsal request refused: " + r.status);
-  }
-  return (await r.json()) as Message;
-}
-
-export async function message(request: Request, token: string): Promise<Message | null> {
+export async function message(request: Request, token: string, max = 2048): Promise<Message | null> {
   if (
     request.method !== "POST" ||
     request.headers.get("authorization") !== "Bearer " + token ||
@@ -51,7 +33,7 @@ export async function message(request: Request, token: string): Promise<Message 
   )
     return null;
   const reader = request.body.getReader();
-  const data = new Uint8Array(2048);
+  const data = new Uint8Array(max);
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
@@ -106,9 +88,42 @@ export async function schedule(env: Env) {
 export async function callback(request: Request, env: Env) {
   try {
     const path = new URL(request.url).pathname;
+    if (path === "/gateway") {
+      const token = env.GATEWAY_TOKEN;
+      if (!token || !/^[\w-]{32,128}$/.test(token) || token === env.HOST_A_TOKEN || token === env.HOST_B_TOKEN)
+        return reject(403);
+      const body = await message(request, token);
+      if (!body) return reject(401);
+      const reply = (data: Message) => Response.json(data, { headers: { "cache-control": "no-store" } });
+      if (body.op === "catalog") {
+        const { results } = await env.DB.prepare("SELECT plan FROM rehearsal WHERE plan IS NOT NULL").all<{ plan: string }>();
+        return reply({ plans: results.map((r) => JSON.parse(r.plan)) });
+      }
+      const { wallet, lamports, atas, message: digest, limits } = body;
+      if (
+        body.op !== "reserve" ||
+        typeof wallet !== "string" ||
+        !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet) ||
+        typeof lamports !== "string" ||
+        !/^\d{1,16}$/.test(lamports) ||
+        typeof atas !== "number" ||
+        typeof digest !== "string" ||
+        !limits ||
+        typeof limits !== "object"
+      )
+        return reject(400);
+      const fixed = JSON.parse(env.SPONSOR_LIMITS ?? "null");
+      for (const key of ["perWalletTxs", "demoTxs", "perWalletAtas", "demoLamports", "windowSecs"]) {
+        if (fixed[key] !== (limits as Message)[key]) return reject(409);
+      }
+      if (typeof fixed.demoLamports !== "string" || !/^\d{1,16}$/.test(fixed.demoLamports)) return reject(409);
+      const budget = d1Budget(env.DB, { ...fixed, demoLamports: BigInt(fixed.demoLamports) });
+      const result = await budget.reserve(wallet, BigInt(lamports), atas, digest);
+      return reply({ ok: result.ok });
+    }
     if (path !== "/a" && path !== "/b") return reject(404);
     const host: Host = path === "/a" ? "a" : "b";
-    const body = await message(request, targets(env)[host].token);
+    const body = await message(request, targets(env)[host].token, 96000);
     if (!body) return reject(401);
     const { boot, session, seq, op, generation } = body;
     if (
@@ -124,14 +139,15 @@ export async function callback(request: Request, env: Env) {
     const claim = await env.DB.prepare(
       `UPDATE crank_session SET boot=?,seq=seq+1
       WHERE host=? AND session=? AND seq=? AND (boot IS NULL OR boot=?) AND expires>unixepoch()
-      AND EXISTS(SELECT 1 FROM rehearsal r WHERE r.request=crank_session.request AND r.finished=0)
+      AND (?=1 OR EXISTS(SELECT 1 FROM rehearsal r WHERE r.request=crank_session.request AND r.finished=0))
       RETURNING request,expires`,
     )
-      .bind(boot, host, session, seq, boot)
+      .bind(boot, host, session, seq, boot, Number(op === "tick"))
       .first<{ request: string; expires: number }>();
     if (!claim) return reject(409);
     const store = rehearsalStore(env.DB);
     const job = await store.load(claim.request);
+    if (job && job.due === null && op === "tick") return Response.json({ generation: null, finished: true });
     if (!job || job.due === null || !job.plan.synthetic || job.plan.job.kind !== "updown" || job.plan.job.windowMin !== 15)
       return reject(409);
     const reply = (data: Message) => Response.json(data, { headers: { "cache-control": "no-store" } });
@@ -144,15 +160,100 @@ export async function callback(request: Request, env: Env) {
     }
     if (!generation) return reject(403);
     const lease = { host, boot, generation };
-    const { action, batch, signature, height } = body;
+    const market = job.plan.lookbacks[0].market as TopUpSnapshot["market"];
+    const splits = store.topUps(lease);
+    const intent = (action: "create" | "settle" | "seed") => store.intent({ market, action, batch: 0 });
+    const bothReady = async () => {
+      const ready = await env.DB.prepare(
+        `SELECT count(DISTINCT s.host) AS n FROM crank_session s JOIN host_health h ON s.host=h.host AND s.boot=h.boot
+          WHERE s.request=? AND s.expires>unixepoch() AND h.well=1 AND h.seen>=unixepoch()-15`,
+      )
+        .bind(job.request)
+        .first<{ n: number }>();
+      return ready?.n === 2;
+    };
+    if (op === "progress") {
+      return reply({
+        ready: await bothReady(),
+        create: await intent("create"),
+        seed: await intent("seed"),
+        settle: await intent("settle"),
+      });
+    }
+    if (op === "finish") {
+      const split = await splits.load(market);
+      const settle = await intent("settle");
+      const seed = await intent("seed");
+      if (
+        !(await intent("create"))?.finalized ||
+        (seed && !seed.finalized) ||
+        !settle?.finalized ||
+        (split && (settle.winner !== 2 || split.slot === null || split.holders.some((h) => !h.done)))
+      )
+        return reject(409);
+      await store.advance(lease, job, null);
+      return reply({ ok: true });
+    }
+    const serialize = (snap: TopUpSnapshot | null) =>
+      reply({ snapshot: JSON.stringify(snap, (_, v) => (typeof v === "bigint" ? String(v) : v)) });
+    if (op === "load") return serialize(await splits.load(market));
+    if (op === "capture" || op === "save") {
+      if (typeof body.snapshot !== "string") return reject(400);
+      const snap: TopUpSnapshot = JSON.parse(body.snapshot, (k, v) => (k === "paid" || k === "shares" ? BigInt(v) : v));
+      if (snap.market !== market || !["tie", "thin"].includes(snap.why) || !Array.isArray(snap.holders)) return reject(400);
+      if (snap.slot === null) {
+        if (op !== "save" || snap.holders.length || snap.yesMint !== null) return reject(400);
+      } else {
+        const settlement = await intent("settle");
+        if (!settlement?.finalized || settlement.winner !== 2 || !(await splits.load(market))) return reject(409);
+        if (
+          !Number.isSafeInteger(snap.slot) ||
+          snap.slot < 0 ||
+          snap.batchSize !== 6 ||
+          typeof snap.yesMint !== "string" ||
+          new Set(snap.holders.map((h) => h.owner)).size !== snap.holders.length ||
+          snap.holders.some(
+            (h) =>
+              typeof h.owner !== "string" ||
+              typeof h.done !== "boolean" ||
+              h.shares <= 0n ||
+              h.paid !== h.shares / 2n ||
+              (h.paid === 0n && !h.done),
+          )
+        )
+          return reject(400);
+      }
+      if (op === "capture") return serialize(await splits.capture!(snap));
+      await splits.save(snap);
+      return reply({ ok: true });
+    }
+    const { action, batch, signature, height, winner } = body;
+    if (op === "stage" && (action === "settle" ? winner !== 1 && winner !== 2 : winner !== undefined)) return reject(400);
     if (action !== "create" && action !== "seed" && action !== "settle" && action !== "payout") return reject(400);
     if (typeof batch !== "number" || !Number.isSafeInteger(batch) || batch < 0 || (action !== "payout" && batch !== 0))
       return reject(400);
     const key = { market: job.plan.lookbacks[0].market, action, batch } as const;
     if (op === "intent") return reply({ intent: await store.intent(key) });
     if (typeof signature !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)) return reject(400);
+    if (op === "stage") {
+      if (action === "create") {
+        if (!(await bothReady()) || Date.now() / 1000 >= job.plan.job.startPinnedAt - 30) return reject(409);
+      } else if (!(await intent("create"))?.finalized) return reject(409);
+      if (action === "seed" && (await intent("settle"))) return reject(409);
+      if (action === "settle") {
+        const seed = await intent("seed");
+        if ((seed && !seed.finalized) || (winner !== 2 && (await splits.load(market)))) return reject(409);
+      }
+      if (action === "payout") {
+        const split = await splits.load(market);
+        const settled = await intent("settle");
+        if (!settled?.finalized || settled.winner !== 2 || !split?.batchSize || split.slot === null) return reject(409);
+        const next = split.holders.filter((h) => h.paid > 0n).findIndex((h) => !h.done);
+        if (next < 0 || next !== batch * split.batchSize) return reject(409);
+      }
+    }
     if (op === "stage" && typeof height === "string" && /^\d{1,20}$/.test(height))
-      await store.stage(lease, key, signature, BigInt(height));
+      await store.stage(lease, key, signature, BigInt(height), winner as 1 | 2 | undefined);
     else if (op === "confirm") await store.confirm(lease, key, signature);
     else return reject(400);
     return reply({ ok: true });

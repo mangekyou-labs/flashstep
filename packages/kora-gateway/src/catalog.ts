@@ -29,6 +29,7 @@ function listed(contents: string): bigint[] {
 
 export function streamMarketCatalog(c: {
   jobsFile: string;
+  jobs?(): Promise<string>;
   chain: ChainPort;
   collateralMint: Address;
   authorities: readonly Address[];
@@ -40,9 +41,9 @@ export function streamMarketCatalog(c: {
     if (cached && Date.now() - cached.at < (c.cacheMs ?? 2_000)) return cached.byMarket;
     const byMarket = new Map<Address, bigint>();
     try {
-      for (const id of listed(await readFile(c.jobsFile, "utf8"))) byMarket.set(await marketPda(id), id);
+      for (const id of listed(c.jobs ? await c.jobs() : await readFile(c.jobsFile, "utf8"))) byMarket.set(await marketPda(id), id);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (c.jobs || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     cached = { at: Date.now(), byMarket };
     return byMarket;

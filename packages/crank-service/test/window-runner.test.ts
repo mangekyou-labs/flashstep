@@ -43,6 +43,9 @@ describe("overlapping Crank requests", () => {
       const open = (leader: boolean) => {
         const stop = new AbortController();
         const w: Window = {
+          splits: { load: async () => null, save: async () => {} },
+          finish: async () => {},
+          progress: async () => ({ ready: true, create: null, seed: null, settle: null }),
           request: "job",
           plan,
           signal: stop.signal,

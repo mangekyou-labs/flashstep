@@ -62,7 +62,7 @@ export function loadConfig(env: Env): Config {
     privyVerificationKey: need(env, "PRIVY_VERIFICATION_KEY"),
     allowedOrigins: origins,
     collateralMint: addr("DEMO_MINT", need(env, "DEMO_MINT")),
-    jobsFile: need(env, "JOBS_FILE"),
+    jobsFile: env.REHEARSAL_ORIGIN ? "" : need(env, "JOBS_FILE"),
     devnetRpc: env.DEVNET_RPC?.trim() || "https://api.devnet.solana.com",
     authorities: authorities.map(a => addr("MARKET_AUTHORITIES", a)),
     maxComputeUnits: int(env, "MAX_COMPUTE_UNITS", STREAM_TRADE_COMPUTE_UNITS),

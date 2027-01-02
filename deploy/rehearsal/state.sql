@@ -27,3 +27,4 @@ CREATE TABLE crank_session (
   window INTEGER NOT NULL, session TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL,
   boot TEXT, seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(request,host,window)
 );
+CREATE UNIQUE INDEX single_resolver_run ON rehearsal(synthetic) WHERE synthetic=1 AND finished=0;

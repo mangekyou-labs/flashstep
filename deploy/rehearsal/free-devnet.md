@@ -60,7 +60,7 @@ npm install --prefix "$tools" --no-save miniflare@5.20261217.1 esbuild@0.28.2
 NODE_PATH="$tools/node_modules" node --test deploy/rehearsal/state.test.mjs
 ```
 
-The [schema](state.sql) is for an empty rehearsal database. The [Crank store](../../packages/crank-service/src/d1-store.ts) and [budget](../../packages/kora-gateway/src/d1-budget.ts) run on the writer side. The test passes a local D1 binding to each adapter, restarts the emulator and reads back the saved plan. Existing service entry points still use their original stores. Never run independent sponsorship budgets for one payer.
+The [schema](state.sql) is for an empty rehearsal database. The [Crank store](../../packages/crank-service/src/d1-store.ts) and [budget](../../packages/kora-gateway/src/d1-budget.ts) run on the writer side. The test passes a local D1 binding to each adapter, restarts the emulator and reads back the saved plan. The default service configuration continues to use the original stores. Never run independent sponsorship budgets for one payer.
 
 - Bind host identity and boot ID to an authenticated session. Use tick with a null generation to acquire, then renew with the returned generation. Stop leader work on a null response or error. Both hosts still sample. Use a separate dispatch window for recovery if a host dies during a five-minute window.
 - Stage the signed identifier before broadcast. Only a successful first insert permits sending. Reconcile ambiguous sends against finalized chain data before calling confirm. Expiry alone never authorizes a replacement. The adapter trusts the caller to verify receipts. It cannot query chain state.
@@ -75,4 +75,19 @@ The [runner](../../packages/crank-service/src/window-runner.ts) shares one sampl
 
 The local takeover test used a simulated chain response. The overlap test used a virtual clock and a stand-in Sampler. Neither test proves live settlement. The new session table has only been exercised locally. No hosted schema was changed.
 
-Keep the hosted probe paused. Before enabling signing, wire the keeper and shared Split snapshots, job completion and gateway budget into authenticated service entry points. Dry-run the migration against existing markets, payments and outstanding claims. Verify provider usage, Worker CPU and live RPC performance before the laptop-off settlement, restart and claim test.
+## Keeper and gateway integration
+
+Keep the hosted probe paused. The following entry points are for an isolated rehearsal. No signing configuration is included in the probe.
+
+- Bundle `packages/crank-service/src/window-worker.ts` from the repository root with the D1 binding `DB`. Use distinct host origins and secrets for `HOST_A_URL`, `HOST_B_URL`, `HOST_A_TOKEN`, `HOST_B_TOKEN` and a third secret for `GATEWAY_TOKEN`. Only the Worker holds the database binding.
+- The separate `packages/crank-service/src/window-main.ts` entry point needs the existing Keychain and RPC configuration, `CRANK_HOST` (a or b), `PORT`, `HOST_TOKEN` and `REHEARSAL_ORIGIN`. Signing requires explicit `REHEARSAL_SIGNING=synthetic-devnet`. All configured RPCs must report Devnet. The Worker checks both hosts are healthy before creation and refuses late creation once the opening lookback begins. Allow one active synthetic market per resolver to prevent concurrent payouts competing for funds. The snapshot message limit is 96,000 bytes. A larger snapshot requires operator intervention.
+- The gateway switches to shared state when configured with `REHEARSAL_ORIGIN` and `GATEWAY_TOKEN`. Use the same limits on both sides. The Worker binding `SPONSOR_LIMITS` is a JSON object with integer perWalletTxs, demoTxs, perWalletAtas and windowSecs, and a decimal string demoLamports. The Worker rejects a mismatch. Finished plans remain in the catalog. The gateway still verifies the program, authority, collateral and ID on chain.
+- Never run two independent budgets on one payer. Stop the old gateway and wait a full budget window after the last local reservation before enabling D1 if previous reservations cannot be imported.
+
+The local HTTP test drives the keeper on a virtual clock through creation, seed, a tie, and a lost payout response. A replacement host reconciles the same signature and closes the job. Later dispatch skips it, subsequent heartbeats signal completion and the gateway still lists it. Chain reads and submissions are simulated.
+
+## Offline archive check
+
+Set `REHEARSAL_STATE_COPY` to a consistent, offline copy of the old state directory and rerun the local D1 test command. [Archive check](archive.mjs) reads jobs.json, pair files, inputs, Split markers and snapshots into an ephemeral database. All imported jobs are inactive. It refuses pending wire files and incomplete payments. Preserve the originals. Review signed payout records against finalized chain history separately, including records left on disk after payment. This test checks storage fidelity only. It does not prove a claim, migrate a live database or establish that every market settled.
+
+Before live cutover, complete Streamer intake and preflight, compare the existing state with chain history, verify balances and provider limits, and test operator alerts. The laptop-off settlement, claim, restart and Preview link checks remain open.

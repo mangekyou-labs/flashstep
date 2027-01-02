@@ -57,7 +57,8 @@ export type KeeperConfig = {
   /** Where the Readings are read. The Readings program is on mainnet in both phases; defaults to `chain`. */
   readingsChain?: Pick<KeeperChain, "getAccountData">;
   /** Signs with the resolver key, sends and waits for the transaction to land. */
-  send(ixs: Instruction[]): Promise<void>;
+  send(ixs: Instruction[], proof?: { action: "create" | "seed" } | { action: "settle"; winner: 1 | 2 }): Promise<void>;
+  requireFinalizedReport?: boolean;
   /** Splits: where YES holders are read, and where the snapshot is kept and published. Absent = a Split just resolves No. */
   topUp?: TopUpConfig;
   recordSplit?: (market: Address) => Promise<void>;
@@ -143,7 +144,7 @@ export class MarketKeeper {
   async #create(a: { marketId: bigint; endTs: number; name: string; initialPriceBps: number }): Promise<Address> {
     const me = this.#c.resolver.address;
     const init = await initializeMarketIx({ authority: me, marketId: a.marketId, endTs: a.endTs, name: a.name, initialPriceBps: a.initialPriceBps, collateralMint: this.#mint });
-    await this.#c.send([await createAtaIdempotentIx(me, me, this.#mint), await createAtaIdempotentIx(me, PROTOCOL_DAO, this.#mint), init]);
+    await this.#c.send([await createAtaIdempotentIx(me, me, this.#mint), await createAtaIdempotentIx(me, PROTOCOL_DAO, this.#mint), init], { action: "create" });
     return init.accounts![1].address;
   }
 
@@ -169,7 +170,7 @@ export class MarketKeeper {
     if (opening.thin) return { seeded: false, reason: "thin-start" };
     if (openedLate(opening)) return { seeded: false, reason: "late-start" };
     // the seed's Newton solver costs more than the 200k default (the first deposit is the dearest)
-    await this.#c.send([setComputeUnitLimitIx(1_400_000), await depositLiquidityIx({ signer: this.#c.resolver.address, market: a.market, amount: SEED_AMOUNT, collateralMint: this.#mint })]);
+    await this.#c.send([setComputeUnitLimitIx(1_400_000), await depositLiquidityIx({ signer: this.#c.resolver.address, market: a.market, amount: SEED_AMOUNT, collateralMint: this.#mint })], { action: "seed" });
     this.#c.log({ event: "seeded", market: a.market });
     return { seeded: true };
   }
@@ -185,8 +186,12 @@ export class MarketKeeper {
   async #report(market: Address, outcome: Outcome) {
     if (outcome.outcome === "split") await this.#c.recordSplit?.(market);
     try {
-      await this.#c.send([await resolveMarketIx({ signer: this.#c.resolver.address, market, side: winningSideFor(outcome) })]);
+      const side = winningSideFor(outcome);
+      await this.#c.send([await resolveMarketIx({ signer: this.#c.resolver.address, market, side })], {
+        action: "settle", winner: side === "Yes" ? 1 : 2,
+      });
     } catch (e) {
+      if (this.#c.requireFinalizedReport) throw e;
       const again = await this.#c.chain.getAccountData(market);
       if (!again || !decodeMarket(again).resolved) throw e;
       this.#c.log({ event: "duplicate-resolve", market });

@@ -49,3 +49,22 @@ Pause new work for migration. Drain pending submissions, stop local writers and 
 1. First run the [no-signing probe](probe/README.md) with two cold Render services and a Worker. Dispatch a fake job after the browser closes. Measure cold starts, overlapping requests, per-service memory, outbound traffic, CPU, D1 rows and recovery after one service restarts. Stop here if the free tier cannot sustain the load.
 2. Add durable stores and conditional leases behind the existing interfaces. Test simultaneous leaders, duplicate dispatches, a lost response after broadcast, expired transactions, a partial Split and a gateway restart. Require zero duplicate payouts and unchanged sponsorship limits.
 3. With operator approval, run a labelled 15-minute Devnet market with the laptop off and no browser traffic. Capture both Readings, no sampler 429s, settlement, a subsequent sponsored claim and working /m/ and /s/ links. Repeat after stopping one host and confirm a stale alert reaches the operator. Restart both services and retry a claim from an older market. Verify usage and zero charges. Keep Ticket 30 open until the operator accepts the service-restart test in place of a machine reboot or the original host test is met.
+
+## Local D1 rehearsal
+
+Run from the repository root with Node 24 and workspace dependencies installed. This starts disposable local databases. It needs no cloud login, RPC endpoint or wallet.
+
+```sh
+tools=$(mktemp -d)
+npm install --prefix "$tools" --no-save miniflare@5.20261217.1
+NODE_PATH="$tools/node_modules" node --test deploy/rehearsal/state.test.mjs
+```
+
+The [schema](state.sql) is for an empty rehearsal database. The [Crank store](../../packages/crank-service/src/d1-store.ts) and [budget](../../packages/kora-gateway/src/d1-budget.ts) run on the writer side. The test passes a local D1 binding to each adapter, restarts the emulator and reads back the saved plan. Existing service entry points still use their original stores. Never run independent sponsorship budgets for one payer.
+
+- Bind host identity and boot ID to an authenticated session. Use tick with a null generation to acquire, then renew with the returned generation. Stop leader work on a null response or error. Both hosts still sample. Use a separate dispatch window for recovery if a host dies during a five-minute window.
+- Stage the signed identifier before broadcast. Only a successful first insert permits sending. Reconcile ambiguous sends against finalized chain data before calling confirm. Expiry alone never authorizes a replacement. The adapter trusts the caller to verify receipts. It cannot query chain state.
+- The gateway hashes the vetted transaction message. The D1 budget holds a reservation through the full window even if Kora fails. Its message ID remains spent. An unavailable store blocks signing.
+- The Sampler replay uses a virtual clock, ephemeral keys, simulated 400 ms slots and fake chain responses. At both pins the measured startup delays and a 60 s scheduler wait plus 12.615 s overhead allowed 75 of 75 slots. A 100 s start after planning left 50 slots. At 300 s with missing history the Reading stayed pending. The first replay caught a whole-second wake-up delay that skipped two slots. The Sampler now preserves fractional seconds while waiting.
+
+Before switching stores, implement the authenticated Worker transport, bounded host dispatch, chain receipt verification and migration checks. Measure Worker CPU, Render usage and live RPC performance separately. Keep the hosted probe paused.

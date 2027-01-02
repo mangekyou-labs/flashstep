@@ -1,0 +1,195 @@
+import { coldPlan, coldSample } from "../../packages/crank-service/test/cold-sampler.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { rehearsalStore } from "../../packages/crank-service/src/d1-store.ts";
+import { d1Budget } from "../../packages/kora-gateway/src/d1-budget.ts";
+const { Miniflare, convertV4MiniflareOptions } = createRequire(import.meta.url)("miniflare");
+
+async function fixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), "rehearsal-"));
+  let mf;
+  async function restart() {
+    await mf?.dispose();
+    mf = new Miniflare(
+      convertV4MiniflareOptions({
+        cf: false,
+        name: "state",
+        compatibilityDate: "2026-01-01",
+        modules: true,
+        script: "export default {fetch(){return new Response('ok')}}",
+        d1Databases: ["DB"],
+        resourcePersistencePath: dir,
+      }),
+    );
+    return mf.getD1Database("DB");
+  }
+  t.after(async () => {
+    await mf?.dispose();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const db = await restart();
+  const schema = await readFile(new URL("./state.sql", import.meta.url), "utf8");
+  for (const sql of schema.split(";")) if (sql.trim()) await db.prepare(sql).run();
+  return { db, restart };
+}
+
+test("immutable plan, duplicate dispatch and host fencing", async (t) => {
+  const { db, restart } = await fixture(t);
+  const s = rehearsalStore(db);
+  const [a, b] = await Promise.all(["a", "b"].map((h) => s.tick(h, h + "1", true, null)));
+  assert.equal([a, b].filter(Boolean).length, 1);
+  const leader = a ?? b;
+  assert.equal((await s.read()).leaderHost, leader.host);
+  assert.deepEqual(await s.tick(leader.host, leader.boot, true, leader.generation), leader);
+  assert.equal(await s.tick(leader.host, "stale", true, leader.generation), null);
+  const mint = "asset";
+  assert.equal(await s.reserve("job", mint), true);
+  assert.equal(await s.reserve("other", mint), false);
+  const plan = {
+    synthetic: true,
+    job: {
+      mint,
+      marketId: "18446744073709551615",
+      kind: "updown",
+      streamId: "synthetic:test",
+      coin: "coin",
+      startPinnedAt: 120,
+      windowMin: 15,
+    },
+    lookbacks: [120, 1050].map((pinnedAt) => ({ market: "m", mint, pinnedAt })),
+    endPinnedAt: 1050,
+  };
+  await s.publish("job", plan, 1);
+  await assert.rejects(s.publish("job", plan, 2));
+  assert.deepEqual(await s.due(), ["job"]);
+  const results = await Promise.all(["a", "b", "a"].map((h) => s.claimWindow("job", h, 0)));
+  assert.equal(results.filter(Boolean).length, 2);
+  const job = await s.load("job");
+  assert.deepEqual(job.plan, plan);
+  await db.prepare("UPDATE leadership SET beat=unixepoch()-16").run();
+  await assert.rejects(s.advance(leader, job, null));
+  const next = rehearsalStore(await restart());
+  assert.deepEqual(await next.load("job"), job);
+  const token = await next.tick("b", "b2", true, null);
+  assert.ok(token.generation > leader.generation);
+  await assert.rejects(next.advance(leader, job, null));
+  await next.advance(token, job, 2);
+  await assert.rejects(next.advance(token, job, null));
+  await next.advance(token, await next.load("job"), null);
+  assert.deepEqual(await next.due(), []);
+  assert.deepEqual((await next.load("job")).plan, plan);
+  assert.equal(await next.reserve("other", mint), true);
+  await next.cancelReservation("other");
+  await next.tick("b", "b2", false, token.generation);
+  assert.ok(await next.tick("a", "a2", true, null));
+});
+
+test("partial Split, lost send response and expired intent survive a takeover", async (t) => {
+  const { db, restart } = await fixture(t);
+  const s = rehearsalStore(db);
+  const lease = await s.tick("a", "1", true, null);
+  const pair = { offered: false, message: "thin" };
+  await s.pairs(lease).save("1", pair);
+  const inputs = {
+    quoteLamports: 9007199254740993n,
+    priceHistory: [[1, 2]],
+    coinFacts: { isMayhem: false, currentBuyPath: true },
+  };
+  await s.saveInputs(lease, "1", inputs);
+  const store = s.topUps(lease);
+  const empty = { market: "m", why: "tie", slot: null, yesMint: null, holders: [] };
+  await store.save(empty);
+  const snap = await store.capture({
+    ...empty,
+    slot: 33,
+    yesMint: "yes",
+    batchSize: 1,
+    holders: ["alice", "bob"].map((owner) => ({ owner, shares: 9007199254740994n, paid: 4503599627370497n, done: false })),
+  });
+  const action = { market: "m", action: "payout", batch: 0 };
+  let sends = 0;
+  async function send(adapter, token) {
+    await adapter.stage(token, action, "sig", 100n);
+    sends++;
+    throw new Error("response lost");
+  }
+  await assert.rejects(send(s, lease), /response lost/);
+  await s.tick("a", "1", false, lease.generation);
+  const next = rehearsalStore(await restart());
+  const token = await next.tick("b", "2", true, null);
+  assert.deepEqual(await next.pairs(token).load("1"), pair);
+  assert.deepEqual(await next.inputs("1"), inputs);
+  await assert.rejects(send(next, token), /conflicting/);
+  assert.equal(sends, 1);
+  const intent = await next.intent(action);
+  assert.equal(intent.finalized, false);
+  assert.ok(BigInt(intent.lastValidBlockHeight) < 101n);
+  await assert.rejects(next.stage(token, action, "replacement", 150n));
+  await assert.rejects(next.confirm(token, action, "wrong"));
+
+  const recovered = next.topUps(token);
+  const updated = structuredClone(snap);
+  Object.assign(updated.holders[0], { done: true, signature: "sig" });
+  await assert.rejects(recovered.save(updated), /receipt/);
+  await next.confirm(token, action, "sig");
+  assert.equal((await next.intent(action)).finalized, true);
+  await recovered.save(updated);
+  await assert.rejects(recovered.save(snap));
+  await assert.rejects(recovered.save({ ...updated, slot: 34 }));
+  assert.deepEqual(await recovered.capture({ ...snap, slot: 44 }), updated);
+  assert.deepEqual(await recovered.load("m"), updated);
+});
+
+test("atomic sponsor limits, replay and restart", async (t) => {
+  const { db, restart } = await fixture(t);
+  const limits = { perWalletTxs: 2, perWalletAtas: 1, demoTxs: 3, demoLamports: 10n, windowSecs: 60 };
+  const b = d1Budget(db, limits);
+  const msg = (i) => String(i).padStart(64, "0");
+  const results = await Promise.all([1, 1].map((i) => b.reserve("alice", 3n, 1, msg(i))));
+  assert.equal(results.filter((r) => r.ok).length, 1);
+  results.find((r) => r.ok).release();
+  const fresh = await restart();
+  const gateway = d1Budget(fresh, limits);
+  assert.equal((await gateway.reserve("alice", 1n, 0, msg(1))).ok, false);
+  assert.equal((await gateway.reserve("alice", 1n, 1, msg(2))).ok, false);
+  assert.equal((await gateway.reserve("alice", 1n, 0, msg(2))).ok, true);
+  assert.equal((await gateway.reserve("alice", 1n, 0, msg(3))).ok, false);
+  assert.equal((await gateway.reserve("bob", 7n, 0, msg(4))).ok, false);
+  assert.equal((await gateway.reserve("bob", 5n, 0, msg(4))).ok, true);
+  assert.equal((await gateway.reserve("bob", 1n, 0, msg(5))).ok, false);
+  await fresh.prepare("UPDATE sponsored SET at=unixepoch()-61").run();
+  assert.equal((await gateway.reserve("bob", 1n, 0, msg(5))).ok, true);
+  assert.equal((await gateway.reserve("alice", 1n, 0, msg(1))).ok, false);
+});
+
+test("replay host starts against both D1 pins using the Crank Sampler", async (t) => {
+  const { db, restart } = await fixture(t);
+  const store = rehearsalStore(db);
+  const plan = await coldPlan();
+  await store.reserve("cold", plan.job.mint);
+  await store.publish("cold", plan, 1);
+  const restored = rehearsalStore(await restart());
+  const {
+    plan: { lookbacks },
+  } = await restored.load("cold");
+  assert.equal(lookbacks[1].pinnedAt - lookbacks[0].pinnedAt, 930);
+  for (const key of lookbacks) {
+    // 25.821 seconds until cron plus each measured host overhead, then a worst-phase tick.
+    for (const delay of [25821 + 12615, 25821 + 12606, 60000 + 12615, 100000]) {
+      const { result, unique } = await coldSample(key, delay);
+      assert.equal(result.slotsSent, delay === 100000 ? 50 : 75);
+      assert.equal(result.slotsLost, 0);
+      assert.equal(result.reading.pinnedAt, key.pinnedAt);
+      assert.equal(unique, result.slotsSent + 1);
+    }
+    // Five minutes for the first trigger is too late. No history means no Reading.
+    const missed = await coldSample(key, 300000);
+    assert.equal(missed.result, null);
+    assert.deepEqual(missed.history, [key.pinnedAt]);
+    assert.equal(missed.unique, 0);
+  }
+});

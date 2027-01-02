@@ -1,7 +1,7 @@
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { startGateway } from "../src/gateway.ts";
+import { startGateway, type GatewayConfig } from "../src/gateway.ts";
 import { createBudget } from "../src/budget.ts";
 import { STREAM_TRADE_COMPUTE_UNITS } from "@flashstep/predict-client";
 import { createPrivyVerifier } from "../src/privy.ts";
@@ -16,7 +16,7 @@ type KoraCall = { method: string; params: Record<string, unknown>; apiKey: strin
 const keys = privyKeys();
 const LIMITS = { perWalletTxs: 5, demoTxs: 50, demoLamports: 10n ** 9n, perWalletAtas: 9, windowSecs: 3600 };
 
-async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof createBudget>[0]; koraDown?: boolean; koraPayer?: string; markets?: "none"; existing?: boolean; now?: number; resolved?: boolean; holds?: [yes: bigint, no: bigint]; termsFail?: string; marketFail?: string } = {}) {
+async function setup(over: { store?: GatewayConfig["budget"]; allowMemo?: boolean; budget?: Parameters<typeof createBudget>[0]; koraDown?: boolean; koraPayer?: string; markets?: "none"; existing?: boolean; now?: number; resolved?: boolean; holds?: [yes: bigint, no: bigint]; termsFail?: string; marketFail?: string } = {}) {
   const w = await world();
   const calls: KoraCall[] = [];
   const chainReads: string[] = [];
@@ -37,7 +37,7 @@ async function setup(over: { allowMemo?: boolean; budget?: Parameters<typeof cre
       if (over.marketFail) throw new Error(over.marketFail);
       return over.markets === "none" ? null : w.ctx([w.stream({ resolved: over.resolved ?? false })]).findMarket(a);
     },
-    budget: createBudget(over.budget ?? LIMITS),
+    budget: over.store ?? createBudget(over.budget ?? LIMITS),
     authenticate: createPrivyVerifier({ appId: APP_ID, verificationKey: keys.pem }),
     accountExists: async () => over.existing ?? false,
     tokenBalance: await w.holding(...(over.holds ?? [0n, 0n])),
@@ -163,6 +163,24 @@ describe("the sponsorship gateway", () => {
       expect(r.body.error.message).toContain("market could not be read, try again");
       expect(JSON.stringify(r.body)).not.toContain("secret");
     }
+  });
+
+  it("fails closed if the asynchronous allowance store is unavailable", async () => {
+    const messages: string[] = [];
+    const g = await boot({ store: { reserve: async (_wallet, _lamports, _atas, message) => {
+      messages.push(message);
+      throw new Error("private storage detail");
+    } } });
+    const params = { transaction: await g.w.sign(await g.w.trade()), signer_key: g.w.payer.address };
+    for (let i = 0; i < 2; i++) {
+      const { body } = await g.rpc("signTransaction", params);
+      expect(body.error).toBeDefined();
+      expect(JSON.stringify(body)).not.toContain("private storage detail");
+    }
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toMatch(/^[a-f0-9]{64}$/);
+    expect(messages[0]).toBe(messages[1]);
+    expect(g.calls).toHaveLength(0);
   });
 
   it("enforces per-wallet budgets", async () => {

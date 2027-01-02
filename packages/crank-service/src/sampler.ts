@@ -99,7 +99,7 @@ export class Sampler {
   private readonly c: SamplerConfig;
   constructor(c: SamplerConfig) {
     this.c = c;
-    this.now = c.now ?? (() => Math.floor(Date.now() / 1000));
+    this.now = c.now ?? (() => Date.now() / 1000);
     this.sleep = c.sleep ?? defaultSleep;
     this.cuLimit = c.cuLimit ?? 60_000;
     this.baseFee = c.baseFeeLamports ?? 5_000;
@@ -130,7 +130,7 @@ export class Sampler {
     signal.addEventListener("abort", onAbort);
     try {
       for await (const slot of this.c.slots(stop.signal)) {
-        if (this.now() > r.pinnedAt) break;
+        if (Math.floor(this.now()) > r.pinnedAt) break;
         if (this.now() < r.pinnedAt - LOOKBACK_SECS) continue;
         stats.slotsSeen++;
         if (this.now() - blockhashAt > 15)
@@ -221,7 +221,8 @@ export class Sampler {
   }
 
   private async waitUntil(unix: number, signal: AbortSignal) {
-    while (this.now() < unix && !signal.aborted) await this.sleep(Math.min(1000, Math.max(50, (unix - this.now()) * 1000)));
+    // Preserve subsecond precision so a cold boot cannot shift the first slot by a full second.
+    while (this.now() < unix && !signal.aborted) await this.sleep(Math.min(1000, Math.max(1, Math.ceil((unix - this.now()) * 1000))));
   }
 
   /**

@@ -4,9 +4,10 @@
  * It answers one method itself, `getClaimTerms`: what a Trader's claim must give back to the sponsor.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { type Address, isAddress } from "@solana/kit";
+import { createHash } from "node:crypto";
+import { type Address, isAddress, getTransactionDecoder } from "@solana/kit";
 import type { Config } from "./config.ts";
-import type { createBudget } from "./budget.ts";
+import type { Reservation } from "./budget.ts";
 import { record } from "./json.ts";
 import type { PrivyIdentity, PrivyVerifier } from "./privy.ts";
 import { vetTransaction, type VetContext } from "./vet.ts";
@@ -14,7 +15,7 @@ import { vetTransaction, type VetContext } from "./vet.ts";
 /** What the gateway takes from the operator's `Config`, plus the pieces that `main.ts` wires up. */
 export type GatewayConfig = Pick<Config, "port" | "koraUrl" | "koraApiKey" | "payer" | "allowedOrigins" | "collateralMint" | "maxComputeUnits" | "allowMemo"> & {
   findMarket: VetContext["findMarket"];
-  budget: ReturnType<typeof createBudget>;
+  budget: { reserve(wallet: string, lamports: bigint, atas: number, message: string): Reservation | Promise<Reservation> };
   /** Verifies the Privy identity token the browser sends. Throws unless it is valid for this app. */
   authenticate: PrivyVerifier;
   /** Whether a token account already exists, so only accounts the sponsor would create count against the cap. */
@@ -89,7 +90,9 @@ export async function startGateway(c: GatewayConfig): Promise<Server> {
     });
     if (!vetted.ok) throw vetted.notLinked ? new RpcError(-32001, NOT_LINKED) : new RpcError(-32003, `Not sponsored: ${vetted.reason}`);
     const missing = vetted.kind === "memo" ? [] : (await Promise.all(vetted.atas.map(async a => ((await c.accountExists(a).catch(() => false)) ? null : a)))).filter(Boolean);
-    const reservation = c.budget.reserve(vetted.trader, vetted.maxLamports, missing.length);
+    const message = getTransactionDecoder().decode(Buffer.from(params.transaction, "base64")).messageBytes;
+    const digest = createHash("sha256").update(new Uint8Array(message)).digest("hex");
+    const reservation = await c.budget.reserve(vetted.trader, vetted.maxLamports, missing.length, digest);
     if (!reservation.ok) throw new RpcError(-32004, `Not sponsored: ${reservation.reason}`);
     try {
       // Sign-only, and Kora's simulation runs without signature checks: the gateway has verified the Trader's signature.

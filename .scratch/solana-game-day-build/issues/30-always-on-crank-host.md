@@ -70,3 +70,7 @@ Tested 0b4ca11 on two Render Free web services with a Cloudflare Worker and D1. 
 - Disabled the schedule, public Worker route and previews. Retained the two services, Worker and isolated D1 database.
 
 Check provider usage before further load. Next evaluate D1 leases and the real sampler under cold starts. This probe used no RPC, market state or signing. The 15-minute laptop-off Devnet settlement and claim test remains open.
+
+## 2027-01-02 local D1 and Sampler tests
+
+[Local rehearsal](../../../deploy/rehearsal/free-devnet.md#local-d1-rehearsal) passed four Miniflare scenarios plus 223 Crank and 121 gateway tests. The Sampler now wakes with subsecond precision. The new adapters are isolated from deployed services. Authenticated transport, bounded dispatch, on-chain reconciliation, migration and laptop-off acceptance remain open.
